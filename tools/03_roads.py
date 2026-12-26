@@ -150,6 +150,54 @@ P = A.copy(); P.data = 1/np.maximum(P.data, 2); D = 1/np.asarray(P.sum(1)).ravel
 floor = np.maximum(req, np.where(over, wl+3.0, hg))
 for it in range(60):
     q = D*(P @ z); z = np.where(mov, np.maximum(0.35*z+0.65*q, floor), z)
+# 나란히 붙었거나 갈라지는 고가끼리 높이를 맞춘다: 겹친 폭 안에서는 같은 높이여야 턱이 없다
+def halfw(e):
+    k = e["k"]; n = e["nl"] or {0: (4, 8), 1: (4, 8), 2: (4, 6), 3: (3, 4), 4: (2, 2), 5: (1, 2)}[k][0 if e["ow"] else 1]
+    if e["link"] and k <= 4: n = e["nl"] or (1 if e["ow"] else 2)
+    n = min(n, 12); return (n*[3.5, 3.4, 3.2, 3.1, 3.1, 3.0][k]+(1.6 if k <= 1 else 1.0)+(1.6 if n == 1 else 0))/2
+drv = np.array([i for i, e in enumerate(E) if e["k"] <= 5 and not T[e["idx"]].all()]); hw = {i: halfw(E[i]) for i in drv}
+lift = np.array([i for i in drv if mov[E[i]["idx"]].any()]); cross_ = set(zip(qi.tolist(), qj.tolist())) | set(zip(qj.tolist(), qi.tolist()))
+gd = np.array(geo, object)[drv]; td = shapely.STRtree(gd); pa, pb = td.query(shapely.buffer(np.array(geo, object)[lift], [hw[i] for i in lift]), predicate="intersects"); R_, C_, W_ = [], [], []
+for a_, b_ in zip(pa, pb):
+    i, j = lift[a_], drv[b_]
+    if i == j or (i, j) in cross_: continue
+    e, f = E[i], E[j]; v = e["idx"]; ok_ = mov[v]; 
+    if not ok_.any(): continue
+    p = np.column_stack([e["x"], e["z"]])[ok_]; q = np.column_stack([f["x"], f["z"]]); d = q[1:]-q[:-1]; L2 = (d**2).sum(1)+1e-9
+    t = np.clip(((p[:, None]-q[None, :-1])*d).sum(2)/L2, 0, 1); near_ = np.linalg.norm(p[:, None]-(q[None, :-1]+t[..., None]*d), axis=2); m = near_.argmin(1); r_ = np.arange(len(p)); tt = t[r_, m]; dist = near_[r_, m]
+    end = ((m == 0) & (tt <= 1e-6)) | ((m == len(d)-1) & (tt >= 1-1e-6)); g0, g1 = f["idx"][m], f["idx"][m+1]; zz = z[g0]*(1-tt)+z[g1]*tt; vv = v[ok_]
+    k_ = ~end & (dist < hw[i]+hw[j]-.3) & (np.abs(zz-z[vv]) < 3.4)
+    w = 1.2*np.clip((hw[i]+hw[j]-dist[k_])/2.0, .2, 1); R_ += [vv[k_], vv[k_]]; C_ += [g0[k_], g1[k_]]; W_ += [w*(1-tt[k_]), w*tt[k_]]
+R_, C_, W_ = map(np.concatenate, (R_, C_, W_)); S_ = sp.coo_matrix((W_, (R_, C_)), shape=(N, N)).tocsr(); S_ = S_+S_.T; log("deck springs", len(R_))
+P2 = P+S_; D2 = 1/np.asarray(P2.sum(1)).ravel()
+for it in range(400):
+    q = D2*(P2 @ z); z = np.where(mov, np.maximum(0.3*z+0.7*q, floor), z)
+# 굴은 양쪽 입구의 최종 높이를 잇는다 (고가에서 바로 굴로 들어가는 곳의 낙차 방지)
+z = laplace(T, z)
+# 경사 제한: 도로 등급마다 오를 수 있는 기울기를 넘지 않게 위아래 원뿔의 평균으로 고르고, 땅 아래로는 내려가지 않게 받친다
+LIM = [.065, .075, .10, .13, .16, .20]; si, sj, sd, sk = [], [], [], []
+for e in E:
+    if e["k"] <= 5: v = e["idx"]; si.append(v[:-1]); sj.append(v[1:]); sd.append(np.hypot(np.diff(e["x"]), np.diff(e["z"]))); sk.append(np.full(len(v)-1, e["k"]))
+si, sj, sd, sk = map(np.concatenate, (si, sj, sd, sk)); sd = np.maximum(sd, .5); lim = np.array(LIM)[sk]
+from scipy.sparse.csgraph import dijkstra
+def cone(val, use, w):
+    ok = use[si] & use[sj]; a, b, c = si[ok], sj[ok], np.maximum(w[ok], 1e-4); u = np.nonzero(use & np.isfinite(val))[0]; m = val[u].min()-1
+    g = sp.csr_matrix((np.r_[c, c, val[u]-m], (np.r_[a, b, np.full(len(u), N)], np.r_[b, a, u])), shape=(N+1, N+1)); d = dijkstra(g, indices=N)[:N]+m
+    return np.where(use & np.isfinite(d), d, val)
+road = np.zeros(N, bool); road[si] = road[sj] = True; big = np.zeros(N, bool); big[si[sk <= 1]] = big[sj[sk <= 1]] = True
+# 자동차 전용 도로가 산을 그대로 타고 넘으면 굴로 본다
+lowc = cone(z, big, lim*sd); hump = big & ~T & ~over & (hg-lowc > 9) & (np.abs(z-hg) < 1.5); lab = np.zeros(N, bool)
+cc = sp.csgraph.connected_components(sp.csr_matrix((np.ones((hump[si] & hump[sj]).sum()), (si[hump[si] & hump[sj]], sj[hump[si] & hump[sj]])), shape=(N, N)), directed=False)[1]
+for c in np.unique(cc[hump]):
+    v = np.nonzero((cc == c) & hump)[0]
+    if len(v) >= 6: lab[v] = True; log("굴로 바꿈", X[v].mean().round(), Z[v].mean().round(), len(v), (hg[v]-lowc[v]).max().round(1))
+T |= lab; z = np.where(lab, lowc, z)
+grd = ~T & (z-hg < .3); nat = np.where(grd[si] & grd[sj], np.abs(hg[si]-hg[sj]), 0)
+# 땅이 가파르면 조금 더 봐주되, 등급마다 넘지 못할 기울기가 있다
+w = np.maximum(lim*sd, np.minimum(nat*1.001, np.array([.075, .085, .14, .19, .27, .36])[sk]*sd))
+zc = cone(z, road, w); zu = -cone(-z, road, w); z1 = np.where(road & (np.abs(zc-zu) > .02), (zc+zu)/2, z)
+fl2 = np.where(T, -1e4, np.where(mov, np.maximum(np.where(over, wl+3.0, hg), hg), hg)); z2 = np.maximum(z1, -cone(-fl2, road, w)); z2 = np.where(road, z2, z)
+log("경사 제한으로 움직인 점", (np.abs(z2-z) > .3).sum(), "가장 크게", np.abs(z2-z).max().round(1)); mov |= road & ~T & (z2-hg > .12); z = z2
 elev = (mov | T) & (np.abs(z-hg) > 0.12)
 # --- 폭 ---
 DEF = {0: (4, 8), 1: (4, 8), 2: (4, 6), 3: (3, 4), 4: (2, 2), 5: (1, 2), 6: (0, 0), 7: (0, 0), 8: (0, 0), 9: (0, 0)}
@@ -162,6 +210,10 @@ for e in E:
     e["y"] = np.where(elev[e["idx"]], z[e["idx"]], np.nan).astype(np.float32); e["tun"] = T[e["idx"]]; e["br"] = B[e["idx"]]
     e["x"] = e["x"].astype(np.float32); e["z"] = e["z"].astype(np.float32)
     del e["lev"], e["typ"]
+for e in E:
+    if e["k"] <= 5 and len(e["idx"]) > 1:
+        g_ = np.abs(np.diff(z[e["idx"]]))
+        if (g_ > 3).any(): log("턱", e["nm"], e["x"][g_.argmax()], e["z"][g_.argmax()], g_.max().round(1))
 dz = np.concatenate([np.abs(np.diff(z[e["idx"]]))/np.maximum(np.hypot(np.diff(e["x"]), np.diff(e["z"])), 1) for e in E if e["k"] <= 5])
 log("grade p50/p99/p99.9/max", np.percentile(dz, [50, 99, 99.9, 100]).round(3), "elevated", elev.sum())
 Ny = np.where(elev[:NN], z[:NN], np.nan)

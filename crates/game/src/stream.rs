@@ -6,7 +6,7 @@ use bevy::{
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, block_on, futures_lite::future},
 };
-use seoul_world::{World, city, collide::{Colliders, TileCollider}, data::{TILE, TileData}, mesh::MeshBuf, props, roads};
+use seoul_world::{World, city, net::{EdgeId, Net, NetEdge, tile_edges}, collide::{Colliders, TileCollider}, data::{TILE, TileData}, mesh::MeshBuf, props, roads};
 use std::{collections::HashMap, sync::Arc};
 
 #[derive(Resource, Clone)]
@@ -62,6 +62,7 @@ struct Built {
     lamps: Vec<[f32; 3]>,
     tile: Option<Arc<TileData>>,
     collider: Option<Arc<TileCollider>>,
+    edges: Vec<(EdgeId, NetEdge)>,
 }
 #[derive(Component)]
 pub struct TileRoot {
@@ -74,14 +75,23 @@ pub struct TileRoot {
 #[derive(Resource, Default)]
 pub struct Tiles(pub HashMap<(i32, i32), Arc<TileData>>);
 
+/// 가까운 도로망.
+#[derive(Resource, Default)]
+pub struct Roads(pub Net);
+
+/// 원점을 옮기고 물체를 제자리에 놓는 단계.
+#[derive(SystemSet, Clone, PartialEq, Eq, Debug, Hash)]
+pub struct Placing;
+
 pub struct StreamPlugin;
 impl Plugin for StreamPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Stream { slots: default(), quality: 1.0, pending: 0, ready: false })
             .init_resource::<Tiles>()
+            .init_resource::<Roads>()
             .insert_resource(Origin(DVec3::ZERO))
             .add_systems(Startup, (far_ground, monuments))
-            .add_systems(PostUpdate, (rebase, stream, place).chain().before(TransformSystems::Propagate));
+            .add_systems(PostUpdate, (rebase, stream, place).chain().in_set(Placing).before(TransformSystems::Propagate));
     }
 }
 
@@ -146,7 +156,7 @@ fn ground_mesh(w: &World, tx: i32, tz: i32, n: usize) -> MeshBuf {
 fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
     let t = w.tile(tx, tz).unwrap();
     let ground = to_mesh(ground_mesh(w, tx, tz, [32, 32, 16, 8][lod as usize]));
-    let mut b = Built { ground, walls: None, signs: None, road: None, water: None, solid: None, leaf: None, glow: None, cover: None, lamps: vec![], tile: None, collider: None };
+    let mut b = Built { ground, walls: None, signs: None, road: None, water: None, solid: None, leaf: None, glow: None, cover: None, lamps: vec![], tile: None, collider: None, edges: vec![] };
     if lod == 3 {
         b.walls = to_mesh(city::build_far(&t, 24.0));
         let r = roads::build(w, &t, 2);
@@ -169,6 +179,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
     }
     if lod == 0 {
         b.collider = Some(Arc::new(TileCollider::new(w, &t)));
+        b.edges = tile_edges(w, &t);
         b.tile = Some(Arc::new(t));
     }
     b
@@ -186,7 +197,7 @@ fn stream(
     origin: Res<Origin>,
     mut st: ResMut<Stream>,
     mut tiles: ResMut<Tiles>,
-    mut col: ResMut<Col>,
+    (mut col, mut roads): (ResMut<Col>, ResMut<Roads>),
     mats: Res<Mats>,
     shared: Res<Shared>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -232,6 +243,11 @@ fn stream(
             ok
         });
         tiles.0.retain(|k, _| keep.get(k) == Some(&0));
+        for k in roads.0.keys() {
+            if keep.get(&k) != Some(&0) {
+                roads.0.remove(k);
+            }
+        }
     }
     // 끝난 작업을 화면에 올린다 (한 프레임에 몇 개씩만)
     let mut done = 0;
@@ -301,6 +317,7 @@ fn stream(
         s.have = Some(lod);
         if let Some(t) = b.tile {
             tiles.0.insert(*k, t);
+            roads.0.insert(*k, b.edges);
         }
         if let Some(c) = b.collider {
             col.0.insert(*k, c);

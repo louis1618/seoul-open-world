@@ -17,5 +17,6 @@ bevy = { version = "=0.20.1", default-features = false, features = [
   "bluenoise_texture", "tonemapping_luts",
 ] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+tiny-skia = "0.11"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

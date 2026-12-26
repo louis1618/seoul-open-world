@@ -107,7 +107,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let fu = min(length(vec2(dpdx(u), dpdy(u))), 40.0); let fv = min(length(vec2(dpdx(v), dpdy(v))), 40.0);
     var st = style(kind, seed, s2);
     // 랜드마크 유리: 금빛(63빌딩), 검은 유리(파크원), 은빛(롯데월드타워)
-    if raw == 14 { st.glass = vec3(0.30, 0.165, 0.045); st.wall = vec3(0.34, 0.21, 0.075); st.cw = 1.55; st.fh = 3.9; }
+    if raw == 14 { st.glass = vec3(0.20, 0.110, 0.032); st.wall = vec3(0.26, 0.165, 0.065); st.cw = 1.55; st.fh = 3.9; }
     if raw == 15 { st.glass = vec3(0.030, 0.036, 0.042); st.wall = vec3(0.075, 0.08, 0.085); st.cw = 1.5; st.fh = 4.1; }
     if raw == 16 { st.glass = vec3(0.095, 0.125, 0.145); st.wall = vec3(0.50, 0.53, 0.55); st.cw = 1.9; st.fh = 4.2; st.lit = 0.42; }
     var s = surf(st.wall, st.rough, N);
@@ -261,7 +261,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 유리는 판마다 아주 조금 기울어 반사가 자연스럽게 갈라진다
     let tilt = (hash2(cc * 2.3 + 4.0) - 0.5) * select(0.012, 0.022, kind == 4) * (1.0 - far);
     s.n = normalize(mix(s.n, normalize(N + T * tilt.x + vec3(0.0, tilt.y, 0.0)), win));
-    let lum = select(select(62.0, 74.0, office), 120.0, store) * mix(0.55, 1.3, r.y);
+    let lum = select(select(30.0, 34.0, office), 62.0, store) * mix(0.55, 1.3, r.y);
     s.glow = see * tone * il * lum * on * win + wall * (1.0 - win) * street_glow(w, v) * (1.0 - bottom);
     // 고층 사옥 상부 경관 조명
     if (kind == 4 || kind == 10) && H > 90.0 { s.glow += vec3(0.75, 0.88, 1.0) * stripe(v, H - 1.4, H - 0.5, fv) * 95.0 * w.night * step(0.45, seed); }

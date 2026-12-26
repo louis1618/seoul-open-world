@@ -155,6 +155,38 @@ for i, j in parts:
     top = qa["height"][i] or qa["nf"][i]*3.6; lo = qa["mh"][i] or 0
     if top <= lo: continue
     for c in rings(qg[i]): rec.append((c, int(kind[j]), int(max(1, round(top/3.7))), float(top), float(lo), int(label[j]), int(r[j]*255)))
+# 차로를 침범한 건물은 길 폭만큼 잘라 낸다. 거의 다 겹치면 길 위로 들어 올리거나(높은 건물) 뺀다
+def open_air(e):
+    g = samp(H, e["x"], e["z"]); return ~(np.isfinite(e["y"]) & (np.nan_to_num(e["y"]) < g-5.4))   # 깊은 굴이 아닌 곳
+Q_, QG_ = [], []
+for i, e in enumerate(E):
+    if e["k"] > 6: continue
+    o = open_air(e) if e["tun"].any() else np.ones(len(e["x"]), bool); q = np.nonzero(o)[0]
+    for run in np.split(q, np.nonzero(np.diff(q) > 1)[0]+1):
+        if len(run) > 1: Q_.append(i); QG_.append(shapely.linestrings(np.column_stack([e["x"][run], e["z"][run]])))
+qw = np.array([E[i]["w"]/2+.45 if E[i]["k"] <= 5 else 1.7 for i in Q_])
+QB = shapely.buffer(np.array(QG_, object), qw, quad_segs=2); QT = shapely.STRtree(QB)
+RP = np.array([shapely.polygons(c[0]) for c in rec]); RP = shapely.make_valid(RP); hits = {}
+for a_, b_ in zip(*QT.query(RP, predicate="intersects")): hits.setdefault(int(a_), []).append(int(b_))
+out_, cuts = [], [0, 0, 0]
+for i, c in enumerate(rec):
+    js = []
+    for j in hits.get(i, []):
+        e = E[Q_[j]]; x0, z0 = c[0][:, 0].mean(), c[0][:, 1].mean(); k = np.hypot(e["x"]-x0, e["z"]-z0).argmin(); g = float(samp(H, [x0], [z0])[0]); y = float(e["y"][k]) if np.isfinite(e["y"][k]) else g
+        if y-.8 > g+c[3] or y+4.2 < g+c[4]: continue
+        js.append(j)
+    if not js: out_.append(c); continue
+    left = shapely.make_valid(RP[i].difference(shapely.union_all(QB[js]))); a0, a1 = RP[i].area, left.area
+    if a1 > a0*.985: out_.append(c); continue
+    if a1 < a0*.35:
+        if c[3] > 14: out_.append((*c[:4], 5.2, *c[5:])); cuts[1] += 1
+        else: cuts[2] += 1
+        continue
+    cuts[0] += 1
+    for q in shapely.get_parts(left):
+        if q.geom_type == "Polygon" and q.area > max(12, a0*.06):
+            for ring_ in rings(shapely.Polygon(q.exterior).buffer(-.05)): out_.append((ring_, *c[1:]))
+rec = out_; log("road conflicts: 자름/들어올림/뺌", cuts)
 bt = np.array([[c[0][:, 0].mean(), c[0][:, 1].mean()] for c in rec]); bti = np.floor(bt/TILE).astype(int)
 log("records", len(rec), np.bincount([c[1] for c in rec]))
 BPOLY = np.array([shapely.polygons(c[0]) for c in rec]); BT = shapely.STRtree(BPOLY)

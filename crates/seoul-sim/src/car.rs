@@ -55,6 +55,8 @@ pub struct CarInput {
 }
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Wheel {
+    /// 바퀴가 딛는 높이: 턱을 만나면 단번에 뛰지 않고 타고 오른다
+    tread: Option<f32>,
     /// 스프링이 눌린 길이.
     pub comp: f32,
     pub omega: f32,
@@ -87,6 +89,7 @@ pub struct Car {
     pub wet_time: f32,
     pub events: CarEvents,
     pub throttle_out: f32,
+    pub brake_lamp: bool,
     hold: bool,
     acc: f32,
 }
@@ -95,7 +98,7 @@ const DT: f32 = 1.0 / 240.0;
 
 impl Car {
     pub fn new(spec: CarSpec, pos: DVec3, yaw: f32) -> Self {
-        Car { spec, pos, rot: Quat::from_rotation_y(-yaw), vel: Vec3::ZERO, ang: Vec3::ZERO, wheels: Default::default(), steer: 0.0, gear: 1, rpm: 800.0, shift_wait: 0.0, assist: Assist::Easy, wet_time: 0.0, events: CarEvents::default(), throttle_out: 0.0, hold: true, acc: 0.0 }
+        Car { spec, pos, rot: Quat::from_rotation_y(-yaw), vel: Vec3::ZERO, ang: Vec3::ZERO, wheels: Default::default(), steer: 0.0, gear: 1, rpm: 800.0, shift_wait: 0.0, assist: Assist::Easy, wet_time: 0.0, events: CarEvents::default(), throttle_out: 0.0, brake_lamp: false, hold: true, acc: 0.0 }
     }
     /// 땅 위에 바르게 놓는다.
     pub fn place(&mut self, env: &dyn Env, x: f64, z: f64, ref_y: f32, yaw: f32) {
@@ -114,6 +117,10 @@ impl Car {
     /// 정지했을 때 무게중심 높이.
     pub fn ride(&self) -> f32 {
         self.spec.cg
+    }
+    /// 화면에 그릴 자리: 물리 계산이 아직 못 따라간 몇 밀리초를 메운다.
+    pub fn shown(&self) -> (DVec3, Quat) {
+        (self.pos + (self.vel * self.acc).as_dvec3(), (Quat::from_scaled_axis(self.ang * self.acc) * self.rot).normalize())
     }
     pub fn forward(&self) -> Vec3 {
         self.rot * Vec3::NEG_Z
@@ -230,6 +237,7 @@ impl Car {
             eng *= 0.2;
         }
         self.throttle_out = thr;
+        self.brake_lamp = brk > 0.04;
         let axle = eng * ratio * 0.9;
 
         // --- 서스펜션 ---
@@ -240,9 +248,18 @@ impl Car {
         for i in 0..4 {
             let m = self.rot * self.mount(i);
             let top = self.pos + m.as_dvec3();
-            let g = env.ground(top.x as f32, top.z as f32, top.y as f32);
+            let g = env.road(top.x as f32, top.z as f32, top.y as f32 - (REST + s.radius) + self.wheels[i].comp);
             let n = Vec3::from(g.normal);
             let gy = if g.surface == Surface::Water { g.y - 4.0 } else { g.y };
+            let low = top.y as f32 - (REST + s.radius + sc) / u.y.max(0.3);
+            let gy = match self.wheels[i].tread {
+                Some(was) if gy > low => {
+                    let slope = if n.y > 0.3 { -(n.x * self.vel.x + n.z * self.vel.z) / n.y } else { 0.0 };
+                    gy.min(was.max(low) + (slope.max(0.0) + 1.0 + hv * 0.03) * DT)
+                }
+                _ => gy,
+            };
+            self.wheels[i].tread = Some(gy);
             let d = (top.y as f32 - gy) * u.y.max(0.3);
             let comp = REST + s.radius + sc - d;
             let w = &mut self.wheels[i];
@@ -386,8 +403,10 @@ impl Car {
 
         self.contacts(env, obs, from);
         // 바닥 뚫림 방지
-        let g = env.ground(self.pos.x as f32, self.pos.z as f32, self.pos.y as f32 + 0.6);
-        let gy = if g.surface == Surface::Water { g.y - 4.0 } else { g.y } + 0.16;
+        let g = env.road(self.pos.x as f32, self.pos.z as f32, self.pos.y as f32 - s.cg);
+        let tread = self.wheels.iter().filter_map(|w| w.tread).sum::<f32>() / 4.0;
+        // 턱을 타고 오르는 중에는 바퀴가 딛은 높이까지만 받친다
+        let gy = if g.surface == Surface::Water { g.y - 4.0 } else if g.y > tread + 0.12 { tread + 0.12 } else { g.y } + 0.16;
         if (self.pos.y as f32) < gy {
             self.events.impact = self.events.impact.max(-self.vel.y);
             self.pos.y = gy as f64;
@@ -435,18 +454,19 @@ impl Car {
             }
         }
         // 다리 난간: 갑자기 바닥이 꺼지는 곳으로는 나가지 못한다
-        let here = env.ground(from.x as f32, from.z as f32, from.y as f32 + 0.5);
+        let feet = from.y as f32 - s.cg;
+        let here = env.road(from.x as f32, from.z as f32, feet);
         if here.deck {
             for (k, side) in [(-1.0f32, -1.0f32), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
                 let off = f * (s.half_len * 0.8 * k) + self.right() * (r * 0.95 * side);
                 let q = from + off.as_dvec3();
-                let g = env.ground(q.x as f32, q.z as f32, from.y as f32 + 0.5);
+                let g = env.road(q.x as f32, q.z as f32, feet);
                 if from.y as f32 - s.cg - g.y > 1.4 {
                     // 가운데 쪽으로 밀어낸다
                     let mut inward = Vec3::ZERO;
                     for a in 0..12 {
                         let (sn, cs) = (a as f32 / 12.0 * std::f32::consts::TAU).sin_cos();
-                        let t = env.ground(q.x as f32 + cs * 1.4, q.z as f32 + sn * 1.4, from.y as f32 + 0.5);
+                        let t = env.road(q.x as f32 + cs * 1.4, q.z as f32 + sn * 1.4, feet);
                         if from.y as f32 - s.cg - t.y < 1.0 {
                             inward += Vec3::new(cs, 0.0, sn);
                         }

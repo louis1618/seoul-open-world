@@ -1,0 +1,962 @@
+//! 플레이어: 걷기, 차, 비행기, 그리고 카메라.
+use crate::{gfx::*, input::*, models::*, people, people::*, sky::*, stream::*, town::Town};
+use bevy::{math::DVec3, mesh::MeshTag, prelude::*};
+use seoul_sim::{Assist, CityEnv, Env, Obstacle, autopilot::*, car::*, driver::*, plane::*, traffic::Blocker, walk::*, wrap};
+use seoul_world::{collide::*, data::Runway, net::{Route, nearest}};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
+pub enum Mode {
+    #[default]
+    Walk,
+    Car,
+    Plane,
+}
+/// 어디로 옮길지.
+#[derive(Clone, Debug)]
+pub enum Go {
+    /// 직전 안전한 자리로
+    Back,
+    Place { x: f64, z: f64, yaw: Option<f32>, mode: Mode },
+    Runway(Runway, bool),
+    Air { pos: DVec3, yaw: f32 },
+}
+/// 소리로 알릴 일.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cue {
+    Bump(f32),
+    Crash,
+    Touch(f32),
+    Door,
+    Click,
+    Ok,
+    Shutter,
+    Step(f32, u8),
+}
+pub const CARS: [&str; 3] = ["sedan", "sport", "taxi"];
+pub const CAR_NAMES: [&str; 3] = ["승용차", "스포츠카", "택시"];
+pub fn spec(i: usize) -> CarSpec {
+    [CarSpec::sedan, CarSpec::sport, CarSpec::taxi][i]()
+}
+const PAINTS: [u16; 3] = [rgb(38, 62, 104), rgb(214, 74, 32), rgb(222, 118, 30)];
+
+#[derive(Resource)]
+pub struct Player {
+    pub mode: Mode,
+    pub walker: Walker,
+    pub car: Car,
+    pub kind: usize,
+    pub car_here: bool,
+    pub plane: Plane,
+    pub plane_here: bool,
+    pub who: usize,
+    pub first: bool,
+    pub assist: Assist,
+    pub sit: bool,
+    pub lights: Option<bool>,
+    pub blink: i8,
+    pub horn: bool,
+    pub shake: f32,
+    pub cues: Vec<Cue>,
+    /// 화면을 덮은 어둠
+    pub veil: f32,
+    pub go: Option<Go>,
+    wait: f32,
+    pub pilot: Option<AutoPilot>,
+    pub driver: Option<Driver>,
+    pub route: Option<Route>,
+    pub route_s: f32,
+    pub flaps: f32,
+    pub throttle: f32,
+    pub near: Option<&'static str>,
+    pub inside: f32,
+    safe: Vec<(DVec3, f32)>,
+    safe_t: f32,
+    gait: Gait,
+    step_t: f32,
+    steer: f32,
+    pub air_time: f32,
+    /// 제목 화면에서는 몸을 그리지 않는다
+    pub ghost: bool,
+}
+impl Player {
+    pub fn pos(&self) -> DVec3 {
+        match self.mode {
+            Mode::Walk => self.walker.pos,
+            Mode::Car => self.car.shown().0,
+            Mode::Plane => self.plane.shown().0,
+        }
+    }
+    pub fn vel(&self) -> Vec3 {
+        match self.mode {
+            Mode::Walk => self.walker.vel,
+            Mode::Car => self.car.vel,
+            Mode::Plane => self.plane.vel,
+        }
+    }
+    pub fn yaw(&self) -> f32 {
+        match self.mode {
+            Mode::Walk => self.walker.yaw,
+            Mode::Car => self.car.yaw(),
+            Mode::Plane => self.plane.yaw(),
+        }
+    }
+    pub fn lit(&self, st: &WorldState) -> bool {
+        self.lights.unwrap_or(st.lamps > 0.05 || st.rain > 0.4)
+    }
+}
+
+#[derive(Resource)]
+pub struct CamState {
+    pub pos: DVec3,
+    pub rot: Quat,
+    pub fov: f32,
+    /// 마우스로 돌린 방향 (걷기: 절대 각도, 탈것: 기체 기준)
+    pub yaw: f32,
+    pub pitch: f32,
+    still: f32,
+    view: f32,
+    dist: f32,
+    chase: f32,
+    from: Option<(DVec3, Quat, f32)>,
+    blend: f32,
+    pub noshake: bool,
+    pub wide: f32,
+    bob: f32,
+}
+impl CamState {
+    /// 지금 화면에서 새 자리로 부드럽게 넘어간다.
+    pub fn glide(&mut self) {
+        self.from = Some((self.pos, self.rot, self.fov));
+        self.blend = 0.0;
+    }
+}
+
+/// 탈것마다의 운전석 치수 (무게중심 기준).
+struct Cabin {
+    eye: Vec3,
+    seat: Vec3,
+    lean: f32,
+    wheel: Vec3,
+    tilt: f32,
+    feet: [Vec3; 2],
+}
+fn cabin(mode: Mode, kind: usize) -> Cabin {
+    match (mode, kind) {
+        (Mode::Plane, _) => Cabin { eye: Vec3::new(-0.27, 0.46, 0.10), seat: Vec3::new(-0.27, -0.20, 0.22), lean: 0.16, wheel: Vec3::new(-0.27, 0.03, -0.50), tilt: 0.0, feet: [Vec3::new(-0.36, -0.42, -0.62), Vec3::new(-0.18, -0.42, -0.62)] },
+        (_, 1) => Cabin { eye: Vec3::new(-0.37, 1.005 - 0.45, 0.27), seat: Vec3::new(-0.37, 0.40 - 0.45, 0.38), lean: 0.36, wheel: Vec3::new(-0.37, 0.655 - 0.45, -0.11), tilt: 0.36, feet: [Vec3::new(-0.46, 0.33 - 0.45, -0.52), Vec3::new(-0.27, 0.33 - 0.45, -0.54)] },
+        _ => Cabin { eye: Vec3::new(-0.37, 1.20 - 0.54, 0.22), seat: Vec3::new(-0.37, 0.57 - 0.54, 0.30), lean: 0.26, wheel: Vec3::new(-0.37, 0.765 - 0.54, -0.27), tilt: 0.40, feet: [Vec3::new(-0.46, 0.40 - 0.54, -0.60), Vec3::new(-0.27, 0.40 - 0.54, -0.64)] },
+    }
+}
+
+/// 건물에 더해 다른 차와 세워 둔 탈것도 몸으로 막는다.
+struct Street<'a> {
+    city: CityEnv<'a>,
+    round: &'a [(Vec3, f32)],
+}
+impl Env for Street<'_> {
+    fn ground(&self, x: f32, z: f32, y: f32) -> seoul_world::collide::Ground {
+        self.city.ground(x, z, y)
+    }
+    fn road(&self, x: f32, z: f32, y: f32) -> seoul_world::collide::Ground {
+        self.city.road(x, z, y)
+    }
+    fn push_out(&self, x: f32, z: f32, y: f32, h: f32, r: f32) -> Option<[f32; 2]> {
+        if let Some(d) = self.city.push_out(x, z, y, h, r) {
+            return Some(d);
+        }
+        self.round.iter().find_map(|(p, q)| {
+            let d = Vec2::new(x - p.x, z - p.z);
+            let l = d.length();
+            ((p.y - y).abs() < 2.4 && l < r + q && l > 1e-3).then(|| (d / l * (r + q - l)).into())
+        })
+    }
+    fn grip(&self) -> f32 {
+        self.city.grip
+    }
+    fn wind(&self) -> Vec3 {
+        self.city.wind
+    }
+}
+
+#[derive(Component)]
+pub struct Cam;
+#[derive(Component)]
+enum Bit {
+    Car,
+    Wheel(usize),
+    Caliper(usize),
+    Steering,
+    Plane,
+    Prop,
+    Yoke,
+}
+/// 전조등
+#[derive(Component)]
+struct Beam(f32);
+#[derive(Resource)]
+struct Mine {
+    body: Entity,
+    umbrella: Entity,
+    car: Entity,
+    plane: Entity,
+    kind: usize,
+}
+
+pub struct PlayerPlugin;
+impl Plugin for PlayerPlugin {
+    fn build(&self, app: &mut App) {
+        app.insert_resource(CamState { pos: DVec3::ZERO, rot: Quat::IDENTITY, fov: 60.0, yaw: 0.0, pitch: -0.12, still: 9.0, view: 0.0, dist: 5.0, chase: 0.0, from: None, blend: 1.0, noshake: false, wide: 0.0, bob: 0.0 })
+            .add_systems(Startup, setup)
+            .add_systems(Update, (travel, drive, camera).chain().in_set(Drive).in_set(Playing))
+            .add_systems(PostUpdate, (dress_up, show).chain().after(Placing).before(Dressing));
+    }
+}
+/// 놀이가 멈춰 있지 않을 때만 도는 단계.
+#[derive(SystemSet, Clone, PartialEq, Eq, Debug, Hash)]
+pub struct Playing;
+#[derive(SystemSet, Clone, PartialEq, Eq, Debug, Hash)]
+pub struct Drive;
+
+pub fn new_player(world: &std::sync::Arc<seoul_world::World>) -> Player {
+    let _ = world;
+    let mut car = Car::new(spec(0), DVec3::ZERO, 0.0);
+    car.assist = Assist::Easy;
+    Player {
+        mode: Mode::Walk, walker: Walker::new(DVec3::ZERO, 0.0), car, kind: 0, car_here: false, plane: Plane::new(DVec3::ZERO, 0.0), plane_here: false, who: 0, first: false, assist: Assist::Easy, sit: false, lights: None, blink: 0, horn: false, shake: 0.0, cues: vec![], veil: 1.0, go: None, wait: 0.0,
+        pilot: None, driver: None, route: None, route_s: 0.0, flaps: 0.0, throttle: 0.0, near: None, inside: 0.0, safe: vec![], safe_t: 0.0, gait: Gait::default(), step_t: 0.0, steer: 0.0, air_time: 0.0, ghost: true,
+    }
+}
+
+fn setup(mut commands: Commands, models: Res<Models>) {
+    let body = people::spawn(&mut commands, 0, Wear::default());
+    commands.entity(body).insert(Me);
+    let part = |m: &str| (Mesh3d(models.get(m)), models.body.clone(), Transform::default());
+    let umbrella = commands.spawn((part("umbrella"), MeshTag::new(rgb(40, 60, 92) as u32), Visibility::Hidden)).id();
+    let car = commands.spawn((Transform::default(), Visibility::Hidden)).id();
+    build_car(&mut commands, &models, car, 0);
+    let plane = commands
+        .spawn((Transform::default(), Visibility::Hidden))
+        .with_children(|c| {
+            let tag = MeshTag::new(rgb(30, 92, 158) as u32);
+            c.spawn((part("plane"), tag.clone(), Bit::Plane));
+            c.spawn((Mesh3d(models.get("plane_glass")), models.glass.clone(), tag.clone(), Transform::default(), bevy::light::NotShadowCaster));
+            c.spawn((Mesh3d(models.get("prop")), models.body.clone(), tag.clone(), Transform::from_xyz(0.0, -0.1, -2.0), Bit::Prop));
+            for x in [-0.27, 0.27] {
+                c.spawn((Mesh3d(models.get("yoke")), models.body.clone(), tag.clone(), Transform::from_xyz(x, 0.03, -0.56), Bit::Yoke));
+            }
+            beam(c, Vec3::new(0.36, -0.36, -2.0), 0.4, -0.10);
+        })
+        .id();
+    commands.insert_resource(Mine { body, umbrella, car, plane, kind: 0 });
+}
+#[derive(Component)]
+pub struct Me;
+fn beam(c: &mut ChildSpawnerCommands, at: Vec3, k: f32, down: f32) {
+    c.spawn((
+        Beam(k),
+        SpotLight { color: Color::srgb(1.0, 0.95, 0.86), intensity: 0.0, range: 110.0, radius: 0.08, inner_angle: 0.16, outer_angle: 0.62, shadow_maps_enabled: false, ..default() },
+        Transform::from_translation(at).looking_to(Vec3::new(0.0, down, -1.0), Vec3::Y),
+    ));
+}
+fn build_car(commands: &mut Commands, models: &Models, root: Entity, kind: usize) {
+    let n = CARS[kind];
+    let s = spec(kind);
+    let paint = MeshTag::new(PAINTS[kind] as u32);
+    commands.entity(root).despawn_related::<Children>().with_children(|c| {
+        c.spawn((Mesh3d(models.get(n)), models.body.clone(), paint.clone(), Transform::default(), Bit::Car));
+        c.spawn((Mesh3d(models.get(&format!("{n}_glass"))), models.glass.clone(), paint.clone(), Transform::default(), bevy::light::NotShadowCaster));
+        for i in 0..4 {
+            c.spawn((Mesh3d(models.get(&format!("wheel_{n}"))), models.body.clone(), paint.clone(), Transform::default(), Bit::Wheel(i)));
+            c.spawn((Mesh3d(models.get(if kind == 1 { "caliper_sport" } else { "caliper" })), models.body.clone(), paint.clone(), Transform::default(), Bit::Caliper(i)));
+        }
+        c.spawn((Mesh3d(models.get("steering")), models.body.clone(), paint.clone(), Transform::default(), Bit::Steering));
+        for x in [-0.62, 0.62] {
+            beam(c, Vec3::new(x, 0.66 - s.cg, -s.half_len - 0.02), 1.0, -0.055);
+        }
+    });
+}
+
+fn city<'a>(col: &'a Col, c: &Climate) -> CityEnv<'a> {
+    CityEnv { col: &col.0, grip: c.grip(), wind: c.wind() }
+}
+/// 길 위에 차를 놓을 자리: 가까운 큰길의 바깥 차로.
+fn on_road(w: &seoul_world::World, x: f32, z: f32, yaw: Option<f32>) -> Option<([f32; 3], f32)> {
+    let s = nearest(w, x, z, 5, |e| !e.tunnel && e.len > 22.0 && e.half > 2.0).or_else(|| nearest(w, x, z, 6, |e| !e.tunnel))?;
+    let (tx, tz, _) = seoul_world::net::edge_tile(&w.meta, s.edge);
+    let e = seoul_world::net::tile_edges(w, &w.tile(tx, tz)?).into_iter().find(|e| e.0 == s.edge)?.1;
+    let q = s.s.clamp((e.trim[0] + 6.0).min(e.len * 0.4), (e.len - e.trim[1] - 6.0).max(e.len * 0.6));
+    let (_, d) = e.at(q);
+    let fwd = e.oneway || yaw.is_none_or(|y| y.sin() * d[0] - y.cos() * d[1] >= 0.0);
+    let (p, d) = e.along(fwd, if fwd { q } else { e.len - q });
+    let l = e.lane_x(e.lanes_dir() - 1);
+    Some(([p[0] - d[1] * l, p[1], p[2] + d[0] * l], d[0].atan2(-d[1])))
+}
+/// 걷기 시작할 자리: 가까운 보도.
+fn on_foot(w: &seoul_world::World, col: &mut Colliders, x: f32, z: f32) -> Vec3 {
+    col.ensure(x, z);
+    for r in 0..40 {
+        for a in 0..12 {
+            let (s, c) = (a as f32 / 12.0 * std::f32::consts::TAU).sin_cos();
+            let (px, pz) = (x + c * r as f32 * 1.5, z + s * r as f32 * 1.5);
+            let g = col.ground(px, pz, w.height(px, pz) + 0.6);
+            if matches!(g.surface, Surface::Walk | Surface::Grass | Surface::Dirt) && !g.deck && col.push_out(px, pz, g.y, 1.8, 0.8).is_none() && col.cover(px, pz) & (32 | 128) == 0 {
+                return Vec3::new(px, g.y, pz);
+            }
+            if r == 0 {
+                break;
+            }
+        }
+    }
+    Vec3::new(x, col.ground(x, z, w.height(x, z) + 0.6).y, z)
+}
+
+/// 어둠 속에서 자리를 옮긴다: 걸음을 멈추게 하는 로딩 화면 대신 짧은 암전.
+#[allow(clippy::too_many_arguments)]
+fn travel(time: Res<Time<Real>>, map: Res<Map>, tiles: Res<Tiles>, mut st: ResMut<Stream>, mut eye: ResMut<Eye>, mut col: ResMut<Col>, clim: Res<Climate>, mut p: ResMut<Player>, mut town: ResMut<Town>, mut cam: ResMut<CamState>) {
+    let dt = time.delta_secs().min(0.05);
+    let Some(go) = p.go.clone() else {
+        // 발밑 타일이 준비되면 걷힌다
+        let e = p.pos();
+        let here = ((e.x / 512.0).floor() as i32, (e.z / 512.0).floor() as i32);
+        let high = e.y as f32 - map.0.height(e.x as f32, e.z as f32) > 300.0;
+        p.wait += dt;
+        if tiles.0.contains_key(&here) || high || p.wait > 4.0 || !map.0.has_tile(here.0, here.1) {
+            p.veil = (p.veil - dt * 2.2).max(0.0);
+        }
+        return;
+    };
+    p.veil = (p.veil + dt * 3.6).min(1.0);
+    if p.veil < 1.0 {
+        return;
+    }
+    p.go = None;
+    p.wait = 0.0;
+    p.sit = false;
+    p.shake = 0.0;
+    let was = p.pos();
+    let w = map.0.clone();
+    let clim = &*clim;
+    let place_car = |p: &mut Player, col: &mut Col, x: f64, z: f64, yaw: Option<f32>| {
+        if let Some((q, y)) = on_road(&w, x as f32, z as f32, yaw) {
+            col.0.ensure(q[0], q[2]);
+            let env = CityEnv { col: &col.0, grip: clim.grip(), wind: Vec3::ZERO };
+            p.car.place(&env, q[0] as f64, q[2] as f64, q[1] + 0.8, y);
+            p.car_here = true;
+            p.driver = None;
+        }
+    };
+    match go {
+        Go::Back => match p.mode {
+            Mode::Walk => {
+                let q = on_foot(&w, &mut col.0, p.walker.pos.x as f32, p.walker.pos.z as f32);
+                p.walker = Walker::new(q.as_dvec3(), p.walker.yaw);
+            }
+            Mode::Car => {
+                let q = p.safe.first().map_or(p.car.pos, |s| s.0);
+                let y = p.safe.first().map_or(p.car.yaw(), |s| s.1);
+                place_car(&mut p, &mut col, q.x, q.z, Some(y));
+            }
+            Mode::Plane => {
+                let (q, y) = p.safe.first().copied().unwrap_or((p.plane.pos + DVec3::Y * 200.0, p.plane.yaw()));
+                let floor = terrain_floor(&w, q, y) as f64;
+                let guide = p.plane.guide.clone();
+                p.plane = Plane::in_air(DVec3::new(q.x, q.y.max(floor + 60.0), q.z), y, 48.0);
+                p.plane.guide = guide;
+                p.throttle = 0.62;
+                p.flaps = 0.0;
+                p.pilot = None;
+            }
+        },
+        Go::Place { x, z, yaw, mode } => {
+            p.mode = mode;
+            p.pilot = None;
+            match mode {
+                Mode::Walk => {
+                    let q = on_foot(&w, &mut col.0, x as f32, z as f32);
+                    p.walker = Walker::new(q.as_dvec3(), yaw.unwrap_or(0.0));
+                    cam.yaw = yaw.unwrap_or(0.0);
+                    cam.pitch = -0.08;
+                }
+                Mode::Car => place_car(&mut p, &mut col, x, z, yaw),
+                Mode::Plane => {
+                    let h = w.height(x as f32, z as f32) as f64;
+                    let floor = terrain_floor(&w, DVec3::new(x, h, z), yaw.unwrap_or(0.0)) as f64;
+                    p.plane = Plane::in_air(DVec3::new(x, (h + 420.0).max(floor + 120.0), z), yaw.unwrap_or(0.0), 50.0);
+                    (p.throttle, p.flaps, p.plane_here) = (0.62, 0.0, true);
+                }
+            }
+        }
+        Go::Runway(r, rev) => {
+            p.mode = Mode::Plane;
+            let q = if rev { r.b } else { r.a };
+            col.0.ensure(q[0], q[1]);
+            p.plane = Plane::on_runway(&r, rev, &city(&col, clim));
+            (p.throttle, p.flaps, p.plane_here, p.pilot) = (0.0, 0.0, true, None);
+        }
+        Go::Air { pos, yaw } => {
+            p.mode = Mode::Plane;
+            p.plane = Plane::in_air(pos, yaw, 50.0);
+            (p.throttle, p.flaps, p.plane_here, p.pilot) = (0.62, 0.0, true, None);
+        }
+    }
+    p.safe.clear();
+    if (p.pos() - was).length() > 250.0 {
+        town.reset();
+        st.ready = false;
+        p.driver = None;
+    }
+    let q = p.pos();
+    col.0.ensure(q.x as f32, q.z as f32);
+    *eye = Eye { pos: q, vel: Vec3::ZERO };
+    (cam.from, cam.blend, cam.still) = (None, 1.0, 9.0);
+    if p.mode != Mode::Walk {
+        (cam.yaw, cam.pitch, cam.chase) = (0.0, 0.0, p.yaw());
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn drive(time: Res<Time>, c: Res<Ctl>, map: Res<Map>, tiles: Res<Tiles>, mut col: ResMut<Col>, clim: Res<Climate>, st: Res<WorldState>, mut town: ResMut<Town>, mut p: ResMut<Player>, mut cam: ResMut<CamState>, people: Res<People>) {
+    let dt = time.delta_secs();
+    if dt <= 0.0 {
+        return;
+    }
+    let p = &mut *p;
+    let q = p.pos();
+    col.0.ensure(q.x as f32, q.z as f32);
+    let grip = clim.grip();
+    // 가까운 차들을 원기둥으로
+    let me = q.as_vec3();
+    let (mut things, mut obs, mut round) = (vec![], vec![], vec![]);
+    let reach = if p.mode == Mode::Car { 95.0 } else { 14.0 };
+    for v in &town.traffic.list {
+        if (v.pos - me).length_squared() < reach * reach {
+            for (at, r) in v.circles() {
+                things.push(Blocker { pos: at, vel: v.vel(), radius: r });
+                if (at - me).length_squared() < 14.0 * 14.0 {
+                    obs.push(Obstacle { pos: (at + Vec3::Y * 0.6).as_dvec3(), vel: v.vel(), radius: r, mass: v.kind.mass() });
+                    round.push((at, r));
+                }
+            }
+        }
+    }
+    for (at, r) in &town.solid {
+        if (*at - me).length_squared() < 60.0 * 60.0 {
+            obs.push(Obstacle { pos: (*at + Vec3::Y * 0.6).as_dvec3(), vel: Vec3::ZERO, radius: *r, mass: 40_000.0 });
+            things.push(Blocker { pos: *at, vel: Vec3::ZERO, radius: *r });
+            round.push((*at, *r));
+        }
+    }
+    if p.car_here && p.mode != Mode::Car {
+        let (f, s) = (p.car.forward(), &p.car.spec);
+        for k in [-1.0f32, -0.33, 0.33, 1.0] {
+            round.push((p.car.pos.as_vec3() + f * (s.half_len - s.half_wid) * k - Vec3::Y * s.cg, s.half_wid));
+        }
+    }
+    if p.plane_here && p.mode != Mode::Plane {
+        for k in [-1.3f32, -0.4, 0.5] {
+            round.push((p.plane.pos.as_vec3() + p.plane.forward() * -k - Vec3::Y, 0.62));
+        }
+    }
+    let env = Street { city: city(&col, &clim), round: &round };
+    let idle = CarInput { handbrake: true, ..default() };
+    match p.mode {
+        Mode::Walk => {
+            // 카메라가 보는 쪽이 앞
+            let (s, co) = cam.yaw.sin_cos();
+            let dir = Vec2::new(s, -co) * c.stick.y + Vec2::new(co, s) * c.stick.x;
+            if c.stick.length() > 0.2 || c.jump {
+                p.sit = false;
+            }
+            if c.sit && p.walker.speed() < 0.3 {
+                p.sit = !p.sit;
+            }
+            if p.first && c.stick.length() < 0.1 && wrap(cam.yaw - p.walker.yaw).abs() > 0.9 {
+                p.walker.yaw = wrap(p.walker.yaw + wrap(cam.yaw - p.walker.yaw) * (dt * 6.0).min(1.0));
+            }
+            let from = p.walker.travel;
+            if !p.sit {
+                p.walker.step(dt, &WalkInput { dir, run: c.run, jump: c.jump }, &env);
+            }
+            // 발소리
+            p.step_t += p.walker.travel - from;
+            if p.step_t > if p.walker.speed() > 2.6 { 1.15 } else { 0.72 } && p.walker.grounded {
+                p.step_t = 0.0;
+                p.cues.push(Cue::Step(p.walker.speed(), p.walker.surface as u8));
+            }
+            if p.car_here && p.car.vel.length() > 0.02 {
+                p.car.step(dt, &idle, &env.city, &obs);
+            }
+            // 탈것 옆에 서면 알려 준다
+            let w = p.walker.pos;
+            let near_car = p.car_here && (p.car.pos - w).length() < 3.6;
+            let near_plane = p.plane_here && (p.plane.pos - w).length() < 5.0;
+            let strip = map.0.runway_at(w.x as f32, w.z as f32).is_some();
+            p.near = if near_car { Some("차 타기") } else if near_plane || strip { Some("비행기 타기") } else { None };
+            if c.enter && p.near.is_some() && p.go.is_none() {
+                p.cues.push(Cue::Door);
+                cam.glide();
+                (cam.yaw, cam.pitch, cam.still) = (0.0, 0.0, 9.0);
+                p.safe.clear();
+                if near_car {
+                    p.mode = Mode::Car;
+                    cam.chase = p.car.yaw();
+                } else {
+                    if !near_plane {
+                        // 활주로에 서서 부르면 가까운 쪽 끝을 바라보고 세워 둔다
+                        let r = map.0.meta.runways.iter().min_by(|a, b| off_line(a, w).total_cmp(&off_line(b, w))).unwrap();
+                        let d = Vec2::new(r.b[0] - r.a[0], r.b[1] - r.a[1]).normalize();
+                        let t = (Vec2::new(w.x as f32, w.z as f32) - Vec2::from(r.a)).dot(d);
+                        let l = Vec2::new(r.b[0] - r.a[0], r.b[1] - r.a[1]).length();
+                        let y = if t < l * 0.5 { d } else { -d };
+                        let at = Vec2::from(r.a) + d * t.clamp(20.0, l - 20.0);
+                        let g = env.city.ground(at.x, at.y, w.y as f32 + 0.6);
+                        p.plane = Plane::new(DVec3::new(at.x as f64, (g.y + GEAR_H - 0.03) as f64, at.y as f64), y.x.atan2(-y.y));
+                        p.plane_here = true;
+                    }
+                    p.mode = Mode::Plane;
+                    (p.throttle, p.flaps, p.pilot) = (0.0, 0.0, None);
+                    cam.chase = p.plane.yaw();
+                }
+            }
+        }
+        Mode::Car => {
+            p.near = None;
+            let mut i = CarInput { throttle: c.throttle, brake: c.brake, steer: c.stick.x, handbrake: c.hand, shift_up: c.tab > 0, shift_down: c.tab < 0 };
+            if p.assist == Assist::Real && !c.pad {
+                // 자판에서는 Q/E가 변속
+            } else if p.assist != Assist::Real {
+                (i.shift_up, i.shift_down) = (false, false);
+            }
+            if let (Some(d), Some(r)) = (&mut p.driver, &p.route) {
+                if c.brake > 0.3 || c.stick.x.abs() > 0.5 || c.throttle > 0.6 || d.done {
+                    p.driver = None;
+                } else {
+                    i = d.control(dt, &p.car, r, &things, clim.clock, grip);
+                }
+            }
+            p.car.assist = p.assist;
+            let before = p.car.vel;
+            p.car.step(dt, &i, &env.city, &obs);
+            p.steer += (p.car.steer - p.steer) * (1.0 - (-dt * 18.0).exp());
+            // 다른 차도 밀린다
+            let (f, s) = (p.car.forward(), p.car.spec.clone());
+            let mine: Vec<Vec3> = [-1.0f32, 0.0, 1.0].iter().map(|k| p.car.pos.as_vec3() + f * (s.half_len - s.half_wid) * *k).collect();
+            for k in 0..town.traffic.list.len() {
+                let v = town.traffic.list[k].clone();
+                if (v.pos - me).length_squared() > 12.0 * 12.0 || (v.pos.y - me.y).abs() > 3.0 {
+                    continue;
+                }
+                let mut hit: Option<(f32, Vec3, Vec3)> = None;
+                for (at, r) in v.circles() {
+                    for m in &mine {
+                        let d = (at - *m).with_y(0.0);
+                        let l = d.length().max(0.01);
+                        let pen = r + s.half_wid + 0.03 - l;
+                        if pen > 0.0 && hit.is_none_or(|h| pen > h.0) {
+                            hit = Some((pen, d / l, at));
+                        }
+                    }
+                }
+                if let Some((pen, n, at)) = hit {
+                    let rel = (before - v.vel()).dot(n).max(0.0);
+                    let share = s.mass / (s.mass + v.kind.mass());
+                    town.traffic.hit(k, n * pen * share, n * rel * share * 1.2, at);
+                }
+            }
+            if p.car.events.impact > 1.2 {
+                p.cues.push(Cue::Bump(p.car.events.impact));
+                p.shake = p.shake.max((p.car.events.impact / 12.0).min(1.0));
+                if p.car.events.impact > 4.0 {
+                    p.driver = None;
+                }
+            }
+            if p.car.events.drowned && p.go.is_none() {
+                p.go = Some(Go::Back);
+            }
+            if c.reset && p.go.is_none() {
+                p.go = Some(Go::Back);
+                p.safe.insert(0, (p.car.pos, p.car.yaw()));
+            }
+            p.safe_t += dt;
+            if p.safe_t > 1.0 && p.car.up().y > 0.9 && p.car.wheels.iter().all(|w| w.contact) && !p.car.events.drowned && p.car.wet_time == 0.0 {
+                p.safe_t = 0.0;
+                p.safe.push((p.car.pos, p.car.yaw()));
+                if p.safe.len() > 3 {
+                    p.safe.remove(0);
+                }
+            }
+            if c.enter && p.car.speed().abs() < 3.0 && p.go.is_none() {
+                // 왼쪽 문으로 내린다. 막혀 있으면 오른쪽
+                let l = -p.car.right();
+                let out = |s: f32| p.car.pos.as_vec3() + l * s * 1.75 - Vec3::Y * p.car.spec.cg;
+                let free = |v: Vec3| env.push_out(v.x, v.z, v.y + 0.2, 1.6, 0.3).is_none();
+                let at = if free(out(1.0)) { out(1.0) } else { out(-1.0) };
+                let g = env.ground(at.x, at.z, at.y + 0.6);
+                p.walker = Walker::new(DVec3::new(at.x as f64, g.y as f64, at.z as f64), p.car.yaw());
+                p.mode = Mode::Walk;
+                p.driver = None;
+                p.cues.push(Cue::Door);
+                cam.glide();
+                (cam.yaw, cam.pitch) = (p.walker.yaw, -0.1);
+            }
+        }
+        Mode::Plane => {
+            p.near = None;
+            let on = p.plane.on_ground;
+            if c.up || c.down {
+                p.throttle = (p.throttle + dt * 0.55 * (c.up as i32 as f32 * if c.pad { c.throttle } else { 1.0 } - c.down as i32 as f32 * if c.pad { c.brake } else { 1.0 })).clamp(0.0, 1.0);
+            }
+            if c.flaps {
+                p.flaps = if p.flaps > 0.9 { 0.0 } else { p.flaps + 0.5 };
+                p.cues.push(Cue::Click);
+            }
+            let sgn = -1.0;
+            let brake = if on && (c.down || (!c.pad && c.hand)) && p.throttle < 0.05 { 1.0 } else if c.hand && on { 1.0 } else { 0.0 };
+            let mut i = PlaneInput { pitch: c.stick.y * sgn, roll: c.stick.x, yaw: c.yaw + if on { c.stick.x } else { 0.0 }, throttle: p.throttle, flaps: p.flaps, brake };
+            if let Some(a) = &mut p.pilot {
+                if c.stick.length() > 0.45 {
+                    p.pilot = None;
+                } else {
+                    let floor = terrain_floor(&map.0, p.plane.pos, p.plane.yaw());
+                    i = a.control(&p.plane, floor);
+                    (p.throttle, p.flaps) = (i.throttle, i.flaps);
+                    if a.phase == Phase::Done {
+                        p.pilot = None;
+                        p.throttle = 0.0;
+                    }
+                }
+            }
+            p.plane.assist = p.assist;
+            p.air_time = p.plane.airborne_time;
+            // 착륙할 만한 활주로를 스스로 골라 둔다
+            let at = p.plane.pos;
+            if !on && p.pilot.is_none() {
+                p.plane.guide = map.0.meta.runways.iter().filter(|r| off_line(r, at) < 1.0e9).filter_map(|r| {
+                    let g = Glide::of(&p.plane, r)?;
+                    (g.dist > -200.0 && g.dist < 9000.0 && g.angle.abs() < 0.7 && g.off.abs() < 300.0 + g.dist * 0.35).then_some((g.dist.abs() + g.off.abs() * 3.0, r))
+                }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|q| q.1.clone());
+            }
+            p.plane.step(dt, &i, &env.city);
+            if let Some(v) = p.plane.events.touchdown {
+                p.cues.push(Cue::Touch(v));
+                p.shake = p.shake.max((v / 5.0).clamp(0.08, 0.7));
+            }
+            let nose = (at.as_vec3() + p.plane.vel * dt).with_y(0.0);
+            let bang = town.solid.iter().any(|(q, r)| (q.with_y(0.0) - nose).length() < r + 1.2 && (q.y - at.y as f32).abs() < 4.0) && p.plane.vel.length() > 3.0;
+            if (p.plane.events.crash || bang) && p.go.is_none() {
+                p.cues.push(Cue::Crash);
+                p.shake = 1.0;
+                p.veil = 1.0;
+                p.go = Some(Go::Back);
+                // 부딪히기 몇 초 전 자리로
+                if p.safe.is_empty() {
+                    let (f, h) = (p.plane.forward(), DVec3::Y * 160.0);
+                    p.safe.push((p.plane.pos - (f * 500.0).as_dvec3() + h, p.plane.yaw()));
+                }
+            }
+            p.safe_t += dt;
+            if p.safe_t > 1.5 && p.plane.agl > 45.0 && !p.plane.stall {
+                p.safe_t = 0.0;
+                p.safe.push((p.plane.pos, p.plane.yaw()));
+                if p.safe.len() > 6 {
+                    p.safe.remove(0);
+                }
+            }
+            if c.reset && p.go.is_none() {
+                p.go = Some(Go::Back);
+            }
+            if c.enter && on && p.plane.vel.length() < 4.0 && p.go.is_none() {
+                let l = -p.plane.right();
+                let at = p.plane.pos.as_vec3() + l * 1.7 + p.plane.forward() * -0.2 - Vec3::Y;
+                let g = env.city.ground(at.x, at.z, at.y + 0.6);
+                p.walker = Walker::new(DVec3::new(at.x as f64, g.y as f64, at.z as f64), p.plane.yaw());
+                p.plane.vel = Vec3::ZERO;
+                p.throttle = 0.0;
+                p.mode = Mode::Walk;
+                p.cues.push(Cue::Door);
+                cam.glide();
+                (cam.yaw, cam.pitch) = (p.walker.yaw, -0.1);
+            }
+        }
+    }
+    if c.lights && p.mode != Mode::Walk {
+        p.lights = Some(!p.lit(&st));
+        p.cues.push(Cue::Click);
+    }
+    if c.blink != 0 {
+        p.blink = if p.blink == c.blink { 0 } else { c.blink };
+    }
+    p.horn = c.horn && p.mode == Mode::Car;
+    if c.view && p.go.is_none() {
+        p.first = !p.first;
+    }
+    p.shake *= (-dt * 3.4).exp();
+    // 길 안내: 지금까지 온 거리
+    if p.route.is_some() {
+        let v = p.pos();
+        let r = p.route.as_ref().unwrap();
+        let (s, d) = r.project([v.x as f32, v.z as f32], (p.route_s - 60.0).max(0.0), p.route_s + 400.0);
+        let end = r.length();
+        p.route_s = s;
+        if end - s < 14.0 || (d > 260.0 && p.mode != Mode::Plane) {
+            if end - s < 14.0 {
+                p.cues.push(Cue::Ok);
+            }
+            p.route = None;
+            p.driver = None;
+        }
+    }
+    let _ = (&tiles, &people);
+}
+fn off_line(r: &Runway, w: DVec3) -> f32 {
+    let (c, _) = seoul_world::util::closest(r.a, r.b, [w.x as f32, w.z as f32]);
+    (c[0] - w.x as f32).hypot(c[1] - w.z as f32)
+}
+
+/// 건물이나 땅에 가리지 않게 카메라를 당긴다.
+fn clear(col: &Colliders, from: DVec3, dir: Vec3, dist: f32) -> f32 {
+    let n = (dist / 0.35).ceil() as i32;
+    for i in 1..=n {
+        let t = dist * i as f32 / n as f32;
+        let q = from + (dir * t).as_dvec3();
+        let (x, y, z) = (q.x as f32, q.y as f32, q.z as f32);
+        let g = col.ground(x, z, y + 0.1);
+        if col.push_out(x, z, y - 0.1, 0.2, 0.22).is_some() || (y < g.y + 0.22) {
+            return (t - 0.4).max(0.35);
+        }
+    }
+    dist
+}
+
+fn camera(time: Res<Time>, c: Res<Ctl>, col: Res<Col>, mut p: ResMut<Player>, mut cam: ResMut<CamState>, mut eye: ResMut<Eye>) {
+    let dt = time.delta_secs().min(0.05);
+    let cam = &mut *cam;
+    let look = c.look;
+    cam.still = if look.length() > 0.0005 { 0.0 } else { cam.still + dt };
+    cam.view = (cam.view + if p.first { dt } else { -dt } / 0.26).clamp(0.0, 1.0);
+    let t = cam.view * cam.view * (3.0 - 2.0 * cam.view);
+    let (third, first): ((DVec3, Quat, f32), (DVec3, Quat, f32));
+    match p.mode {
+        Mode::Walk => {
+            cam.yaw = wrap(cam.yaw + look.x);
+            cam.pitch = (cam.pitch - look.y).clamp(-1.25, 1.2);
+            let rot = Quat::from_euler(EulerRot::YXZ, -cam.yaw, cam.pitch, 0.0);
+            let feet = p.walker.pos;
+            let h: f32 = if p.sit { 0.85 } else { 1.58 };
+            let pivot = feet + DVec3::Y * h as f64;
+            let side = rot * Vec3::X;
+            let s = clear(&col.0, pivot, side, 0.46);
+            let base = pivot + (side * s.min(0.46)).as_dvec3();
+            let want = (2.9 + p.walker.speed() * 0.12 - cam.wide).clamp(1.4, 6.0);
+            let free = clear(&col.0, base, rot * Vec3::Z, want);
+            cam.dist = if free < cam.dist { free } else { cam.dist + (free - cam.dist) * (1.0 - (-dt * 5.0).exp()) };
+            third = (base + (rot * Vec3::Z * cam.dist).as_dvec3() + DVec3::Y * 0.12, rot, 58.0);
+            // 걸음마다 살짝 흔들리는 눈높이
+            let sp = (p.walker.speed() / 1.7).min(1.6);
+            cam.bob += (sp - cam.bob) * (1.0 - (-dt * 8.0).exp());
+            let ph = p.gait.phase * std::f32::consts::TAU * 2.0;
+            let bob = if cam.noshake { 0.0 } else { cam.bob };
+            let up = Vec3::Y * (h + 0.05 + ph.sin() * 0.016 * bob) + side * ((ph * 0.5).sin() * 0.010 * bob);
+            let f = Vec3::new(cam.yaw.sin(), 0.0, -cam.yaw.cos());
+            first = (feet + (up + f * 0.10).as_dvec3(), rot, 72.0);
+        }
+        Mode::Car | Mode::Plane => {
+            let car = p.mode == Mode::Car;
+            let (pos, q) = if car { p.car.shown() } else { p.plane.shown() };
+            let v = p.vel();
+            let sp = v.length();
+            cam.yaw = wrap(cam.yaw + look.x);
+            cam.pitch = (cam.pitch - look.y).clamp(-1.2, 1.1);
+            // 손을 떼면 천천히 앞을 본다
+            if cam.still > if p.first { 2.5 } else { 1.6 } && (sp > 2.0 || cam.still > 5.0) {
+                let k = 1.0 - (-dt * 2.4).exp();
+                cam.yaw -= cam.yaw * k;
+                cam.pitch -= cam.pitch * k;
+            }
+            let f = q * Vec3::NEG_Z;
+            let head = seoul_sim::heading(f);
+            let track = if sp > 6.0 && v.dot(f) > 0.0 { seoul_sim::heading(v) } else { head };
+            let goal = wrap(head + wrap(track - head) * 0.35);
+            cam.chase = wrap(cam.chase + wrap(goal - cam.chase) * (1.0 - (-dt * if car { 5.5 } else { 3.2 }).exp()));
+            let (dist, up, fov) = if car { (5.3 + (sp * 0.050).min(2.6), 1.20, 58.0 + (sp * 0.32).min(17.0)) } else { (11.5 + (sp * 0.03).min(2.5), 1.9, 60.0 + (sp * 0.10).min(9.0)) };
+            let tip = if car { f.y.asin() * 0.75 } else { f.y.clamp(-0.9, 0.9).asin() * 0.8 };
+            let lift = if car { -0.135 } else { -0.13 };
+            let rot = Quat::from_euler(EulerRot::YXZ, -(cam.chase + cam.yaw), (tip + lift + cam.pitch).clamp(-1.35, 1.2), 0.0);
+            let pivot = pos + DVec3::Y * up;
+            let want = (dist - cam.wide * 1.5).clamp(3.5, 22.0);
+            let free = clear(&col.0, pivot, rot * Vec3::Z, want);
+            cam.dist = if free < cam.dist { free } else { cam.dist + (free - cam.dist) * (1.0 - (-dt * 4.0).exp()) };
+            third = (pivot + (rot * Vec3::Z * cam.dist).as_dvec3(), rot, fov);
+            let cb = cabin(p.mode, p.kind);
+            let turn = Quat::from_euler(EulerRot::YXZ, -cam.yaw.clamp(-2.3, 2.3), (cam.pitch - if car { 0.05 } else { 0.03 }).clamp(-1.1, 0.9), 0.0);
+            let lean = Vec3::new(cam.yaw.sin() * 0.10, 0.0, 0.0);
+            first = (pos + (q * (cb.eye + lean)).as_dvec3(), q * turn, 66.0 + if car { (sp * 0.12).min(6.0) } else { 0.0 });
+        }
+    }
+    cam.wide = (cam.wide + c.zoom * 0.35).clamp(-3.0, 1.4);
+    let mut pos = third.0.lerp(first.0, t as f64);
+    let mut rot = third.1.slerp(first.1, t);
+    let mut fov = third.2 + (first.2 - third.2) * t;
+    if let Some((a, b, f)) = cam.from {
+        cam.blend += dt / 0.55;
+        let k = cam.blend.clamp(0.0, 1.0);
+        let k = k * k * (3.0 - 2.0 * k);
+        pos = a.lerp(pos, k as f64);
+        rot = b.slerp(rot, k);
+        fov = f + (fov - f) * k;
+        if cam.blend >= 1.0 {
+            cam.from = None;
+        }
+    }
+    if p.shake > 0.01 && !cam.noshake {
+        let w = time.elapsed_secs() * 31.0;
+        let a = p.shake * 0.05;
+        rot *= Quat::from_euler(EulerRot::YXZ, (w * 1.3).sin() * a, (w * 1.7 + 1.0).sin() * a, (w * 1.1 + 2.0).sin() * a * 0.7);
+    }
+    (cam.pos, cam.rot, cam.fov) = (pos, rot, fov);
+    p.inside = if p.mode == Mode::Walk { 0.0 } else { t };
+    *eye = Eye { pos, vel: if p.mode == Mode::Plane { p.plane.vel } else { p.vel() } };
+}
+
+/// 내 몸과 탈것을 화면에 맞춘다.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn dress_up(mut commands: Commands, time: Res<Time>, o: Res<Origin>, models: Res<Models>, people: Res<People>, clim: Res<Climate>, mut st: ResMut<WorldState>, mut p: ResMut<Player>, cam: Res<CamState>, mut mine: ResMut<Mine>, mut body: Query<(&mut Body, &mut Visibility), With<Me>>, mut tf: Query<(&mut Transform, &mut Visibility), Without<Me>>, mut bits: Query<(&Bit, &mut Transform, &mut MeshTag, &ChildOf), (Without<Me>, Without<Body>)>, mut beams: Query<(&Beam, &mut SpotLight)>) {
+    let dt = time.delta_secs();
+    let p = &mut *p;
+    if mine.kind != p.kind {
+        mine.kind = p.kind;
+        build_car(&mut commands, &models, mine.car, p.kind);
+    }
+    let lit = p.lit(&st);
+    let vis = |b: bool| if b { Visibility::Visible } else { Visibility::Hidden };
+    let near = |q: DVec3| (q - cam.pos).length() < 900.0;
+    let (cp, cq) = p.car.shown();
+    let (pp, pq) = p.plane.shown();
+    if let Ok((mut t, mut v)) = tf.get_mut(mine.car) {
+        *t = Transform::from_translation(o.local(cp)).with_rotation(cq);
+        v.set_if_neq(vis(p.car_here && near(cp)));
+    }
+    if let Ok((mut t, mut v)) = tf.get_mut(mine.plane) {
+        *t = Transform::from_translation(o.local(pp)).with_rotation(pq);
+        v.set_if_neq(vis(p.plane_here && near(pp)));
+    }
+    let look = Look { paint: PAINTS[p.kind], low: lit, brake: p.mode == Mode::Car && p.car.wheels[0].contact && (p.car.throttle_out <= 0.0 && p.car.speed() > 0.5 && p.driver.is_some() || p.car.vel.dot(p.car.forward()) > 0.3 && braking(p)), left: p.blink == -1, right: p.blink == 1, sign: p.kind == 2 && p.mode != Mode::Car, blue: false, id: 77 };
+    for (b, mut t, mut tag, parent) in &mut bits {
+        if parent.parent() == mine.car {
+            tag.set_if_neq(MeshTag::new(look.tag()));
+        }
+        match b {
+            Bit::Wheel(i) => {
+                let w = &p.car.wheels[*i];
+                let turn = if *i < 2 { p.car.steer } else { 0.0 };
+                let left = i % 2 == 0;
+                t.translation = p.car.hub(*i);
+                // 바퀴 모형의 바깥은 +x. 왼쪽은 반 바퀴 돌려 끼운다
+                t.rotation = Quat::from_rotation_y(-turn) * Quat::from_rotation_x(-w.angle) * if left { Quat::from_rotation_y(std::f32::consts::PI) } else { Quat::IDENTITY };
+            }
+            Bit::Caliper(i) => {
+                let turn = if *i < 2 { p.car.steer } else { 0.0 };
+                t.translation = p.car.hub(*i);
+                t.rotation = Quat::from_rotation_y(-turn) * if i % 2 == 0 { Quat::from_rotation_y(std::f32::consts::PI) } else { Quat::IDENTITY };
+            }
+            Bit::Steering => {
+                let c = cabin(Mode::Car, p.kind);
+                t.translation = c.wheel;
+                t.rotation = Quat::from_rotation_x(-c.tilt) * Quat::from_rotation_z(-p.steer * 5.0);
+            }
+            Bit::Prop => t.rotation = Quat::from_rotation_z(-p.plane.prop),
+            Bit::Yoke => {
+                t.rotation = Quat::from_rotation_z(-p.plane.surfaces.y * 2.2);
+                t.translation.z = -0.56 + p.plane.surfaces.x * 0.18;
+            }
+            _ => {}
+        }
+    }
+    for (b, mut l) in &mut beams {
+        let on = lit && if b.0 == 1.0 { p.car_here && p.mode == Mode::Car } else { p.mode == Mode::Plane };
+        let v = if on { 260_000.0 * if b.0 == 1.0 { 1.0 } else { 3.0 } } else { 0.0 };
+        if l.intensity != v {
+            l.intensity = v;
+        }
+    }
+    // 계기판
+    let (v, y) = (p.vel(), p.yaw().to_degrees().rem_euclid(360.0));
+    st.dash = match p.mode {
+        Mode::Plane => [p.plane.airspeed, p.plane.rpm / 2700.0, 0.0, y, p.plane.pitch(), p.plane.bank(), p.plane.pos.y as f32, v.y],
+        _ => [p.car.speed().abs() * 3.6, p.car.rpm / p.car.spec.redline, p.car.gear as f32, y, 0.0, 0.0, 0.0, 0.0],
+    };
+    // 몸
+    let Ok((mut b, mut bv)) = body.single_mut() else { return };
+    let who = p.who.min(people.who.len() - 1);
+    let f = people.who[who].female;
+    let now = clim.clock as f32;
+    b.who = who;
+    let rain = clim.now[2] > 0.3;
+    let head = p.first && cam.view > 0.55;
+    let cold = clim.season == 3 || clim.now[3] > 0.5;
+    b.wear = Wear { coat: cold && p.mode == Mode::Walk && !head, mask: clim.now[0] > 18.0 && !rain && clim.now[3] < 0.3, headless: head, tag: 0, lod: 0 };
+    let mut held = false;
+    match p.mode {
+        Mode::Walk => {
+            let w = &p.walker;
+            let ds = w.speed() * dt;
+            if p.sit {
+                b.bones = sit_down(&people, who, now);
+            } else {
+                let mut pose = p.gait.step(dt, w.speed(), ds, &people, f, now, "idle");
+                if !w.grounded {
+                    pose = p.gait_air(&people, f, pose);
+                }
+                if rain {
+                    hold_umbrella(&people, f, &mut pose, now);
+                    held = true;
+                }
+                b.bones = people.solve(who, &pose);
+            }
+            b.pos = w.pos;
+            b.rot = Quat::from_rotation_y(-w.yaw);
+        }
+        m => {
+            let c = cabin(m, p.kind);
+            let (at, q) = if m == Mode::Car { (cp, cq) } else { (pp, pq) };
+            let turn = if m == Mode::Car { (p.steer * 3.2).clamp(-1.3, 1.3) } else { (p.plane.surfaces.y * 2.2).clamp(-0.9, 0.9) };
+            let tilt = Quat::from_rotation_x(-c.tilt);
+            let grip = |s: f32| {
+                let a = if s < 0.0 { std::f32::consts::PI - 0.18 } else { 0.18 } - turn;
+                let r = if m == Mode::Car { 0.186 } else { 0.13 };
+                c.wheel + tilt * Vec3::new(a.cos() * r, a.sin() * r - 0.035, 0.055) + if m == Mode::Plane { Vec3::new(0.0, 0.0, p.plane.surfaces.x * 0.18) } else { Vec3::ZERO }
+            };
+            b.bones = drive_pose(&people, who, now, c.seat, c.lean, [grip(-1.0), grip(1.0)], c.feet);
+            b.pos = at;
+            b.rot = q;
+        }
+    }
+    bv.set_if_neq(vis(!p.ghost));
+    if let Ok((mut t, mut v)) = tf.get_mut(mine.umbrella) {
+        v.set_if_neq(vis(held && !p.ghost));
+        if held {
+            let h = b.bones[bone::R_HAND].translation;
+            let at = b.pos + (b.rot * (Vec3::from(h) + b.rot.inverse() * Vec3::Y * 0.05)).as_dvec3();
+            *t = Transform::from_translation(o.local(at)).with_rotation(b.rot * Quat::from_rotation_x(-0.10));
+        }
+    }
+}
+fn braking(p: &Player) -> bool {
+    p.car.brake_lamp
+}
+impl Player {
+    fn gait_air(&self, people: &People, f: bool, pose: Pose) -> Pose {
+        pose.mix(&people.clip(f, "run").at(0.18), 0.75)
+    }
+}
+fn show(o: Res<Origin>, cam: Res<CamState>, mut q: Query<(&mut Transform, &mut Projection), With<Cam>>) {
+    for (mut t, mut pr) in &mut q {
+        t.translation = o.local(cam.pos);
+        t.rotation = cam.rot;
+        if let Projection::Perspective(p) = &mut *pr {
+            // 넓은 화면에서도 세로 시야를 지킨다
+            p.fov = (cam.fov.to_radians() * 0.5).tan().atan() * 2.0 * 0.80;
+        }
+    }
+}

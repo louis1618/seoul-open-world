@@ -58,6 +58,7 @@ macro_rules! ext {
         }
     };
 }
+pub const H_SIGHT: Handle<Shader> = uuid_handle!("5b1f4c02-6d0a-4a3e-9a51-00000000000e");
 ext!(Facade, H_FACADE, "5b1f4c02-6d0a-4a3e-9a51-000000000001", "facade.wesl", true);
 ext!(Road, H_ROAD, "5b1f4c02-6d0a-4a3e-9a51-000000000002", "road.wesl", true);
 ext!(Ground, H_GROUND, "5b1f4c02-6d0a-4a3e-9a51-000000000003", "ground.wesl", true);
@@ -69,6 +70,8 @@ ext!(Prop, H_PROP, "5b1f4c02-6d0a-4a3e-9a51-000000000008", "prop.wesl", true);
 ext!(FarGround, H_FAR, "5b1f4c02-6d0a-4a3e-9a51-000000000009", "far.wesl", false);
 ext!(Cloud, H_CLOUD, "5b1f4c02-6d0a-4a3e-9a51-00000000000a", "cloud.wesl", false);
 ext!(Fall, H_FALL, "5b1f4c02-6d0a-4a3e-9a51-00000000000b", "fall.wesl", false);
+ext!(Vehicle, H_VEHICLE, "5b1f4c02-6d0a-4a3e-9a51-00000000000c", "vehicle.wesl", true);
+ext!(Person, H_PERSON, "5b1f4c02-6d0a-4a3e-9a51-00000000000d", "person.wesl", true);
 
 pub type Mat<E> = ExtendedMaterial<StandardMaterial, E>;
 pub type M3<E> = MeshMaterial3d<Mat<E>>;
@@ -117,10 +120,13 @@ pub struct WorldState {
     pub cloud: f32,
     /// 구름이 흘러간 거리와 해의 수평 방향
     pub drift: Vec4,
+    pub hour: f32,
+    /// 계기판: 속도, 회전수(0~1), 기어, 방위 / 앞뒤 기울기, 좌우 기울기, 고도, 상승률
+    pub dash: [f32; 8],
 }
 impl Default for WorldState {
     fn default() -> Self {
-        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, drift: Vec4::ZERO }
+        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, drift: Vec4::ZERO, hour: 12.0, dash: [0.0; 8] }
     }
 }
 
@@ -140,10 +146,13 @@ impl Plugin for GfxPlugin {
                 MaterialPlugin::<Mat<FarGround>>::default(),
                 MaterialPlugin::<Mat<Cloud>>::default(),
                 MaterialPlugin::<Mat<Fall>>::default(),
+                MaterialPlugin::<Mat<Vehicle>>::default(),
+                MaterialPlugin::<Mat<Person>>::default(),
             ))
             .add_systems(PreStartup, setup)
             .add_systems(PostUpdate, upload);
         let mut sh = app.world_mut().resource_mut::<Assets<Shader>>();
+        sh.insert(&H_SIGHT, Shader::from_wesl(include_str!("shaders/sight.wesl"), "seoul/sight.wesl")).unwrap();
         Facade::load(&mut sh);
         Road::load(&mut sh);
         Ground::load(&mut sh);
@@ -155,12 +164,14 @@ impl Plugin for GfxPlugin {
         FarGround::load(&mut sh);
         Cloud::load(&mut sh);
         Fall::load(&mut sh);
+        Vehicle::load(&mut sh);
+        Person::load(&mut sh);
     }
 }
 
 fn upload(s: Res<WorldState>, shared: Res<Shared>, mut images: ResMut<Assets<Image>>) {
     let Some(mut img) = images.get_mut(&shared.par) else { return };
-    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, 0.0, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, 0.0, s.drift.x, s.drift.y, s.drift.z, s.drift.w, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, 0.0, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7]];
     img.data = Some(v.iter().flat_map(|f| f.to_le_bytes()).collect());
 }
 
@@ -172,7 +183,7 @@ pub fn assets_dir() -> PathBuf {
     }
 }
 
-fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: Res<crate::stream::Map>, m: (ResMut<Assets<Mat<Facade>>>, ResMut<Assets<Mat<Road>>>, ResMut<Assets<Mat<Water>>>, ResMut<Assets<Mat<Leaf>>>, ResMut<Assets<Mat<Sign>>>, ResMut<Assets<Mat<Glow>>>, ResMut<Assets<Mat<Prop>>>, ResMut<Assets<Mat<Ground>>>, ResMut<Assets<Mat<FarGround>>>)) {
+pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: Res<crate::stream::Map>, m: (ResMut<Assets<Mat<Facade>>>, ResMut<Assets<Mat<Road>>>, ResMut<Assets<Mat<Water>>>, ResMut<Assets<Mat<Leaf>>>, ResMut<Assets<Mat<Sign>>>, ResMut<Assets<Mat<Glow>>>, ResMut<Assets<Mat<Prop>>>, ResMut<Assets<Mat<Ground>>>, ResMut<Assets<Mat<FarGround>>>)) {
     let dir = assets_dir().join("textures");
     let w = &world.0;
     let mut par = Image::new(Extent3d { width: 8, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 128], TextureFormat::Rgba32Float, RenderAssetUsages::all());
@@ -225,7 +236,7 @@ fn sampler(repeat: bool) -> ImageSampler {
     ImageSampler::Descriptor(ImageSamplerDescriptor { address_mode_u: a, address_mode_v: a, mag_filter: ImageFilterMode::Linear, min_filter: ImageFilterMode::Linear, mipmap_filter: ImageFilterMode::Linear, anisotropy_clamp: 8, ..default() })
 }
 /// 밉맵까지 이어 붙인 RGBA8 자료.
-fn mips(mut px: Vec<u8>, mut n: usize, mut h: usize, srgb: bool, mask: bool) -> (Vec<u8>, u32) {
+pub fn mips(mut px: Vec<u8>, mut n: usize, mut h: usize, srgb: bool, mask: bool) -> (Vec<u8>, u32) {
     let lut: Vec<f32> = (0..256).map(|i| if srgb { (i as f32 / 255.0).powf(2.2) } else { i as f32 / 255.0 }).collect();
     let mut out = px.clone();
     let mut levels = 1;
@@ -261,7 +272,7 @@ fn mips(mut px: Vec<u8>, mut n: usize, mut h: usize, srgb: bool, mask: bool) -> 
     }
     (out, levels)
 }
-fn image(data: Vec<u8>, w: u32, h: u32, layers: u32, levels: u32, srgb: bool, repeat: bool) -> Image {
+pub fn image(data: Vec<u8>, w: u32, h: u32, layers: u32, levels: u32, srgb: bool, repeat: bool) -> Image {
     let mut i = Image::new_uninit(Extent3d { width: w, height: h, depth_or_array_layers: layers }, TextureDimension::D2, if srgb { TextureFormat::Rgba8UnormSrgb } else { TextureFormat::Rgba8Unorm }, RenderAssetUsages::RENDER_WORLD);
     i.data = Some(data);
     i.texture_descriptor.mip_level_count = levels;
@@ -271,7 +282,7 @@ fn image(data: Vec<u8>, w: u32, h: u32, layers: u32, levels: u32, srgb: bool, re
     }
     i
 }
-fn open(p: &Path) -> image::RgbaImage {
+pub fn open(p: &Path) -> image::RgbaImage {
     image::open(p).unwrap_or_else(|e| panic!("그림을 열 수 없습니다: {} ({e})", p.display())).to_rgba8()
 }
 fn array(dir: &Path, kind: &str, srgb: bool) -> Image {

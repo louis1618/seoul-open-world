@@ -3,7 +3,10 @@
 //! 좌표: x=동쪽, y=위, z=남쪽. 물체의 앞은 -z, 오른쪽은 +x.
 pub mod autopilot;
 pub mod car;
+pub mod crowd;
+pub mod driver;
 pub mod plane;
+pub mod traffic;
 pub mod walk;
 
 use glam::{DVec3, Vec3};
@@ -12,6 +15,10 @@ use seoul_world::collide::{Colliders, Ground, Surface};
 /// 물리 계산이 세상에 묻는 것들. 시험에서는 평평한 땅으로 바꿔 끼운다.
 pub trait Env {
     fn ground(&self, x: f32, z: f32, ref_y: f32) -> Ground;
+    /// 바퀴가 닿을 면 (y=지금 닿아 있는 높이)
+    fn road(&self, x: f32, z: f32, y: f32) -> Ground {
+        self.ground(x, z, y)
+    }
     fn push_out(&self, x: f32, z: f32, y: f32, h: f32, r: f32) -> Option<[f32; 2]>;
     /// 노면 마찰 배수: 마른 길 1, 비 0.72, 눈 0.35
     fn grip(&self) -> f32 {
@@ -30,6 +37,9 @@ pub struct CityEnv<'a> {
 impl Env for CityEnv<'_> {
     fn ground(&self, x: f32, z: f32, ref_y: f32) -> Ground {
         self.col.ground(x, z, ref_y)
+    }
+    fn road(&self, x: f32, z: f32, y: f32) -> Ground {
+        self.col.road(x, z, y)
     }
     fn push_out(&self, x: f32, z: f32, y: f32, h: f32, r: f32) -> Option<[f32; 2]> {
         self.col.push_out(x, z, y, h, r)
@@ -68,7 +78,7 @@ impl Env for Flat {
 }
 
 /// 보조 기능 단계.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum Assist {
     #[default]
     Easy,

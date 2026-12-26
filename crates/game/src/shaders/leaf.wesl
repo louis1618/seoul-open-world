@@ -10,7 +10,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let pine = kind == 3;
     let r = hash1(floor(vin.uv * 64.0) + floor(seed * 99.0));
     // 0 느티나무 1 벚나무 2 은행나무 3 소나무
-    var spring = vec3(0.16, 0.26, 0.050); var summer = vec3(0.065, 0.135, 0.032); var fall = mix(vec3(0.36, 0.13, 0.035), vec3(0.42, 0.24, 0.04), seed);
+    var spring = vec3(0.125, 0.185, 0.050); var summer = vec3(0.065, 0.135, 0.032); var fall = mix(vec3(0.36, 0.13, 0.035), vec3(0.42, 0.24, 0.04), seed);
     if kind == 1 { spring = mix(vec3(0.80, 0.56, 0.60), vec3(0.90, 0.74, 0.76), t.b); fall = mix(vec3(0.42, 0.07, 0.03), vec3(0.45, 0.20, 0.04), seed); }
     if kind == 2 { summer = vec3(0.095, 0.165, 0.038); fall = mix(vec3(0.72, 0.46, 0.03), vec3(0.62, 0.42, 0.05), seed); }
     let k = w.season + (seed - 0.5) * 0.35;
@@ -19,10 +19,10 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 겨울에는 잎이 지고 가지만 남는다
     let bare = smoothstep(2.35, 2.85, k);
     if !pine && !bark && t.b < bare * 1.05 { discard; }
-    c *= (0.45 + 1.1 * t.r) * vin.color.g * mix(0.62, 1.12, up) * (0.82 + 0.36 * t.b);
+    c *= 1.55 * (0.45 + 1.1 * t.r) * vin.color.g * mix(0.72, 1.10, up) * (0.82 + 0.36 * t.b);
     if bark { c = vec3(0.13, 0.10, 0.08); }
     let N0 = normalize(vin.world_normal); let N = normalize(N0 * vec3(1.0, 0.8, 1.0) + vec3(0.0, 0.35, 0.0));
-    var s = surf(c, 0.62, N); s.refl = 0.3; s.occ = mix(0.45, 1.0, up);
+    var s = surf(c, 0.62, N); s.refl = 0.3; s.occ = mix(0.6, 1.0, up);
     s.glow = c * street_glow(w, 4.0) * 0.9;
     s = weather(s, w, gp, up * 0.75, -1.0, N);
     var q = pbr_input_from_standard_material(vin, front);

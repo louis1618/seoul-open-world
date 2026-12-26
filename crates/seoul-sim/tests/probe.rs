@@ -1,0 +1,51 @@
+use seoul_world::{World, collide::*, data::TILE, net::*};
+use std::{path::Path, sync::Arc};
+#[test]
+#[ignore]
+fn probe() {
+    let w = Arc::new(World::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world"))).unwrap());
+    let v: Vec<f32> = std::env::var("AT").unwrap().split(',').map(|v| v.parse().unwrap()).collect();
+    let mut col = Colliders::new(w.clone());
+    col.ensure(v[0], v[1]);
+    // 위가 북쪽인 지도: 숫자는 기준 높이와의 차, #=건물, .=땅, 대문자 없음
+    if std::env::var("MAP").is_ok() {
+        for j in -14i32..=14 {
+            let mut l = String::new();
+            for i in -28i32..=28 {
+                let (x, z) = (v[0] + i as f32, v[1] + j as f32 * 2.0);
+                let g = col.ground(x, z, v[3]);
+                let h = g.y - v[3];
+                l.push(if i == 0 && j == 0 { '@' } else if col.push_out(x, z, g.y + 0.3, 1.1, 0.1).is_some() { '#' } else if h > 1.2 { '^' } else if h < -1.2 { 'v' } else if g.deck { '=' } else if g.surface == Surface::Road { '-' } else { '.' });
+            }
+            println!("지도 {l}");
+        }
+    }
+    for r in 0..8 {
+        let mut l = String::new();
+        for a in 0..16 {
+            let (sn, cs) = (a as f32 / 16.0 * std::f32::consts::TAU).sin_cos();
+            let (x, z) = (v[0] + cs * r as f32, v[1] + sn * r as f32);
+            let g = col.ground(x, z, v[3]);
+            l += &format!("{:.1}{} ", g.y, if col.push_out(x, z, g.y + 0.3, 1.1, 0.9).is_some() { "#" } else { "" });
+        }
+        println!("고리( {r} {l}");
+    }
+    let (tx, tz) = ((v[0] / TILE).floor() as i32, (v[1] / TILE).floor() as i32);
+    for z in tz - 1..=tz + 1 {
+        for x in tx - 1..=tx + 1 {
+            let Some(t) = w.tile(x, z) else { continue };
+            for (id, e) in tile_edges(&w, &t) {
+                let d = e.pts.windows(2).map(|q| { let (c, _) = seoul_world::util::closest([q[0][0], q[0][2]], [q[1][0], q[1][2]], [v[0], v[1]]); (c[0] - v[0]).hypot(c[1] - v[1]) }).fold(f32::MAX, f32::min);
+                if d < e.half + v[2] && e.k <= 7 {
+                    println!("길 {id} k{} 반폭 {:.1} 거리 {d:.1} 일방 {} 다리 {} 굴 {} 이름 {} 마디 {:?} trim {:?} 길이 {:.0}", e.k, e.half, e.oneway, e.bridge, e.tunnel, w.name(e.name), e.node, e.trim, e.len);
+                    let i = id as usize;
+                    let _ = i;
+                    for p in e.pts.iter().filter(|p| (p[0] - v[0]).hypot(p[2] - v[1]) < 45.0) {
+                        let g = col.ground(p[0], p[2], p[1] + 0.5);
+                        println!("    ({:.0}, {:.0}) 길 {:.1} 땅 {:.1} 밟는 면 {:.1} {} {:?}", p[0], p[2], p[1], w.height(p[0], p[2]), g.y, g.deck, g.surface);
+                    }
+                }
+            }
+        }
+    }
+}

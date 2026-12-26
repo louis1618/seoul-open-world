@@ -1,8 +1,17 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod atlas;
 mod gfx;
+mod input;
+mod mapview;
+mod models;
+mod people;
+mod player;
+mod save;
 mod shot;
 mod sky;
 mod stream;
+mod town;
+mod ui;
 
 use bevy::{log::LogPlugin, math::DVec3, prelude::*, window::WindowResolution};
 use seoul_world::{World, collide::Colliders};
@@ -12,6 +21,15 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let dir = gfx::assets_dir();
     let world = Arc::new(World::load(&dir.join("world")).unwrap_or_else(|e| panic!("지도 자료를 읽을 수 없습니다: {e}")));
+    if let Some(i) = args.iter().position(|a| a == "--bake-map") {
+        atlas::bake(&world, std::path::Path::new(&args[i + 1]));
+        return;
+    }
+    if let Some(i) = args.iter().position(|a| a == "--draw-map") {
+        let v: Vec<f32> = args[i + 1].split(',').map(|v| v.parse().unwrap()).collect();
+        atlas::draw(&world, v[0], v[1], v[2], 512).save_png(&args[i + 2]).unwrap();
+        return;
+    }
     let shots = shot::parse(&args);
     let size = args.iter().position(|a| a == "--size").map(|i| args[i + 1].split('x').map(|v| v.parse::<u32>().unwrap()).collect::<Vec<_>>());
     let mut resolution = WindowResolution::new(1600, 900);
@@ -31,12 +49,20 @@ fn main() {
             .set(bevy::app::TaskPoolPlugin { task_pool_options: pools })
             .set(LogPlugin { filter: "warn,seoul=info,wgpu_hal=error,naga=warn".into(), ..default() }),
     );
+    let mut save = save::Save::load();
+    if shots.is_some() {
+        save = save::Save { off: true, ..Default::default() };
+    }
+    app.insert_resource(save);
     app.insert_resource(stream::Map(world.clone()))
+        .insert_resource(player::new_player(&world))
         .insert_resource(stream::Col(Colliders::new(world)))
         .insert_resource(stream::Eye { pos: DVec3::new(0.0, 60.0, 0.0), vel: Vec3::ZERO })
-        .add_plugins((gfx::GfxPlugin, sky::SkyPlugin, stream::StreamPlugin));
+        .add_plugins((gfx::GfxPlugin, models::ModelsPlugin, people::PeoplePlugin, sky::SkyPlugin, stream::StreamPlugin, input::InputPlugin, player::PlayerPlugin, town::TownPlugin, ui::UiPlugin, mapview::MapPlugin, save::SavePlugin));
     if let Some(s) = shots {
-        app.insert_resource(s).add_systems(Startup, shot::setup).add_systems(PreUpdate, shot::run);
+        app.insert_resource(s).add_systems(Startup, shot::setup).add_systems(PreUpdate, shot::run.after(bevy::input::InputSystems));
+    } else {
+        app.add_systems(Startup, |mut c: Commands| { c.spawn((player::Cam, Camera3d::default(), Projection::Perspective(PerspectiveProjection { near: 0.06, far: 300_000.0, ..default() }), Transform::default(), sky::view())); });
     }
     app.run();
 }

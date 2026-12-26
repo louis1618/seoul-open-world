@@ -2,7 +2,7 @@ struct Lay { c: vec3<f32>, layer: i32, scale: f32, rough: f32, green: f32 };
 fn lay(k: u32, season: f32) -> Lay {
     var l: Lay; l.layer = 5; l.scale = 0.12; l.rough = 0.92; l.green = 0.0; l.c = vec3(0.33, 0.32, 0.30);
     // 계절: 0 봄 1 여름 2 가을 3 겨울
-    let grass = mix(mix(vec3(0.13, 0.20, 0.055), vec3(0.085, 0.165, 0.045), clamp(season, 0.0, 1.0)), mix(vec3(0.20, 0.19, 0.07), vec3(0.27, 0.225, 0.13), clamp(season - 2.0, 0.0, 1.0)), clamp(season - 1.0, 0.0, 1.0));
+    let grass = mix(mix(vec3(0.135, 0.185, 0.065), vec3(0.10, 0.155, 0.055), clamp(season, 0.0, 1.0)), mix(vec3(0.20, 0.19, 0.07), vec3(0.27, 0.225, 0.13), clamp(season - 2.0, 0.0, 1.0)), clamp(season - 1.0, 0.0, 1.0));
     switch k {
         case 1u, 15u: { l.c = grass; l.layer = 2; l.scale = 0.22; l.green = 1.0; }
         case 2u: { l.c = mix(grass * 0.55, vec3(0.13, 0.095, 0.06), 0.45); l.layer = 3; l.scale = 0.3; l.green = 0.6; }

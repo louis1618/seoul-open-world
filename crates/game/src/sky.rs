@@ -168,6 +168,7 @@ fn advance(time: Res<Time>, mut c: ResMut<Climate>, mut st: ResMut<WorldState>) 
     c.snow = (c.snow + (c.now[3] - 0.25).signum() * dt / if c.now[3] > 0.25 { 30.0 } else { 60.0 }).clamp(0.0, 1.0);
     c.sun = c.sun_dir().y;
     st.time = (c.clock % 3600.0) as f32;
+    st.hour = c.hour;
     st.night = night_of(c.sun);
     st.lamps = ((0.05 - c.sun) / 0.05).clamp(0.0, 1.0);
     st.wet = c.wet;
@@ -195,13 +196,13 @@ fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut 
         let dir = if moon { Vec3::new(0.45, 0.62, 0.55).normalize() } else { d };
         t.translation = Vec3::ZERO;
         t.look_to(-dir, if dir.y.abs() > 0.99 { Vec3::X } else { Vec3::Y });
-        l.illuminance = if moon { 1.6 * ((-0.16 - d.y) / 0.08).clamp(0.0, 1.0) * (1.0 - 0.8 * cloud) } else { light_consts::lux::RAW_SUNLIGHT * (1.0 - 0.88 * cloud) };
+        l.illuminance = if moon { 1.6 * ((-0.16 - d.y) / 0.08).clamp(0.0, 1.0) * (1.0 - 0.8 * cloud) } else { light_consts::lux::RAW_SUNLIGHT * (1.0 - 0.985 * cloud) };
         l.color = if moon { Color::srgb(0.62, 0.74, 1.0) } else { Color::WHITE };
         disk.intensity = if moon { 0.0 } else { 1.0 - cloud };
     }
     // 눈이 어둠에 적응하듯 해 높이에 맞춘 노출
     let s = d.y.asin().to_degrees();
-    let pts = [(-90.0, 4.2), (-10.0, 4.2), (-6.0, 5.9), (-2.0, 8.8), (2.0, 11.4), (10.0, 12.9), (30.0, 13.7), (90.0, 14.0)];
+    let pts = [(-90.0, 3.0), (-10.0, 3.1), (-6.0, 5.4), (-2.0, 8.8), (2.0, 11.4), (10.0, 12.9), (30.0, 13.7), (90.0, 14.0)];
     let mut ev = pts[7].1;
     for w in pts.windows(2) {
         if s >= w[0].0 && s <= w[1].0 {
@@ -224,8 +225,8 @@ fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut 
     for (mut e, mut a, mut env) in &mut cam {
         e.ev100 = ev;
         // 하늘빛만으로는 그늘이 새파래서, 햇빛이 땅과 벽에 되비친 빛을 더한다
-        a.brightness = night * 0.7 + (1.0 - night) * (d.y.max(0.0) + 0.05) * 6800.0 * (1.0 - 0.35 * cloud);
-        a.color = if night > 0.5 { Color::srgb(1.0, 0.84, 0.66) } else { Color::srgb(1.0, 0.92, 0.80) };
+        a.brightness = night * 1.5 + (1.0 - night) * (d.y.max(0.0) + 0.05) * 6800.0 * (1.0 + 0.25 * cloud);
+        a.color = if night > 0.5 { Color::srgb(1.0, 0.84, 0.66) } else { Color::srgb(1.0, 0.92 + 0.06 * cloud, 0.80 + 0.18 * cloud) };
         env.intensity = 1.0;
     }
 }

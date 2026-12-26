@@ -88,6 +88,10 @@ impl Plane {
         p.airborne_time = 60.0;
         p
     }
+    /// 화면에 그릴 자리 (남은 시간만큼 앞당긴다).
+    pub fn shown(&self) -> (DVec3, Quat) {
+        (self.pos + (self.vel * self.acc).as_dvec3(), (self.rot * Quat::from_scaled_axis(self.ang * self.acc)).normalize())
+    }
     pub fn forward(&self) -> Vec3 {
         self.rot * Vec3::NEG_Z
     }

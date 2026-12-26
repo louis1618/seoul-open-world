@@ -34,6 +34,8 @@ struct Deck {
     yb: f32,
     half: f32,
     tunnel: bool,
+    /// 사람만 다니는 다리와 계단
+    foot: bool,
 }
 const M: f32 = 320.0;
 const GC: f32 = 16.0;
@@ -99,7 +101,7 @@ impl TileCollider {
                 for k in cells([min[0] - h, min[1] - h], [max[0] + h, max[1] + h]) {
                     c.gd[k].push(c.decks.len() as u16);
                 }
-                c.decks.push(Deck { a: s[0].p, b: s[1].p, ya: s[0].y, yb: s[1].y, half: h, tunnel: (s[0].vf & s[1].vf) & 2 != 0 });
+                c.decks.push(Deck { a: s[0].p, b: s[1].p, ya: s[0].y, yb: s[1].y, half: h, tunnel: (s[0].vf | s[1].vf) & 2 != 0, foot: e.k >= 9 });
             }
         }
         c
@@ -161,6 +163,13 @@ impl Colliders {
     }
     /// ref_y 근처에서 밟을 수 있는 면. 다리 위와 아래를 구분한다.
     pub fn ground(&self, x: f32, z: f32, ref_y: f32) -> Ground {
+        self.surface(x, z, ref_y, ref_y + 0.45, true)
+    }
+    /// 바퀴가 닿을 면. y=지금 바퀴가 닿아 있는 높이. 보행교로는 올라가지 않는다.
+    pub fn road(&self, x: f32, z: f32, y: f32) -> Ground {
+        self.surface(x, z, y, y + 0.55, false)
+    }
+    fn surface(&self, x: f32, z: f32, ref_y: f32, step: f32, foot: bool) -> Ground {
         let w = &self.world;
         let ty = w.height(x, z);
         let cov = self.cover(x, z);
@@ -191,16 +200,22 @@ impl Colliders {
         if water {
             surface = Surface::Water;
         }
-        let step = ref_y + 1.3;
         let mut best = Ground { y: base, normal: if water { [0.0, 1.0, 0.0] } else { w.normal(x, z) }, surface, deck: false };
         let mut have = base <= step;
+        // 구간 끝의 둥근 자리: 이어지는 면이 없을 때만 쓴다 (넓은 비탈에서 옆 구간 높이가 섞이지 않게)
+        let mut cap: Option<Ground> = None;
         self.each(x, z, |c, p| {
             for i in &c.gd[c.cell(p)] {
                 let d = &c.decks[*i as usize];
-                let (q, t) = closest(d.a, d.b, p);
-                if len(sub(q, p)) > d.half + 0.05 {
+                if d.foot && !foot {
                     continue;
                 }
+                let (q, t) = closest(d.a, d.b, p);
+                let away = sub(p, q);
+                if len(away) > d.half + 0.05 {
+                    continue;
+                }
+                let end = (t <= 0.0 || t >= 1.0) && dot(away, norm(sub(d.b, d.a))).abs() > 0.06;
                 let y = lerp(d.ya, d.yb, t);
                 let cand = Ground {
                     y,
@@ -213,7 +228,14 @@ impl Colliders {
                     surface: Surface::Road,
                     deck: true,
                 };
-                let inside_tunnel = d.tunnel && ref_y < ty - 1.5 && (ref_y - y).abs() < TUNNEL_H;
+                // 굴 입구에서는 덮인 땅이 아니라 굴 바닥을 따라간다
+                let inside_tunnel = d.tunnel && ty > y + 0.2 && ref_y - y < if ref_y < ty - 1.5 { TUNNEL_H } else { 1.3 } && ref_y - y > -TUNNEL_H;
+                if end && !inside_tunnel {
+                    if y <= step && cap.is_none_or(|c| y > c.y) {
+                        cap = Some(cand);
+                    }
+                    continue;
+                }
                 if inside_tunnel || (y <= step && (!have || y > best.y)) || (!have && y < best.y) {
                     best = cand;
                     have = y <= step || inside_tunnel;
@@ -227,6 +249,9 @@ impl Colliders {
                 }
             }
         });
+        if let Some(c) = cap && (!have || c.y - best.y > 0.9) {
+            best = c;
+        }
         best
     }
     /// 원통(반지름 r, y~y+h)이 건물에 파고든 만큼 밀어낼 벡터. 부딪히지 않으면 None.
