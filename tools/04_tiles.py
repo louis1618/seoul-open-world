@@ -26,6 +26,19 @@ for e in E:
         if not last: nodes.append([float(e["x"][q]), float(e["z"][q])])
         E2.append({**e, "a": pa, "b": nb, **{k: e[k][p:q+1] for k in ("x", "z", "y", "tun", "br")}}); pa = nb
 E = [e for e in E2 if inb(e["x"][len(e["x"])//2], e["z"][len(e["z"])//2])]; nodes = np.array(nodes)
+# --- 재현하지 않는 곳: 군사 시설과 이름난 보안 시설. 건물도 안쪽 길도 그리지 않고 둘레와 같은 땅으로 둔다 ---
+la, lg = load("land_use", "true", f"class,{KO}"); lcls = np.array(la["class"], object)
+lg = shapely.make_valid(lg); mil = lg[np.isin(lcls, ["military", "base", "barracks", "range", "training_area"])]
+aa, ag = load("infrastructure", "class in ('military_airport','apron','parking','airport','international_airport')", f"class,{KO}")
+ag = shapely.make_valid(ag); acl = np.array(aa["class"], object); mil = np.r_[mil, ag[acl == "military_airport"]]; mil = mil[shapely.area(mil) > 0]
+mil = np.r_[mil, [shapely.Point(*ll(o, a)).buffer(r) for a, o, r in ((37.5866, 126.9748, 230), (37.5856, 126.9804, 60), (37.5398, 127.0073, 230))]]
+SEC = re.compile(r"국방부|국방시설|국방컨벤션|합동참모|사령부|대통령 ?(관저|안가|경호|집무)|대통령실|대통령비서실|구치소|교도소|국가정보원|용유기지")
+MILT = shapely.STRtree(mil)
+inside = mil[shapely.area(mil) < 6e7]; IN = shapely.union_all(inside); shapely.prepare(IN); n0 = len(E)
+def hidden(e):
+    if e["k"] not in (5, 6, 7, 9): return False
+    g = shapely.linestrings(np.column_stack([e["x"], e["z"]])); return shapely.intersects(IN, g) and g.intersection(IN).length > .5*g.length
+E = [e for e in E if not hidden(e)]; log("군사·보안 구역 안 길 뺌", n0-len(E))
 # --- 활주로·유도로 ---
 RW = runways()
 ta, tg = load("infrastructure", "class in ('taxiway','taxilane')", "class")
@@ -98,12 +111,6 @@ for c, g in enumerate(keepg):
     for m, n in enumerate(g): NID[n] = c << 6 | m
 log("신호 교차로", len(keepg), "원본 표시", sum(any(LIT[n] for n in g) for g in keepg), "묶인 점", sum(len(g) for g in keepg))
 log("junctions")
-# --- 지역 구분 ---
-la, lg = load("land_use", "true", f"class,{KO}"); lcls = np.array(la["class"], object)
-lg = shapely.make_valid(lg); mil = lg[np.isin(lcls, ["military", "base", "barracks", "range", "training_area"])]
-aa, ag = load("infrastructure", "class in ('military_airport','apron','parking','airport','international_airport')", f"class,{KO}")
-ag = shapely.make_valid(ag); acl = np.array(aa["class"], object); mil = np.r_[mil, ag[acl == "military_airport"]]; mil = mil[shapely.area(mil) > 0]
-MILT = shapely.STRtree(mil)
 # 활주로 안전 구역: 위성 판독이 활주로 표시를 건물로 잘못 읽은 것과 연못을 걷어 낸다
 def strip(q, side, end):
     a, b = np.asarray(q["a"], float), np.asarray(q["b"], float); d = (b-a)/np.linalg.norm(b-a)
@@ -115,7 +122,7 @@ ba, bg = load("building", "coalesce(is_underground,false)=false", f"id,height,mi
 bg = shapely.make_valid(bg); ct = shapely.get_coordinates(shapely.centroid(bg)); area = shapely.area(bg)
 N = len(bg); cl = np.array([c or "" for c in ba["class"]], object); nm = np.array([n or "" for n in ba["nm"]], object)
 ht = np.array([h or 0 for h in ba["height"]], float); fl = np.array([f or 0 for f in ba["nf"]], float); mh = np.array([m or 0 for m in ba["mh"]], float); hp = np.array(ba["hp"], bool)
-keep = inb(ct[:, 0], ct[:, 1]) & (area > 9); keep[MILT.query(bg, predicate="intersects")[0]] = False
+keep = inb(ct[:, 0], ct[:, 1]) & (area > 9); keep[MILT.query(bg, predicate="intersects")[0]] = False; keep &= ~np.array([bool(SEC.search(n)) for n in nm])
 keep &= ~shapely.intersects(RWC, bg); keep &= ~((ba_unk := np.array([not c and not n for c, n in zip(ba["class"], ba["nm"])])) & shapely.intersects(TWC, bg))
 log("buildings", N, "kept", keep.sum())
 P3 = np.concatenate([np.column_stack([e["x"], e["z"]]) for e in E if e["k"] in (2, 3) and not e["tun"].any()]); P4 = np.concatenate([np.column_stack([e["x"], e["z"]]) for e in E if e["k"] in (4, 5)])
@@ -147,7 +154,10 @@ kind = np.select([np.isin(cl, ["greenhouse"]), np.isin(cl, ["roof", "carport"]),
     np.isin(cl, ["office"]) | (flr >= 16), flr >= 8, np.isin(cl, ["retail", "commercial"]), cl == "residential"],
     [11, 12, 9, 10, 3, 1, 6, 7, 8, np.where(flr > 2, 1, 2), np.where((flr >= 12) & (r2 < .62), 4, 5), np.where(r2 < .22, 4, 5), 0, np.where(flr > 2, 1, 2)],
     np.where(maj | (mid & (r2 < .75)), 0, np.where((flr <= 2) & (area < 190), 2, np.where((area < 520) & (r2 < .86), 1, 0))))
-kind = np.where((cl == "") & (area > 1400) & (flr < 5) & ~maj & (kind != 9), 6, kind); kind = np.where(near_ll(37.5445, 127.0560, 900) & (cl == "") & (flr <= 5) & (r2 < .5), 1, kind)
+WORKS = re.compile(r"공장|창고|물류|산업|정비|차고|기지|화물|집배|우편|변전|발전|펌프|처리장|수처리|자원회수|열병합|난방|검수|비축|제강|제철|레미콘|콘크리트|AR\d|서비스센터|도매|공판|저온|DHL|CJ대한|쿠팡|택배")
+SHOP = re.compile(r"(?i)마트|마켓|mart|plus|플러스|백화점|아울렛|아웃렛|outlet|몰\b|mall|시장|상가|쇼핑|ikea|이케아|costco|코스트코|스타필드|트레이더스|플라자|스퀘어|쇼핑|다이소|올리브영")
+big = (cl == "") & (area > 1400) & (flr < 5) & (kind != 9); named = np.array([bool(n) and not WORKS.search(n) for n in nm]); shop = np.array([bool(SHOP.search(n)) for n in nm])
+kind = np.where(big & named, np.where(shop, 0, np.where(area > 9000, 4, 7)), kind); kind = np.where(big & ~maj & ~named, 6, kind); kind = np.where(near_ll(37.5445, 127.0560, 900) & (cl == "") & (flr <= 5) & (r2 < .5), 1, kind)
 hh = np.where(hanok & (kind == 9), 2.9, np.where(kind == 9, np.where((area > 350) & (np.array([min(np.hypot(*(q[1]-q[0])), np.hypot(*(q[2]-q[1]))) if len(q := shapely.get_coordinates(m)) > 3 else 0 for m in mbr]) > 11), 6.0, 4.0), hh)); label = np.array([int(m.group()) if (m := re.search(r"\d{1,4}", n)) and a else 0 for n, a in zip(nm, apt)]); label = np.where(apt & (label == 0), 101+(r*14).astype(int), label)
 # --- 랜드마크: (번호, 위도, 경도, 지울 반경, 이름) ---
 LM = [(1, 37.51985, 126.94025, 0, "63빌딩"), (2, 37.53185, 126.91420, 0, "국회의사당"), (3, 0, 0, 0, "파크원 타워1"), (4, 0, 0, 0, "NH금융타워(타워2)"), (6, 37.55127, 126.98822, 45, "N서울타워"), (7, 37.51255, 127.10255, 52, "롯데월드타워"),
@@ -234,11 +244,11 @@ SH += [(p, 15) for p, c in zip(ag, acl) if c in ("airport", "international_airpo
 na, ng = load("land", "class in ('wood','forest','scrub','grassland','sand','beach','bare_rock','wetland','heath','grass')", "class")
 LC = {"wood": 2, "forest": 2, "scrub": 2, "heath": 1, "grassland": 1, "grass": 1, "sand": 3, "beach": 3, "bare_rock": 13, "wetland": 14}
 SH += [(g, LC[c]) for g, c in zip(shapely.make_valid(ng), na["class"])]; SH += [(lg[i], CL[lcls[i]]) for i in rest]
-SH += [(g, 2) for g in mil]; SH += [(g, 16 if c == "apron" else 8) for g, c in zip(ag, acl) if c in ("apron", "parking")]
+SH += [(g, 16 if c == "apron" else 8) for g, c in zip(ag, acl) if c in ("apron", "parking")]; SH += [(g, 2) for g in mil]
 wa, wg = load("water", "class not in ('wastewater')", "class"); wg = shapely.make_valid(wg); SH += [(g.difference(RWC) if g.intersects(RWC) else g, 4) for g in wg if g.area > 0]
 fa, fgeo = load("segment", "class in ('footway','path','cycleway','steps','track') and subtype='road'", "class,level_rules lr,road_flags rf")
 ug = np.array([bool(q) and min(v["value"] for v in q) < 0 or "is_tunnel" in str(f) or "is_indoor" in str(f) for q, f in zip(fa["lr"], fa["rf"])]); fgeo2 = shapely.simplify(fgeo[~ug], 0.3); fcl = np.array(fa["class"], object)[~ug]
-SH += [(g, 19 if c == "cycleway" else 12) for g, c in zip(shapely.buffer(fgeo2, 1.5, quad_segs=1), fcl)]
+SH += [(g, 19 if c == "cycleway" else 12) for g, c in zip(shapely.buffer(fgeo2, 1.5, quad_segs=1), fcl) if not shapely.contains_properly(IN, g)]
 SH = [(g, v) for g, v in SH if not g.is_empty and g.area > 4]; SG = np.array([s[0] for s in SH], object); SV = np.array([s[1] for s in SH]); STS = shapely.STRtree(SG)
 # 도로 리본
 def ln(e): return shapely.linestrings(np.column_stack([e["x"], e["z"]]))
@@ -269,7 +279,7 @@ ld = [i for i, e in enumerate(E) if e["k"] <= 6 and not up[i]]; rp = np.concaten
 rt = cKDTree(rp); dn, jn = rt.query(pc, workers=3); pts = []
 for q in range(len(pc)):
     x, z = pc[q]; t = pt[q]
-    if not inb(x, z) or RWC.contains(shapely.points(x, z)): continue
+    if not inb(x, z) or RWC.contains(shapely.points(x, z)) or shapely.contains_xy(IN, x, z): continue
     i, k = ro[jn[q]], rk[jn[q]]; e = E[i]; a, b = max(k-1, 0), min(k+1, len(e["x"])-1); an = np.arctan2(e["z"][b]-e["z"][a], e["x"][b]-e["x"][a]); par = 0
     if t == 3:
         if dn[q] > 14 or e["k"] > 5: continue

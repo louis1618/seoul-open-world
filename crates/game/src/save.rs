@@ -107,7 +107,7 @@ fn apply(save: Res<Save>, mut sense: ResMut<Sense>, mut cam: ResMut<CamState>, m
     if std::env::var("SEOUL_Q").is_err() && st.quality != q {
         st.quality = q;
     }
-    let size = [1536, 2048, 4096][o.quality.min(2) as usize];
+    let size = [1024, 2048, 4096][o.quality.min(2) as usize];
     if shadow.size != size && !save.off {
         shadow.size = size;
     }

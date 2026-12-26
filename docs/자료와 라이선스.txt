@@ -1,0 +1,62 @@
+자료와 라이선스
+
+
+지도
+
+1. 길, 건물, 시설, 토지 이용, 물길
+   © OpenStreetMap 기여자, Open Database License(ODbL) 1.0
+   https://www.openstreetmap.org/copyright   https://opendatacommons.org/licenses/odbl/1-0/
+   Overture Maps Foundation 2026-12-16.0 배포판을 거쳐 받았습니다.  https://overturemaps.org
+   일부 길: TomTom (ODbL 1.0)
+
+2. 건물 윤곽 일부
+   동아시아 건물 벡터 자료, https://doi.org/10.5281/zenodo.8174931
+   CC BY 4.0  https://creativecommons.org/licenses/by/4.0/  (Overture Maps를 거쳐 받음, 높이와 모양을 고쳐 씀)
+
+3. 토지 피복
+   ESA WorldCover, CC BY 4.0. © ESA WorldCover project. Contains modified Copernicus Sentinel data processed by
+   ESA WorldCover consortium. (Overture Maps를 거쳐 받음, 고쳐 씀)
+
+4. 행정 구역 이름 일부
+   Esri Community Maps, CC BY 4.0 (Overture Maps를 거쳐 받음)
+
+5. 땅의 높낮이 (Copernicus DEM GLO-30, GLO-90)
+   produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018
+   provided under COPERNICUS by the European Union and ESA; all rights reserved.
+   The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability
+   for any use of the Copernicus WorldDEM-30.
+   먼 산은 같은 자료의 90 m 판(WorldDEM-90)을 씁니다. 저작권과 조건 표시는 위와 같습니다.
+
+게임에 담긴 지도 자료(assets/world, assets/map)는 위 자료를 가공해 만든 데이터베이스이며, OpenStreetMap에서
+온 부분은 ODbL 1.0으로 나눕니다. 이 자료를 고쳐 퍼뜨리려면 같은 조건을 지켜야 합니다.
+
+
+그림과 모형
+
+6. 사람 모형과 동작 (assets/people)
+   Microsoft Rocketbox Avatar Library, MIT License, Copyright (c) 2020 Microsoft
+   https://github.com/microsoft/Microsoft-Rocketbox   (다각형을 줄이고 옷 색을 바꿔 씀)
+   원문은 '라이브러리 라이선스.txt' 끝에 있습니다.
+
+7. 바닥과 벽 재질 (assets/textures)
+   Poly Haven, CC0 1.0   https://polyhaven.com
+   asphalt_02, asphalt_04, brick_4, brick_pavement_02, brick_wall_10, brown_mud_leaves_01, brushed_concrete,
+   clay_roof_tiles, clean_asphalt, coast_sand_01, concrete_floor_02, concrete_pavers, concrete_pavers_02,
+   concrete_wall_006, forest_leaves_03, grass_ground, grey_roof_tiles_02, interlocking_concrete_pavers,
+   leafy_grass, park_dirt, red_brick_03, sparse_grass
+
+8. 글꼴 (assets/fonts)
+   Pretendard, Copyright (c) 2021 Kil Hyung-jin, SIL Open Font License 1.1 (assets/fonts/LICENSE.txt)
+
+
+직접 만든 것
+
+차, 버스, 트럭, 오토바이, 비행기, 여객기, 공항 차량, 나무, 한옥, 랜드마크 모양, 간판, 번호판, 아이콘,
+화면 디자인, 엔진·바퀴·바람·비·도시 소리와 음악은 이 게임을 위해 코드로 만들었습니다.
+차종, 항공사, 가게 이름은 모두 지어낸 것이며 실제 상표나 사람과 관계없습니다.
+
+
+프로그램
+
+Bevy 엔진(MIT 또는 Apache-2.0)을 비롯한 오픈소스 라이브러리를 씁니다.
+목록과 원문은 '라이브러리 라이선스.txt'에 있습니다.

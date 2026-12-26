@@ -10,16 +10,18 @@ fn vertex(vin: Vertex) -> VertexOutput {
     // 빛무리 반지름(m), 가장 작은 화소 반지름, 밝기, 멀 때 남는 밝기, 앞으로 당기는 비율
     var r = 0.9; var px = 1.25; var pow_ = 5.0; var keep = 0.10; var pull = 0.0; var on = w.lamps; var col = v.color.rgb;
     let dim = mix(0.35, 1.0, w.night);
+    // 진입등은 낮이면 내려앉을 때만 보인다 (비·먼지에는 멀리서도)
+    let haze = max(smoothstep(4200.0, 1400.0, d), 0.6 * step(0.8, w.cloud) * smoothstep(7000.0, 4000.0, d));
     if k == 1 { r = 0.75; px = 1.5; pow_ = 11.0; keep = 0.30; pull = 0.10; on = max(w.night, 0.25 * step(0.4, w.cloud)); }
-    else if k == 2 { r = 1.1; px = 1.7; pow_ = 18.0; keep = 0.40; pull = 0.10; on = max(w.night, 0.35); }
+    else if k == 2 { r = 1.1; px = 1.7; pow_ = 18.0; keep = 0.40; pull = 0.10; on = max(w.night, 0.18 * haze); }
     else if k == 3 { r = 2.4; px = 1.8; pow_ = 9.0; keep = 0.35; pull = 0.01; let p = fract(w.time * 0.55 + v.color.g); col = vec3(1.0, 0.06, 0.03); on = w.night * (0.12 + 0.88 * smoothstep(0.0, 0.18, p) * smoothstep(0.62, 0.42, p)); }
     else if k == 4 { r = 2.6; px = 2.4; pow_ = 30.0; keep = 0.45; let p = fract(w.time * 0.9 + v.color.g); col = vec3(0.9, 0.95, 1.0); on = dim * (step(p, 0.05) + step(abs(p - 0.13), 0.025)); }
     else if k == 5 { r = 0.5; px = 1.5; pow_ = 7.0; keep = 0.35; on = max(w.night, 0.10); }
-    else if k == 6 { r = 2.0; px = 2.4; pow_ = 34.0; keep = 0.5; pull = 0.10; col = vec3(0.92, 0.96, 1.0); on = max(w.night, 0.35) * smoothstep(0.06, 0.0, abs(fract(w.time * 1.1) - v.color.g * 0.62)); }
+    else if k == 6 { r = 2.0; px = 2.4; pow_ = 34.0; keep = 0.5; pull = 0.10; col = vec3(0.92, 0.96, 1.0); on = max(w.night, 0.22 * haze) * smoothstep(0.06, 0.0, abs(fract(w.time * 1.1) - v.color.g * 0.62)); }
     else if k == 7 { r = 0.45; px = 1.15; pow_ = 5.0; keep = 0.16; pull = 0.08; on = w.night; }
     else if k == 8 { r = 2.6; px = 2.6; pow_ = 40.0; keep = 0.6; on = max(w.night, 0.22); }
     // 내 비행기에 달린 등은 눈앞에서 화면을 덮지 않게
-    if k == 3 || k == 4 { let s = mix(0.22, 1.0, smoothstep(14.0, 110.0, d)); r *= s; pow_ *= mix(0.45, 1.0, s); }
+    if k == 3 || k == 4 || k == 8 { let s = mix(0.22, 1.0, smoothstep(14.0, 110.0, d)); r *= s; pow_ *= mix(0.45, 1.0, s); }
     if n.y < 0.9 { on *= smoothstep(0.02, 0.25, dot(n, L)); }
     let unit = 2.0 * d / (view.clip_from_view[1][1] * view.viewport.w); let R = max(r, unit * px); let small = clamp(r * r / (R * R), keep, 1.0);
     // 대기에 묻히는 거리

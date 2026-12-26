@@ -218,7 +218,7 @@ pub const PLACES: [(&str, &str, f64, f64, f32, Option<f32>); 15] = [
     ("여의도 한강공원", "잔디와 강바람", 37.52905, 126.93205, 20.0, None),
     ("광화문광장", "북악산을 마주 보는 큰길", 37.57165, 126.97685, 0.0, None),
     ("북촌", "기와지붕이 이어지는 길", 37.58306, 126.98736, -90.0, Some(2.0)),
-    ("명동", "불 켜진 거리", 37.56370, 126.98500, 200.0, None),
+    ("명동", "간판이 이어지는 골목", 37.56377, 126.98459, 261.0, Some(4.0)),
     ("남산", "서울이 다 보이는 자리", 37.55140, 126.98810, 200.0, None),
     ("동대문 DDP", "밤늦게까지 깨어 있는 곳", 37.56640, 127.00800, 70.0, None),
     ("홍대", "저녁마다 붐비는 골목", 37.55480, 126.92320, 330.0, None),
@@ -226,8 +226,8 @@ pub const PLACES: [(&str, &str, f64, f64, f32, Option<f32>); 15] = [
     ("반포 한강공원", "잠수교와 세빛섬", 37.51080, 126.99560, 330.0, None),
     ("성수", "붉은 벽돌 골목", 37.54460, 127.05038, 131.0, Some(3.0)),
     ("잠실", "하늘을 찌르는 탑", 37.50767, 127.09805, 37.0, Some(12.0)),
-    ("강남역", "넓은 길과 빌딩 숲", 37.49860, 127.02760, 20.0, None),
-    ("코엑스", "영동대로", 37.50960, 127.06280, 340.0, None),
+    ("강남역", "넓은 길과 빌딩 숲", 37.49900, 127.02680, 160.0, None),
+    ("코엑스", "영동대로와 무역센터", 37.51207, 127.06091, 170.0, Some(4.0)),
     ("김포공항", "비행기를 타는 곳", 37.55900, 126.80300, 230.0, None),
     ("인천공항", "바다 위의 활주로", 37.45642, 126.44799, 300.0, Some(2.0)),
 ];
@@ -717,23 +717,55 @@ fn pace(ui: Res<Ui>, p: Res<Player>, mut v: ResMut<Time<Virtual>>, mut scale: Re
 /// 제목 화면의 배경: 살아 있는 서울을 천천히 훑는다. 위도, 경도, 높이, 방향, 기울기, 훑는 속도
 const VIEWS: [(f64, f64, f32, f32, f32, f32); 4] = [
     (37.5345, 126.9300, 62.0, 172.0, -3.0, 0.9),
-    (37.5085, 126.9985, 48.0, 352.0, -2.0, 0.8),
+    (37.5085, 126.9991, 68.0, 352.0, -4.5, 0.8),
     (37.5560, 126.9790, 190.0, 8.0, -9.0, 1.1),
     (37.5190, 127.0830, 60.0, 112.0, 1.0, 0.8),
 ];
+/// 첫 화면에서 천천히 옆으로 흐르는 카메라
+fn drift(w: &seoul_world::World, view: usize, age: f32) -> (DVec3, Quat) {
+    let v = VIEWS[view % VIEWS.len()];
+    let q = w.from_latlon(v.0, v.1);
+    let yaw = v.3.to_radians();
+    let t = (age * 0.02).sin() * 60.0 * v.5;
+    let at = DVec3::new(q[0] as f64 + (yaw.cos() * t) as f64, w.height(q[0], q[1]) as f64 + v.2 as f64 + (age * 0.05).sin() as f64 * 2.0, q[1] as f64 + (yaw.sin() * t) as f64);
+    (at, Quat::from_euler(EulerRot::YXZ, -(yaw - t * 0.0011), v.4.to_radians(), 0.0))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// 첫 화면을 오래 켜 두어도 카메라가 건물에 들어가거나 코앞을 가로막히지 않는다.
+    #[test]
+    fn title_views_are_clear() {
+        let w = std::sync::Arc::new(seoul_world::World::load(&crate::gfx::assets_dir().join("world")).unwrap());
+        let mut col = seoul_world::collide::Colliders::new(w.clone());
+        let mut bad = vec![];
+        for v in 0..VIEWS.len() {
+            for s in 0..160 {
+                let (at, rot) = drift(&w, v, s as f32 * 2.0);
+                for x in [-0.55, -0.3, 0.0, 0.3, 0.55] {
+                    let d = (rot * Vec3::new(x, 0.0, -1.0)).normalize();
+                    let near = (0..30).map(|k| k as f32 * 3.0).find(|l| {
+                        let p = at + (d * *l).as_dvec3();
+                        col.ensure(p.x as f32, p.z as f32);
+                        col.solid(p.x as f32, p.y as f32, p.z as f32)
+                    });
+                    if let Some(l) = near {
+                        bad.push((v, s * 2, x, l));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "막히는 곳 {}: {:?}", bad.len(), &bad[..bad.len().min(12)]);
+    }
+}
 fn scenery(time: Res<Time<Real>>, map: Res<Map>, mut ui: ResMut<Ui>, mut cam: ResMut<CamState>, mut eye: ResMut<Eye>, st: Res<Stream>, mut p: ResMut<Player>, mut col: ResMut<Col>) {
     p.ghost = ui.screen == Screen::Title;
     cam.dress = ui.screen == Screen::Who;
     if ui.screen != Screen::Title {
         return;
     }
-    let v = VIEWS[ui.view % VIEWS.len()];
-    let q = map.0.from_latlon(v.0, v.1);
-    let yaw = v.3.to_radians();
-    let t = (ui.age * 0.02).sin() * 60.0 * v.5;
-    let at = DVec3::new(q[0] as f64 + (yaw.cos() * t) as f64, map.0.height(q[0], q[1]) as f64 + v.2 as f64 + (ui.age * 0.05).sin() as f64 * 2.0, q[1] as f64 + (yaw.sin() * t) as f64);
-    cam.pos = at;
-    cam.rot = Quat::from_euler(EulerRot::YXZ, -(yaw - t * 0.0011), v.4.to_radians(), 0.0);
+    let (at, rot) = drift(&map.0, ui.view, ui.age);
+    (cam.pos, cam.rot) = (at, rot);
     cam.fov = 48.0;
     *eye = Eye { pos: at, vel: Vec3::ZERO };
     col.0.ensure(at.x as f32, at.z as f32);
@@ -1055,9 +1087,17 @@ fn hud(time: Res<Time<Real>>, mut ui: ResMut<Ui>, skin: Res<Skin>, save: Res<Sav
 }
 
 /// 처음 하는 일에만 한 줄씩 알려 준다.
-fn tips(time: Res<Time<Real>>, mut ui: ResMut<Ui>, mut save: ResMut<Save>, p: Res<Player>, ctl: Res<Ctl>) {
+fn tips(time: Res<Time<Real>>, mut ui: ResMut<Ui>, mut save: ResMut<Save>, p: Res<Player>, ctl: Res<Ctl>, mut was: Local<Option<(Mode, bool)>>) {
     if save.off {
         return;
+    }
+    // 탈것이 바뀌거나 땅을 떠나면 앞의 안내는 거둔다
+    let now = Some((p.mode, p.mode == Mode::Plane && p.plane.on_ground));
+    if *was != now {
+        *was = now;
+        ui.hint = None;
+        ui.queue.clear();
+        ui.wait = 1.0;
     }
     if ui.screen != Screen::Play || p.go.is_some() || p.veil > 0.1 {
         return;
