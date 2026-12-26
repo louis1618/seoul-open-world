@@ -1,0 +1,30 @@
+fn wave(p: vec2<f32>, t: f32, d: vec2<f32>, l: f32, a: f32) -> vec2<f32> {
+    let k = 6.2832 / l; let ph = dot(p, d) * k + t * sqrt(9.8 * k);
+    return d * k * a * cos(ph);
+}
+@fragment
+fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
+    let w = world(); let wp = vin.world_position.xyz; let p = wp.xz + w.origin; let V = view.world_position - wp; let dist = length(V);
+    let t = w.time * 0.7; let g = 0.55 + 0.9 * w.wind; let fw = max(fwidth(p.x), fwidth(p.y));
+    var n = vec2(0.0);
+    let warp = (vec2(vnoise(p * 0.05 + t * 0.03), vnoise(p * 0.05 + 40.0 - t * 0.02)) - 0.5) * 9.0; let q = p + warp;
+    n += wave(q, t, vec2(0.80, 0.60), 11.0, 0.028) * smoothstep(6.0, 2.0, fw);
+    n += wave(q, t, vec2(-0.35, 0.94), 6.3, 0.017) * smoothstep(3.5, 1.2, fw);
+    n += wave(q * 1.03, t, vec2(0.97, -0.24), 3.1, 0.0085) * smoothstep(1.6, 0.6, fw);
+    n += wave(q, t, vec2(0.31, 0.95), 1.45, 0.0040) * smoothstep(0.8, 0.3, fw);
+    let e = 0.09; let d1 = p * 1.9 + vec2(t * 0.55, t * 0.3); let d2 = p * 3.7 - vec2(t * 0.6, -t * 0.4);
+    let micro = smoothstep(0.5, 0.12, fw);
+    if micro > 0.0 {
+        n += (vec2(vnoise(d1 + vec2(e, 0.0)), vnoise(d1 + vec2(0.0, e))) - vnoise(d1)) / e * 0.055 * micro;
+        n += (vec2(vnoise(d2 + vec2(e, 0.0)), vnoise(d2 + vec2(0.0, e))) - vnoise(d2)) / e * 0.032 * micro;
+    }
+    if w.rain > 0.0 && micro > 0.0 { let c = floor(p * 3.0); let f = fract(p * 3.0) - 0.5; let h = hash2(c); let tt = fract(w.time * 1.6 + h.x * 9.0); let d = length(f - (h - 0.5) * 0.5); n += f * sin((d - tt * 0.5) * 40.0) * smoothstep(0.12, 0.0, abs(d - tt * 0.5)) * (1.0 - tt) * 2.0 * w.rain * micro; }
+    let gust = 0.55 + 0.9 * fbm(p * 0.009 + t * 0.01); let N = normalize(vec3(-n.x * g * gust, 1.0, -n.y * g * gust));
+    let murk = fbm(p * 0.004); let c = mix(vec3(0.020, 0.040, 0.036), vec3(0.036, 0.055, 0.044), murk);
+    // 보이지 않게 된 잔물결은 거칠기로 옮긴다
+    var s = surf(c, mix(0.075, 0.24, smoothstep(0.1, 5.0, fw)) * mix(0.85, 1.25, gust - 0.55), N); s.refl = 0.5;
+    // 강변의 등불이 물에 길게 늘어진다
+    s.glow = c * SODIUM * w.lamps * 1.5;
+    s.base = mix(s.base, vec3(0.75, 0.80, 0.85), w.snow * 0.25 * smoothstep(0.55, 0.7, fbm(p * 0.05)));
+    return shade(vin, front, s);
+}

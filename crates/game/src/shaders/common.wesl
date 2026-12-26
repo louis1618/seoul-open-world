@@ -1,0 +1,122 @@
+import bevy_pbr::render::{
+    forward_io::{VertexOutput, FragmentOutput},
+    pbr_fragment::pbr_input_from_standard_material,
+    pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
+    mesh_view_bindings::view,
+    pbr_types::PbrInput,
+};
+
+// 모든 재질이 함께 쓰는 세상 상태 (엔진에서 매 프레임 채운다)
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var par: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var gcol: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var gsam: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var gnor: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(104) var cover: texture_2d<u32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> ext: vec4<f32>;
+
+struct World { time: f32, night: f32, wet: f32, snow: f32, origin: vec2<f32>, season: f32, signal: f32, rain: f32, sky: f32, wind: f32, lamps: f32 };
+fn world() -> World {
+    let a = textureLoad(par, vec2<i32>(0, 0), 0);
+    let b = textureLoad(par, vec2<i32>(1, 0), 0);
+    let c = textureLoad(par, vec2<i32>(2, 0), 0);
+    var w: World;
+    w.time = a.x; w.night = a.y; w.wet = a.z; w.snow = a.w;
+    w.origin = b.xy; w.season = b.z; w.signal = b.w;
+    w.rain = c.x; w.sky = c.y; w.wind = c.z; w.lamps = c.w;
+    return w;
+}
+
+fn hash1(p: vec2<f32>) -> f32 {
+    var q = fract(vec3<f32>(p.xyx) * vec3<f32>(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+fn hash2(p: vec2<f32>) -> vec2<f32> {
+    var q = fract(vec3<f32>(p.xyx) * vec3<f32>(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.xx + q.yz) * q.zy);
+}
+fn vnoise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash1(i), hash1(i + vec2(1.0, 0.0)), u.x), mix(hash1(i + vec2(0.0, 1.0)), hash1(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+fn fbm(p: vec2<f32>) -> f32 {
+    return vnoise(p) * 0.55 + vnoise(p * 2.13 + 17.0) * 0.28 + vnoise(p * 4.31 + 5.0) * 0.17;
+}
+// 주기 1의 띠 [a,b]를 화소 폭 w로 평균 낸 값: 멀리서도 창문이 자글거리지 않는다
+fn pint(x: f32, a: f32, b: f32) -> f32 { return floor(x) * (b - a) + clamp(fract(x) - a, 0.0, b - a); }
+fn band(x: f32, a: f32, b: f32, w: f32) -> f32 {
+    let k = clamp(w, 1e-4, 8.0);
+    return clamp((pint(x + k * 0.5, a, b) - pint(x - k * 0.5, a, b)) / k, 0.0, 1.0);
+}
+// 한 번만 있는 띠
+fn stripe(x: f32, a: f32, b: f32, w: f32) -> f32 {
+    let k = max(w, 1e-4);
+    return clamp((min(x + k * 0.5, b) - max(x - k * 0.5, a)) / k, 0.0, 1.0);
+}
+fn tex(layer: i32, uv: vec2<f32>) -> vec3<f32> { return textureSample(gcol, gsam, uv, layer).rgb * 4.545; }
+fn texg(layer: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> { return textureSampleGrad(gcol, gsam, uv, layer, dx, dy).rgb * 4.545; }
+// 바닥(위를 보는 면)의 법선 지도: xy 기울기와 거칠기
+fn bump(layer: i32, uv: vec2<f32>) -> vec3<f32> {
+    let t = textureSample(gnor, gsam, uv, layer).rgb;
+    return vec3(t.xy * 2.0 - 1.0, t.b);
+}
+fn bumpg(layer: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
+    let t = textureSampleGrad(gnor, gsam, uv, layer, dx, dy).rgb;
+    return vec3(t.xy * 2.0 - 1.0, t.b);
+}
+fn ground_normal(n: vec3<f32>, b: vec2<f32>, k: f32) -> vec3<f32> {
+    return normalize(vec3(n.x + b.x * k, n.y, n.z - b.y * k));
+}
+
+struct Surf { base: vec3<f32>, rough: f32, metal: f32, refl: f32, glow: vec3<f32>, n: vec3<f32>, occ: f32 };
+fn surf(base: vec3<f32>, rough: f32, n: vec3<f32>) -> Surf {
+    var s: Surf;
+    s.base = base; s.rough = rough; s.metal = 0.0; s.refl = 0.5; s.glow = vec3(0.0); s.n = n; s.occ = 1.0;
+    return s;
+}
+// 비에 젖은 정도와 쌓인 눈을 재질에 섞는다. up=위를 보는 정도, puddle=물 고임
+fn weather(s0: Surf, w: World, p: vec2<f32>, up: f32, puddle: f32, geo: vec3<f32>) -> Surf {
+    var s = s0;
+    let wet = w.wet * smoothstep(0.1, 0.6, up);
+    let any = max(wet, w.wet * 0.45);
+    s.base *= mix(1.0, 0.62, any * (1.0 - s.metal));
+    s.rough = mix(s.rough, min(s.rough, 0.38), any);
+    let pool = wet * smoothstep(0.50, 0.66, fbm(p * 0.21) + puddle * 0.25);
+    s.rough = mix(s.rough, 0.05, pool);
+    s.n = normalize(mix(s.n, geo, pool * 0.92));
+    if pool * w.rain > 0.01 {
+        // 빗방울 동심원
+        let c = floor(p * 2.2); let f = fract(p * 2.2) - 0.5; let h = hash2(c);
+        let t = fract(w.time * 1.3 + h.x * 7.0); let d = length(f - (h - 0.5) * 0.5);
+        let r = sin((d - t * 0.5) * 45.0) * smoothstep(0.10, 0.0, abs(d - t * 0.5)) * (1.0 - t);
+        s.n = normalize(s.n + vec3(f.x, 0.0, f.y) * r * 1.2 * pool * w.rain);
+    }
+    let sn = w.snow * smoothstep(0.35, 0.75, up + (fbm(p * 0.7) - 0.5) * 0.35) * smoothstep(0.05, 0.5, w.snow * 1.3 + fbm(p * 0.33) - 0.5);
+    s.base = mix(s.base, vec3(0.86, 0.89, 0.94), sn);
+    s.rough = mix(s.rough, 0.75, sn);
+    s.metal *= 1.0 - sn;
+    s.glow *= 1.0 - sn * 0.4;
+    return s;
+}
+fn shade(vin: VertexOutput, front: bool, s: Surf) -> FragmentOutput {
+    var q = pbr_input_from_standard_material(vin, front);
+    q.material.base_color = vec4(max(s.base, vec3(0.0)), 1.0);
+    q.material.perceptual_roughness = clamp(s.rough, 0.045, 1.0);
+    q.material.metallic = s.metal;
+    q.material.reflectance = vec3(s.refl);
+    q.material.emissive = vec4(s.glow, 1.0);
+    q.N = s.n;
+    q.clearcoat_N = s.n;
+    q.diffuse_occlusion = min(q.diffuse_occlusion, vec3(s.occ));
+    q.specular_occlusion = min(q.specular_occlusion, s.occ);
+    var o: FragmentOutput;
+    o.color = apply_pbr_lighting(q);
+    o.color = main_pass_post_lighting_processing(q, o.color);
+    return o;
+}
+// 가로등이 도로변에 뿌리는 빛 (cd/m2 기준 반사 밝기의 근사)
+const SODIUM: vec3<f32> = vec3<f32>(1.0, 0.80, 0.56);
+fn street_glow(w: World, h: f32) -> vec3<f32> { return SODIUM * w.lamps * 3.2 * exp(-max(h, 0.0) / 9.0); }

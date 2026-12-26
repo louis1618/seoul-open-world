@@ -1,0 +1,242 @@
+struct Style { fh: f32, cw: f32, x0: f32, x1: f32, y0: f32, y1: f32, wall: vec3<f32>, glass: vec3<f32>, layer: i32, scale: f32, rough: f32, lit: f32, pane: f32, curtain: f32 };
+fn pick(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, d: vec3<f32>, s: f32) -> vec3<f32> {
+    let k = s * 4.0;
+    if k < 1.0 { return a; } if k < 2.0 { return b; } if k < 3.0 { return c; }
+    return d;
+}
+fn style(kind: i32, s: f32, s2: f32) -> Style {
+    var t: Style;
+    t.fh = 3.3; t.cw = 3.0; t.x0 = 0.2; t.x1 = 0.8; t.y0 = 0.28; t.y1 = 0.80;
+    t.wall = vec3(0.5); t.glass = vec3(0.028, 0.036, 0.042); t.layer = 5; t.scale = 0.3; t.rough = 0.82; t.lit = 0.45; t.pane = 2.0; t.curtain = 0.35;
+    switch kind {
+        case 0: { // 상가
+            t.wall = pick(vec3(0.62, 0.60, 0.56), vec3(0.40, 0.38, 0.36), vec3(0.70, 0.69, 0.67), vec3(0.42, 0.27, 0.20), s);
+            t.cw = mix(3.2, 4.6, s2); t.x0 = 0.07; t.x1 = 0.93; t.y0 = 0.30; t.y1 = 0.84; t.pane = 3.0; t.lit = 0.42; t.curtain = 0.2;
+            if s > 0.75 { t.layer = 6; t.scale = 0.55; }
+        }
+        case 1: { // 빌라: 붉은 벽돌이 많다
+            t.wall = pick(vec3(0.36, 0.165, 0.115), vec3(0.47, 0.30, 0.21), vec3(0.60, 0.56, 0.50), vec3(0.33, 0.20, 0.155), s);
+            t.layer = 6; t.scale = 0.55; t.fh = 2.9; t.cw = mix(3.0, 4.0, s2); t.x0 = 0.24; t.x1 = 0.76; t.y0 = 0.34; t.y1 = 0.82;
+            if s > 0.5 && s < 0.75 { t.layer = 5; }
+        }
+        case 2: { // 단독주택
+            t.wall = pick(vec3(0.40, 0.20, 0.14), vec3(0.66, 0.62, 0.54), vec3(0.50, 0.33, 0.24), vec3(0.58, 0.57, 0.55), s);
+            t.layer = select(5, 6, s < 0.25 || (s > 0.5 && s < 0.75)); t.scale = 0.55; t.fh = 2.9; t.cw = 3.6; t.x0 = 0.28; t.x1 = 0.72; t.y0 = 0.34; t.y1 = 0.78;
+        }
+        case 3: { // 판상형 아파트
+            t.wall = pick(vec3(0.72, 0.71, 0.68), vec3(0.66, 0.65, 0.62), vec3(0.74, 0.70, 0.62), vec3(0.62, 0.64, 0.66), s);
+            t.fh = 2.85; t.cw = 4.1; t.x0 = 0.05; t.x1 = 0.95; t.y0 = 0.26; t.y1 = 0.90; t.pane = 4.0; t.lit = 0.55; t.curtain = 0.45; t.glass = vec3(0.045, 0.055, 0.06);
+        }
+        case 4: { // 유리 사옥
+            t.wall = pick(vec3(0.05, 0.06, 0.07), vec3(0.24, 0.26, 0.28), vec3(0.10, 0.13, 0.15), vec3(0.34, 0.33, 0.31), s);
+            t.glass = pick(vec3(0.018, 0.040, 0.055), vec3(0.020, 0.045, 0.045), vec3(0.030, 0.034, 0.040), vec3(0.016, 0.030, 0.052), s2);
+            t.fh = 3.9; t.cw = 1.6; t.x0 = 0.03; t.x1 = 0.97; t.y0 = 0.03; t.y1 = 0.97; t.pane = 1.0; t.lit = 0.34; t.curtain = 0.12; t.rough = 0.4;
+        }
+        case 5: { // 콘크리트·석재 사옥
+            t.wall = pick(vec3(0.58, 0.54, 0.48), vec3(0.48, 0.48, 0.47), vec3(0.68, 0.66, 0.62), vec3(0.36, 0.32, 0.29), s);
+            t.fh = 3.7; t.cw = mix(2.2, 3.4, s2); t.x0 = 0.14; t.x1 = 0.86; t.y0 = 0.24; t.y1 = 0.80; t.lit = 0.34; t.pane = 2.0; t.curtain = 0.2;
+            if s2 > 0.6 { t.x0 = 0.0; t.x1 = 1.0; }
+        }
+        case 6: { // 공장·창고
+            t.wall = pick(vec3(0.60, 0.62, 0.63), vec3(0.34, 0.44, 0.52), vec3(0.66, 0.64, 0.58), vec3(0.45, 0.48, 0.47), s);
+            t.fh = 5.0; t.cw = 6.0; t.x0 = 0.2; t.x1 = 0.8; t.y0 = 0.62; t.y1 = 0.84; t.lit = 0.15; t.rough = 0.55;
+        }
+        case 7: { // 학교·공공
+            t.wall = pick(vec3(0.62, 0.46, 0.34), vec3(0.66, 0.63, 0.56), vec3(0.50, 0.32, 0.24), vec3(0.62, 0.62, 0.60), s);
+            t.layer = 6; t.scale = 0.55; t.fh = 3.6; t.cw = 4.5; t.x0 = 0.05; t.x1 = 0.95; t.y0 = 0.28; t.y1 = 0.80; t.pane = 4.0; t.lit = 0.12;
+        }
+        case 8: { // 교회
+            t.wall = pick(vec3(0.42, 0.22, 0.16), vec3(0.64, 0.61, 0.56), vec3(0.50, 0.30, 0.22), vec3(0.58, 0.55, 0.50), s);
+            t.layer = 6; t.scale = 0.55; t.fh = 6.5; t.cw = 3.4; t.x0 = 0.34; t.x1 = 0.66; t.y0 = 0.16; t.y1 = 0.84; t.lit = 0.4;
+        }
+        case 9: { // 한옥
+            t.wall = vec3(0.72, 0.68, 0.60); t.fh = 4.0; t.cw = 2.5; t.x0 = 0.14; t.x1 = 0.86; t.y0 = 0.16; t.y1 = 0.66; t.pane = 4.0; t.lit = 0.5;
+            t.glass = vec3(0.50, 0.44, 0.34);
+        }
+        case 10: { // 주상복합
+            t.wall = pick(vec3(0.50, 0.50, 0.49), vec3(0.62, 0.60, 0.56), vec3(0.30, 0.31, 0.33), vec3(0.44, 0.40, 0.36), s);
+            t.glass = vec3(0.028, 0.045, 0.055); t.fh = 3.1; t.cw = 3.6; t.x0 = 0.06; t.x1 = 0.94; t.y0 = 0.10; t.y1 = 0.94; t.pane = 2.0; t.lit = 0.5; t.curtain = 0.35;
+        }
+        case 11: { t.wall = vec3(0.72, 0.76, 0.76); t.x0 = 0.5; t.x1 = 0.5; t.rough = 0.35; }
+        default: { t.wall = vec3(0.55); t.x0 = 0.5; t.x1 = 0.5; }
+    }
+    t.wall *= 0.90 + 0.2 * hash1(vec2(s2 * 91.0, s * 37.0));
+    return t;
+}
+
+// 창 안쪽 방: 시선이 방 상자의 어느 면에 닿는지로 깊이를 만든다
+struct Room { col: vec3<f32>, light: f32 };
+fn room(p: vec2<f32>, size: vec2<f32>, d: vec3<f32>, depth: f32, r: vec2<f32>, office: bool) -> Room {
+    let tx = select(p.x / max(-d.x, 1e-4), (size.x - p.x) / max(d.x, 1e-4), d.x > 0.0);
+    let ty = select(p.y / max(-d.y, 1e-4), (size.y - p.y) / max(d.y, 1e-4), d.y > 0.0);
+    let tz = depth / max(d.z, 1e-3);
+    let t = min(min(tx, ty), tz);
+    let h = vec3(p, 0.0) + d * t;
+    let wallc = mix(vec3(0.74, 0.70, 0.62), vec3(0.60, 0.66, 0.70), r.x);
+    var o: Room;
+    o.light = 1.0 - 0.45 * h.z / depth;
+    if t == tz {
+        o.col = wallc * 0.8;
+        // 뒷벽 앞의 가구 실루엣
+        let q = vec2(h.x / size.x, h.y / size.y);
+        let f = step(q.y, 0.18 + 0.38 * hash1(floor(vec2(q.x * 4.0 + r.x * 9.0, r.y * 31.0))));
+        o.col = mix(o.col, vec3(0.26, 0.19, 0.14) * (0.6 + r.y), f * 0.85);
+    } else if t == ty {
+        if d.y > 0.0 {
+            let g = fract(vec2(h.x, h.z) / vec2(1.6, 1.8));
+            let on = select(0.0, 1.0, abs(g.x - 0.5) < 0.38 && abs(g.y - 0.5) < 0.10);
+            o.col = vec3(0.82); o.light += select(0.0, 2.6, office) * on;
+        } else { o.col = vec3(0.34, 0.24, 0.16); }
+    } else { o.col = wallc; }
+    return o;
+}
+
+@fragment
+fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
+    let w = world();
+    let code = i32(round(vin.color.r * 255.0));
+    let kind = code / 8; let part = code % 8;
+    let seed = vin.color.g; let s2 = fract(seed * 7.13 + 0.31);
+    let H = vin.color.b * 510.0; let L = vin.color.a * 127.5;
+    let N = normalize(vin.world_normal);
+    let wp = vin.world_position.xyz; let gp = wp.xz + w.origin;
+    let u = vin.uv.x; let v = vin.uv.y;
+    let V = normalize(wp - view.world_position);
+    let dist = length(wp - view.world_position);
+    let fu = min(length(vec2(dpdx(u), dpdy(u))), 40.0); let fv = min(length(vec2(dpdx(v), dpdy(v))), 40.0);
+    let st = style(kind, seed, s2);
+    var s = surf(st.wall, st.rough, N);
+    let vert = abs(N.y) < 0.6;
+    let grime = 0.86 + 0.22 * fbm(vec2(u * 0.35 + seed * 50.0, v * 0.07)) ;
+
+    if kind == 13 { // 붉은 십자가
+        s = surf(vec3(0.5, 0.05, 0.05), 0.5, N);
+        s.glow = vec3(1.0, 0.04, 0.03) * mix(0.0, 900.0, w.night);
+        return shade(vin, front, s);
+    }
+    if part == 3 { // 지붕
+        if kind == 9 || kind == 2 && abs(N.y) < 0.985 {
+            // 기와: 물매 방향으로 골이 진다
+            let hanok = L < 5.0 && kind == 9 && L > 0.5;
+            let g = u / 0.30; let wx = fu / 0.30;
+            let ridge = band(g, 0.22, 0.66, wx); let row = band(v / 0.34, 0.0, 0.12, fv / 0.34);
+            var c = select(pick(vec3(0.30, 0.13, 0.09), vec3(0.10, 0.12, 0.15), vec3(0.16, 0.20, 0.17), vec3(0.24, 0.11, 0.09), s2), vec3(0.075, 0.080, 0.086), hanok);
+            c *= 0.62 + 0.55 * ridge; c *= 1.0 - row * 0.3; c *= 0.8 + 0.4 * fbm(gp * 0.8);
+            s = surf(c, 0.72, N);
+        } else {
+            let green = kind <= 2 && s2 < 0.62 || kind == 7 && s2 < 0.35;
+            var c = select(vec3(0.36, 0.355, 0.34) * (0.7 + 0.5 * seed), vec3(0.055, 0.215, 0.115) * (0.8 + 0.5 * seed), green);
+            if kind == 6 { c = pick(vec3(0.16, 0.28, 0.42), vec3(0.46, 0.47, 0.47), vec3(0.42, 0.20, 0.15), vec3(0.24, 0.36, 0.30), s2); c *= 0.85 + 0.25 * band(gp.x / 0.8, 0.0, 0.5, fwidth(gp.x) / 0.8); }
+            if kind == 11 { c = vec3(0.70, 0.74, 0.74); }
+            if kind == 12 { c = vec3(0.45, 0.47, 0.48); }
+            c *= mix(vec3(1.0), tex(7, gp * 0.16), 0.55) * (0.72 + 0.5 * fbm(gp * 0.17 + seed * 40.0));
+            let b = bump(7, gp * 0.16);
+            s = surf(c, 0.86, ground_normal(N, b.xy, 0.4));
+        }
+        s.glow = s.base * street_glow(w, 9.0) * 0.4;
+        return shade(vin, front, weather(s, w, gp, N.y, 0.35, N));
+    }
+    if part >= 5 { // 금속, 물탱크
+        var c = vec3(0.50, 0.52, 0.53);
+        if part == 6 { c = vec3(0.78, 0.60, 0.10); } if part == 7 { c = vec3(0.08, 0.24, 0.50); }
+        s = surf(c * grime, 0.45, N); s.metal = select(0.0, 0.6, part == 5);
+        return shade(vin, front, weather(s, w, gp, N.y, 0.0, N));
+    }
+
+    // --- 벽 ---
+    let T = normalize(vec3(N.z, 0.0, -N.x) + vec3(1e-5, 0.0, 0.0));
+    let du = dpdx(vec2(u, v)); let dv = dpdy(vec2(u, v));
+    let detail = texg(st.layer, vec2(u, -v) * st.scale, du * vec2(1.0, -1.0) * st.scale, dv * vec2(1.0, -1.0) * st.scale);
+    var wall = st.wall * mix(vec3(1.0), detail, select(0.35, 0.85, st.layer == 6)) * grime;
+    let nb = bumpg(st.layer, vec2(u, -v) * st.scale, du * st.scale, dv * st.scale).xy;
+    let wn = normalize(N + (T * nb.x + vec3(0.0, 1.0, 0.0) * nb.y) * select(0.12, 0.45, st.layer == 6));
+    if kind == 6 { let c = band(u / 0.25, 0.0, 0.5, fu / 0.25); wall *= 0.82 + 0.3 * c; }
+    let shop = part == 1;
+    let gf = select(0.0, 3.4, shop || kind == 4 || kind == 5);
+    let nf = max(round((H - gf) / st.fh), 1.0); let fh = max((H - gf) / nf, 1.8);
+    let nc = max(round(L / st.cw), 1.0); let cw = max(L / nc, 0.4);
+    let y = (v - gf) / fh; let x = (u + L * 0.5) / cw;
+    let wx = fu / cw; let wy = fv / fh; let lod = max(wx, wy);
+    let bottom = exp(-max(v, 0.0) * 1.1) * 0.35;
+
+    var win = 0.0; var frame = 0.0; var cell = vec2(floor(x), floor(y)); var size = vec2(cw, fh); var pos = vec2(fract(x) * cw, fract(y) * fh);
+    var lit = st.lit; var glass = st.glass; var curtain = st.curtain; var office = kind == 4 || kind == 5 || kind == 0 && s2 > 0.5;
+    var store = false;
+    if part == 0 || part == 1 {
+        if v > gf && y < nf {
+            var x0 = st.x0; var x1 = st.x1; var y0 = st.y0; var y1 = st.y1;
+            if kind == 3 { // 계단실 자리는 작은 창
+                let core = abs(fract(cell.x / 6.0) - 0.5) < 0.01 && nc > 7.0 && lod < 0.6;
+                if core { x0 = 0.36; x1 = 0.64; y0 = 0.35; y1 = 0.62; }
+            }
+            win = band(x, x0, x1, wx) * band(y, y0, y1, wy);
+            let tx = 0.055 / cw; let ty = 0.055 / fh;
+            var inner = band(x, x0 + tx, x1 - tx, wx) * band(y, y0 + ty, y1 - ty, wy);
+            let px = (fract(x) - x0) / (x1 - x0) * st.pane;
+            if st.pane > 1.5 && lod < 0.4 { let pw = wx / (x1 - x0) * st.pane; inner *= 1.0 - band(px + 0.5, 0.5 - 0.02 * st.pane, 0.5 + 0.02 * st.pane, pw) * step(0.4, px) * step(px, st.pane - 0.4); }
+            frame = win - inner; win = inner;
+            // 층 사이 띠, 발코니 난간 그림자
+            if kind == 3 { wall *= 1.0 - 0.22 * band(y, 0.0, 0.07, wy); }
+            if kind == 4 { // 층간 스팬드럴
+                let sp = band(y, 0.80, 0.985, wy); glass = mix(glass, glass * 0.55 + 0.012, sp); curtain *= 1.0 - sp; lit *= 1.0 - sp * 0.9;
+            }
+            wall *= 1.0 - 0.35 * (band(y, y1 - 0.02, y1 + 0.05, wy) * band(x, x0, x1, wx)); // 인방 그림자
+        } else if v <= gf && v > 0.0 && (shop || kind == 4 || kind == 5) {
+            // 1층 점포
+            store = shop; let sw = max(L / max(round(L / 4.6), 1.0), 1.5); let sx = (u + L * 0.5) / sw; let wsx = fu / sw;
+            cell = vec2(floor(sx), -3.0); size = vec2(sw, 2.75); pos = vec2(fract(sx) * sw, v);
+            let door = band(sx, 0.04, 0.96, wsx) * stripe(v, 0.10, 2.70, fv);
+            let mull = band(sx * 4.0, 0.485, 0.515, wsx * 4.0) + stripe(v, 2.1, 2.16, fv);
+            win = door * (1.0 - clamp(mull, 0.0, 1.0)); frame = door - win; lit = select(0.55, 0.88, shop); curtain = 0.03; office = false;
+            glass = vec3(0.03, 0.035, 0.04); wall = mix(wall, vec3(0.16, 0.16, 0.165), 0.5 * f32(shop));
+        }
+    }
+    if part == 2 && (kind == 3 || kind == 10) { // 아파트 측벽 색띠
+        let hue = pick(vec3(0.16, 0.30, 0.42), vec3(0.42, 0.28, 0.16), vec3(0.22, 0.34, 0.24), vec3(0.36, 0.36, 0.38), s2);
+        let c = stripe(u, -L * 0.5, -L * 0.5 + 1.8, fu) + stripe(u, L * 0.5 - 0.7, L * 0.5, fu) + stripe(v, H - 5.0, H - 1.6, fv) * 0.0;
+        wall = mix(wall, hue * grime, clamp(c, 0.0, 1.0) * 0.85);
+        wall *= 1.0 - 0.10 * band(v / 2.85, 0.0, 0.02, fv / 2.85);
+    }
+    if kind == 9 && part != 2 { // 나무 기둥과 보
+        let post = band(x, 0.0, 0.10, wx) + stripe(v, H - 1.0, H - 0.55, fv) + stripe(v, 0.0, 0.35, fv);
+        wall = mix(wall, vec3(0.16, 0.085, 0.05), clamp(post, 0.0, 1.0));
+    }
+    if kind == 11 { wall = vec3(0.62, 0.66, 0.66) * (0.9 + 0.2 * band(u, 0.0, 0.06, fu)); }
+
+    s.base = wall; s.n = wn; s.occ = 1.0 - bottom;
+    // 유리
+    let far = smoothstep(0.35, 1.1, lod);
+    let cc = cell + vec2(floor(seed * 251.0), floor(s2 * 97.0));
+    let r = hash2(cc); let r3 = hash1(cc * 1.7 + 9.0);
+    // 사무실은 층 단위로도 불이 켜진다
+    let fl = hash1(vec2(cc.y * 3.1, seed * 77.0));
+    var on = step(r.x, lit * select(1.0, mix(0.35, 1.7, step(0.55, fl)), kind == 4 || kind == 5));
+    on = mix(on, lit * mix(0.75, 1.25, hash1(floor(cc / 4.0))), far) * w.night;
+    let tone = select(mix(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.90, 0.76), r.y), vec3(0.92, 0.97, 1.0), office || r3 > 0.72);
+    var inside_ = vec3(0.10); var il = 0.75;
+    if lod < 0.6 && win > 0.0 {
+        let d = normalize(vec3(dot(V, T), V.y, max(-dot(V, N), 0.02)));
+        let rm = room(pos, size, d, select(4.2, 6.5, store || office), r, office || store);
+        inside_ = rm.col; il = rm.light;
+        if store { // 진열대 색감
+            inside_ *= mix(vec3(1.0), 0.45 + 1.1 * vec3(hash1(floor(vec2(pos.x * 3.0, pos.y * 2.0) + cc)), hash1(floor(vec2(pos.x * 3.0, pos.y * 2.0) + cc * 1.3)), hash1(floor(vec2(pos.x * 3.0, pos.y * 2.0) + cc * 1.9))), 0.45);
+        }
+    }
+    // 커튼·블라인드
+    let cy = fract(y); let cover_ = step(r3, curtain * 1.6) * step(mix(0.15, 0.75, r.y), cy);
+    let cur = mix(vec3(0.60, 0.57, 0.50), vec3(0.42, 0.45, 0.48), r.y) * (0.86 + 0.14 * sin(pos.x * 42.0) * (1.0 - far));
+    let see = mix(inside_, cur, cover_ * (1.0 - far) + curtain * 0.5 * far);
+    let gcolr = glass + see * 0.10 * (1.0 - w.night * 0.6) + cur * cover_ * 0.12 * (1.0 - far);
+    s.base = mix(s.base, gcolr, win);
+    s.base = mix(s.base, select(vec3(0.62, 0.62, 0.60), vec3(0.10, 0.10, 0.105), kind == 4 || kind == 5 || kind == 0 || seed > 0.6), frame);
+    s.rough = mix(s.rough, select(0.09, 0.055, kind == 4), win);
+    s.refl = mix(0.4, select(0.72, 0.95, kind == 4 || kind == 10), win);
+    // 유리는 판마다 아주 조금 기울어 반사가 자연스럽게 갈라진다
+    let tilt = (hash2(cc * 2.3 + 4.0) - 0.5) * select(0.012, 0.022, kind == 4) * (1.0 - far);
+    s.n = normalize(mix(s.n, normalize(N + T * tilt.x + vec3(0.0, tilt.y, 0.0)), win));
+    let lum = select(select(95.0, 150.0, office), 330.0, store) * mix(0.55, 1.3, r.y);
+    s.glow = see * tone * il * lum * on * win + wall * (1.0 - win) * street_glow(w, v) * (1.0 - bottom);
+    // 고층 사옥 상부 경관 조명
+    if (kind == 4 || kind == 10) && H > 90.0 { s.glow += vec3(0.75, 0.88, 1.0) * stripe(v, H - 1.4, H - 0.5, fv) * 420.0 * w.night * step(0.45, seed); }
+    return shade(vin, front, weather(s, w, vec2(u, v), 0.0, 0.0, N));
+}

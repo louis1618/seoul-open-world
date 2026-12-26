@@ -5,3 +5,4 @@ edition.workspace = true
 
 [dependencies]
 seoul-world = { path = "../seoul-world" }
+glam = "0.33"

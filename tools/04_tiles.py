@@ -75,12 +75,19 @@ lg = shapely.make_valid(lg); mil = lg[np.isin(lcls, ["military", "base", "barrac
 aa, ag = load("infrastructure", "class in ('military_airport','apron','parking','airport','international_airport')", "class,names.primary nm")
 ag = shapely.make_valid(ag); acl = np.array(aa["class"], object); mil = np.r_[mil, ag[acl == "military_airport"]]; mil = mil[shapely.area(mil) > 0]
 MILT = shapely.STRtree(mil)
+# 활주로 안전 구역: 위성 판독이 활주로 표시를 건물로 잘못 읽은 것과 연못을 걷어 낸다
+def strip(q, side, end):
+    a, b = np.asarray(q["a"], float), np.asarray(q["b"], float); d = (b-a)/np.linalg.norm(b-a)
+    return shapely.linestrings([a-d*end, b+d*end]).buffer(q["w"]/2+side, cap_style="flat")
+RWC = shapely.union_all([strip(q, 12 if q["w"] < 40 else 45, 60 if q["w"] < 40 else 150) for q in RW]); shapely.prepare(RWC)
+TWC = shapely.union_all(shapely.buffer(tg, 16)); shapely.prepare(TWC)
 # --- 건물 ---
 ba, bg = load("building", "coalesce(is_underground,false)=false", "id,height,min_height mh,num_floors nf,class,names.primary nm,has_parts hp,facade_color fc")
 bg = shapely.make_valid(bg); ct = shapely.get_coordinates(shapely.centroid(bg)); area = shapely.area(bg)
 N = len(bg); cl = np.array([c or "" for c in ba["class"]], object); nm = np.array([n or "" for n in ba["nm"]], object)
 ht = np.array([h or 0 for h in ba["height"]], float); fl = np.array([f or 0 for f in ba["nf"]], float); mh = np.array([m or 0 for m in ba["mh"]], float); hp = np.array(ba["hp"], bool)
 keep = inb(ct[:, 0], ct[:, 1]) & (area > 9); keep[MILT.query(bg, predicate="intersects")[0]] = False
+keep &= ~shapely.intersects(RWC, bg); keep &= ~((ba_unk := np.array([not c and not n for c, n in zip(ba["class"], ba["nm"])])) & shapely.intersects(TWC, bg))
 log("buildings", N, "kept", keep.sum())
 P3 = np.concatenate([np.column_stack([e["x"], e["z"]]) for e in E if e["k"] in (2, 3) and not e["tun"].any()]); P4 = np.concatenate([np.column_stack([e["x"], e["z"]]) for e in E if e["k"] in (4, 5)])
 d3 = cKDTree(P3).query(ct, workers=3)[0]; d4 = cKDTree(P4).query(ct, workers=3)[0]
@@ -165,7 +172,7 @@ na, ng = load("land", "class in ('wood','forest','scrub','grassland','sand','bea
 LC = {"wood": 2, "forest": 2, "scrub": 2, "heath": 1, "grassland": 1, "grass": 1, "sand": 3, "beach": 3, "bare_rock": 13, "wetland": 14}
 SH += [(g, LC[c]) for g, c in zip(shapely.make_valid(ng), na["class"])]; SH += [(lg[i], CL[lcls[i]]) for i in rest]
 SH += [(g, 2) for g in mil]; SH += [(g, 16 if c == "apron" else 8) for g, c in zip(ag, acl) if c in ("apron", "parking")]
-wa, wg = load("water", "class not in ('wastewater')", "class"); wg = shapely.make_valid(wg); SH += [(g, 4) for g in wg if g.area > 0]
+wa, wg = load("water", "class not in ('wastewater')", "class"); wg = shapely.make_valid(wg); SH += [(g.difference(RWC) if g.intersects(RWC) else g, 4) for g in wg if g.area > 0]
 fa, fgeo = load("segment", "class in ('footway','path','cycleway','steps','track') and subtype='road'", "class,level_rules lr,road_flags rf")
 ug = np.array([bool(q) and min(v["value"] for v in q) < 0 or "is_tunnel" in str(f) or "is_indoor" in str(f) for q, f in zip(fa["lr"], fa["rf"])]); fgeo2 = shapely.simplify(fgeo[~ug], 0.3); fcl = np.array(fa["class"], object)[~ug]
 SH += [(g, 19 if c == "cycleway" else 12) for g, c in zip(shapely.buffer(fgeo2, 1.5, quad_segs=1), fcl)]
@@ -176,7 +183,8 @@ GND = [i for i, e in enumerate(E) if e["k"] <= 10 and e["k"] != 9 or e["k"] == 9
 eg = np.array([ln(e) for e in E], object); up = np.array([np.isfinite(e["y"]).mean() > 0.5 or e["tun"].any() for e in E]); ew = np.array([e["w"] for e in E]); ek = np.array([e["k"] for e in E])
 RB = shapely.buffer(eg, ew/2, quad_segs=3, cap_style="round"); RT = shapely.STRtree(RB)
 rwp = np.array([shapely.linestrings([q["a"], q["b"]]).buffer(q["w"]/2+4, cap_style="flat") for q in RW])
-wpoly, wlev, wflat = pickle.load(open(OUT+"water.pkl", "rb")); WT = shapely.STRtree(wpoly)
+wpoly, wlev, wflat = pickle.load(open(OUT+"water.pkl", "rb")); wpoly = np.array([p.difference(RWC) if p.intersects(RWC) else p for p in wpoly], object); WT = shapely.STRtree(wpoly)
+print("활주로와 만나는 지상 도로:", [(E[i]["k"], E[i]["nm"], round(shapely.length(shapely.intersection(eg[i], RWC)))) for i in RT.query(RWC, predicate="intersects") if E[i]["k"] != 10 and not up[i]][:40])
 # 이름
 names = [""]; nid = {"": 0}
 def nameid(s):
@@ -190,14 +198,14 @@ ld = [i for i, e in enumerate(E) if e["k"] <= 6 and not up[i]]; rp = np.concaten
 rt = cKDTree(rp); dn, jn = rt.query(pc, workers=3); pts = []
 for q in range(len(pc)):
     x, z = pc[q]; t = pt[q]
-    if not inb(x, z): continue
+    if not inb(x, z) or RWC.contains(shapely.points(x, z)): continue
     i, k = ro[jn[q]], rk[jn[q]]; e = E[i]; a, b = max(k-1, 0), min(k+1, len(e["x"])-1); an = np.arctan2(e["z"][b]-e["z"][a], e["x"][b]-e["x"][a]); par = 0
     if t == 3:
         if dn[q] > 14 or e["k"] > 5: continue
         ds = shapely.line_locate_point(eg[i], shapely.points(x, z)); pp = shapely.get_coordinates(shapely.line_interpolate_point(eg[i], ds))[0]; x, z = pp; par = min(int(e["w"]), 255)
     if t in (1, 2, 9) and dn[q] < 60: par = min(int(e["w"]), 255)
     pts.append((int(t), x, z, int(round(an/(2*np.pi)*256)) % 256, par))
-oa, og = load("land", "class='tree'", "class"); oc = shapely.get_coordinates(shapely.centroid(og)); pts += [(5, x, z, 0, 0) for x, z in oc if inb(x, z)]
+oa, og = load("land", "class='tree'", "class"); oc = shapely.get_coordinates(shapely.centroid(og)); pts += [(5, x, z, 0, 0) for x, z in oc if inb(x, z) and not RWC.contains(shapely.points(x, z))]
 pti = np.array([[int(np.floor(p[1]/TILE)), int(np.floor(p[2]/TILE))] for p in pts])
 log("prepared", len(SH), "shapes", len(pts), "points", len(names), "names")
 def group(ti):
