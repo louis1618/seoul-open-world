@@ -157,7 +157,8 @@ kind = np.select([np.isin(cl, ["greenhouse"]), np.isin(cl, ["roof", "carport"]),
 WORKS = re.compile(r"공장|창고|물류|산업|정비|차고|기지|화물|집배|우편|변전|발전|펌프|처리장|수처리|자원회수|열병합|난방|검수|비축|제강|제철|레미콘|콘크리트|AR\d|서비스센터|도매|공판|저온|DHL|CJ대한|쿠팡|택배")
 SHOP = re.compile(r"(?i)마트|마켓|mart|plus|플러스|백화점|아울렛|아웃렛|outlet|몰\b|mall|시장|상가|쇼핑|ikea|이케아|costco|코스트코|스타필드|트레이더스|플라자|스퀘어|쇼핑|다이소|올리브영")
 big = (cl == "") & (area > 1400) & (flr < 5) & (kind != 9); named = np.array([bool(n) and not WORKS.search(n) for n in nm]); shop = np.array([bool(SHOP.search(n)) for n in nm])
-kind = np.where(big & named, np.where(shop, 0, np.where(area > 9000, 4, 7)), kind); kind = np.where(big & ~maj & ~named, 6, kind); kind = np.where(near_ll(37.5445, 127.0560, 900) & (cl == "") & (flr <= 5) & (r2 < .5), 1, kind)
+kind = np.where(big & named, np.where(shop, 0, np.where(area > 9000, 4, 7)), kind); kind = np.where(big & ~maj & ~named, 6, kind); kind = np.where((cl == "") & (area > 400) & near_ll(37.51185, 126.9955, 125), 4, kind);   # 세빛섬은 유리 섬
+kind = np.where(near_ll(37.5445, 127.0560, 900) & (cl == "") & (flr <= 5) & (r2 < .5), 1, kind)
 hh = np.where(hanok & (kind == 9), 2.9, np.where(kind == 9, np.where((area > 350) & (np.array([min(np.hypot(*(q[1]-q[0])), np.hypot(*(q[2]-q[1]))) if len(q := shapely.get_coordinates(m)) > 3 else 0 for m in mbr]) > 11), 6.0, 4.0), hh)); label = np.array([int(m.group()) if (m := re.search(r"\d{1,4}", n)) and a else 0 for n, a in zip(nm, apt)]); label = np.where(apt & (label == 0), 101+(r*14).astype(int), label)
 # --- 랜드마크: (번호, 위도, 경도, 지울 반경, 이름) ---
 LM = [(1, 37.51985, 126.94025, 0, "63빌딩"), (2, 37.53185, 126.91420, 0, "국회의사당"), (3, 0, 0, 0, "파크원 타워1"), (4, 0, 0, 0, "NH금융타워(타워2)"), (6, 37.55127, 126.98822, 45, "N서울타워"), (7, 37.51255, 127.10255, 52, "롯데월드타워"),

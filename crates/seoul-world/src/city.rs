@@ -121,7 +121,9 @@ fn building(t: &TileData, b: &Building, detail: bool, m: &mut CityMesh) {
         }
         return;
     }
-    let shop_kind = matches!(b.kind, 0 | 4 | 5) || (b.kind == 1 && b.seed % 6 == 0);
+    // 낮고 넓은 유리 건물은 전시장이나 터미널이라 가게 간판을 달지 않는다
+    let hall = b.kind == 4 && b.floors <= 5 && hx * hz * 4.0 > 1300.0;
+    let shop_kind = matches!(b.kind, 0 | 4 | 5) && !hall || (b.kind == 1 && b.seed % 6 == 0);
     for q in walls(&b.pts) {
         let along = dot(norm(sub(q.r, q.l)), d).abs();
         let part = if slab && along < 0.5 && q.len > 4.0 {

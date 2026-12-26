@@ -179,10 +179,13 @@ fn lend_sky(mut commands: Commands, main: Query<&EnvironmentMapLight, With<Atmos
     }
 }
 
-fn advance(time: Res<Time>, mut c: ResMut<Climate>, mut st: ResMut<WorldState>) {
+fn advance(time: Res<Time>, ui: Res<crate::ui::Ui>, mut c: ResMut<Climate>, mut st: ResMut<WorldState>) {
     let dt = time.delta_secs();
     c.clock += dt as f64;
-    c.hour = (c.hour + dt * c.flow / 3600.0).rem_euclid(24.0);
+    // 첫 화면에서는 시계를 세워 둔다
+    if ui.screen != crate::ui::Screen::Title {
+        c.hour = (c.hour + dt * c.flow / 3600.0).rem_euclid(24.0);
+    }
     let t = c.weather.target();
     for i in 0..4 {
         let k = 1.0 - (-dt / 6.0).exp();
