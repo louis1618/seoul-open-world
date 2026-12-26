@@ -1,0 +1,370 @@
+//! 도로·다리·터널·보도·물·활주로 메시.
+//!
+//! 도로 정점: uv=(중심선에서 오른쪽으로 m, 시작에서 m), uv1=(시작 정지선까지 m, 끝 정지선까지 m),
+//! 색 r=재질/16 g=차로 수/16 b=반너비/32 a=깃발/255 (1 일방 2 진입로 4 시작 신호 8 끝 신호 16 다리 32 버스전용)
+use crate::{data::*, mesh::*, util::*};
+
+pub const M_CROSS: u8 = 15;
+pub const M_CONC: u8 = 14;
+pub const M_LAMP: u8 = 13;
+pub const M_WALK: u8 = 12;
+pub const M_RUNWAY: u8 = 11;
+/// 땅 위 도로와 보도가 지형보다 높은 정도.
+pub const ROAD_LIFT: f32 = 0.05;
+pub const WALK_LIFT: f32 = 0.17;
+
+pub fn mat(k: u8, lanes: u32, half: f32, flags: u8) -> [f32; 4] {
+    [k as f32 / 16.0, lanes.min(15) as f32 / 16.0, (half / 32.0).min(1.0), flags as f32 / 255.0]
+}
+
+/// 도로 중심선을 잘게 나눈 점.
+#[derive(Clone, Copy)]
+pub struct Rib {
+    pub p: V2,
+    pub y: f32,
+    pub on_ground: bool,
+    pub n: V2,
+    pub s: f32,
+    pub vf: u8,
+}
+pub fn ribbon(w: &World, o: V2, e: &Edge, step: f32) -> Vec<Rib> {
+    let mut out: Vec<Rib> = Vec::new();
+    let n = e.pts.len();
+    let gy = |p: V2| w.height(o[0] + p[0], o[1] + p[1]) + ROAD_LIFT;
+    let mut s = 0.0;
+    for i in 0..n {
+        let p = [e.pts[i][0], e.pts[i][2]];
+        let y = e.pts[i][1];
+        if i > 0 {
+            let q = [e.pts[i - 1][0], e.pts[i - 1][2]];
+            let l = len(sub(p, q));
+            if l < 0.05 {
+                continue;
+            }
+            let k = (l / step).ceil().max(1.0) as i32;
+            let yq = e.pts[i - 1][1];
+            for j in 1..=k {
+                let t = j as f32 / k as f32;
+                let m = add(q, mul(sub(p, q), t));
+                let ground = y.is_nan() && yq.is_nan();
+                let a = if yq.is_nan() { gy(q) } else { yq };
+                let b = if y.is_nan() { gy(p) } else { y };
+                let ym = if ground { gy(m) } else { lerp(a, b, t).max(if e.vflags[i] & 2 != 0 { f32::MIN } else { gy(m) - 0.4 }) };
+                out.push(Rib { p: m, y: ym, on_ground: ground || (j == k && y.is_nan()), n: [0.0; 2], s: s + l * t, vf: e.vflags[i] | if j < k { e.vflags[i - 1] } else { 0 } });
+            }
+            s += l;
+        } else {
+            out.push(Rib { p, y: if y.is_nan() { gy(p) } else { y }, on_ground: y.is_nan(), n: [0.0; 2], s: 0.0, vf: e.vflags[0] });
+        }
+    }
+    let m = out.len();
+    for i in 0..m {
+        let a = if i > 0 { norm(sub(out[i].p, out[i - 1].p)) } else { norm(sub(out[(i + 1).min(m - 1)].p, out[i].p)) };
+        let b = if i + 1 < m { norm(sub(out[i + 1].p, out[i].p)) } else { a };
+        let h = norm(add(a, b));
+        let c = dot(h, a).max(0.55);
+        out[i].n = mul(right(h), 1.0 / c);
+    }
+    out
+}
+
+#[derive(Default)]
+pub struct RoadMesh {
+    /// 노면, 보도, 다리 구조물.
+    pub road: MeshBuf,
+    pub water: MeshBuf,
+}
+
+fn push(m: &mut MeshBuf, p: V3, n: V3, uv: V2, uv1: V2, c: [f32; 4]) -> u32 {
+    m.uv1.push(uv1);
+    m.v(p, n, uv, c)
+}
+fn quad1(m: &mut MeshBuf, p: [V3; 4], uv: [V2; 4], c: [f32; 4]) {
+    m.quad(p, uv, c);
+    m.uv1.extend([[0.0; 2]; 4]);
+}
+fn sync(m: &mut MeshBuf) {
+    m.uv1.resize(m.pos.len(), [0.0; 2]);
+}
+
+/// lod 0: 모든 도로와 보도, 1: 골목까지 노면만, 2: 큰길만.
+pub fn build(w: &World, t: &TileData, lod: u8) -> RoadMesh {
+    let mut r = RoadMesh::default();
+    let o = t.origin();
+    let step = [4.0, 16.0, 40.0][lod as usize];
+    let maxk = [10, 10, 3][lod as usize];
+    let extra = [0.0, 0.10, 0.5][lod as usize];
+    let ribs: Vec<Option<Vec<Rib>>> = t.edges.iter().map(|e| (e.k <= maxk && (lod < 2 || e.k != 9)).then(|| ribbon(w, o, e, step))).collect();
+    for (i, e) in t.edges.iter().enumerate() {
+        let Some(rb) = &ribs[i] else { continue };
+        if rb.len() < 2 {
+            continue;
+        }
+        surface(w, o, e, rb, &mut r.road, lod, extra);
+        if lod < 2 {
+            structure(w, o, e, rb, t, &ribs, i, &mut r.road, lod);
+        }
+    }
+    if lod == 0 {
+        for p in &t.points {
+            if p.t == 3 {
+                crossing(w, o, p, &mut r.road);
+            }
+        }
+        for p in &t.sidewalks {
+            sidewalk(w, o, p, &mut r.road);
+        }
+    }
+    for rw in &w.meta.runways {
+        runway(w, o, rw, &mut r.road, extra);
+    }
+    for q in &t.waters {
+        let y = |p: V2| if q.sloped { w.height(o[0] + p[0], o[1] + p[1]) + 0.12 } else { q.level };
+        r.water.polygon(&q.poly.rings, y, [1.0; 4]);
+    }
+    for (p, uv) in r.water.pos.iter().zip(r.water.uv.iter_mut()) {
+        *uv = [p[0] + o[0], p[2] + o[1]];
+    }
+    r
+}
+
+fn surface(w: &World, o: V2, e: &Edge, rb: &[Rib], m: &mut MeshBuf, lod: u8, extra: f32) {
+    let half = e.width * 0.5;
+    let total = rb.last().unwrap().s;
+    let flags = (e.flags & 3) | (e.signal(0) as u8) << 2 | (e.signal(1) as u8) << 3 | (e.bridge() as u8) << 4 | (e.busway() as u8) << 5;
+    let col = mat(if e.k == 9 { M_WALK } else { e.k }, e.lane_count(), half, flags);
+    // 큰길 노면이 작은 길 위에 오도록 아주 조금씩 높이를 달리한다
+    let pr = extra + (10 - e.k.min(10)) as f32 * 0.004;
+    let cols: &[f32] = if lod == 0 && half > 2.0 { &[-1.0, 0.0, 1.0] } else { &[-1.0, 1.0] };
+    let nc = cols.len() as u32;
+    let base = m.pos.len() as u32;
+    for r in rb {
+        for c in cols {
+            let p = add(r.p, mul(r.n, c * half));
+            let y = if r.on_ground { w.height(o[0] + p[0], o[1] + p[1]) + ROAD_LIFT } else { r.y };
+            push(m, [p[0], y + pr, p[1]], [0.0, 1.0, 0.0], [c * half, r.s], [r.s - e.trim[0], total - r.s - e.trim[1]], col);
+        }
+    }
+    for i in 0..rb.len() as u32 - 1 {
+        for c in 0..nc - 1 {
+            let a = base + i * nc + c;
+            let (b, d) = (a + 1, a + nc);
+            m.idx.extend([a, b, d + 1, a, d + 1, d]);
+        }
+    }
+    // 둥근 끝: 교차로와 꺾인 곳의 틈을 메운다
+    if e.k <= 7 && lod < 2 {
+        for end in [0usize, 1] {
+            let r = if end == 0 { rb[0] } else { rb[rb.len() - 1] };
+            let nn = norm(r.n);
+            let f = if end == 0 { [-nn[1], nn[0]] } else { [nn[1], -nn[0]] };
+            let gy = |p: V2| if r.on_ground { w.height(o[0] + p[0], o[1] + p[1]) + ROAD_LIFT } else { r.y } + extra - 0.004;
+            let c0 = push(m, [r.p[0], gy(r.p), r.p[1]], [0.0, 1.0, 0.0], [0.0, 0.0], [-9.0; 2], col);
+            let k = if lod == 0 { 8 } else { 4 };
+            for i in 0..=k {
+                let (s, c) = (i as f32 / k as f32 * std::f32::consts::PI).sin_cos();
+                let p = add(r.p, add(mul(nn, c * half), mul(f, s * half)));
+                push(m, [p[0], gy(p), p[1]], [0.0, 1.0, 0.0], [c * half, 0.0], [-9.0; 2], col);
+            }
+            for i in 0..k {
+                if end == 1 { m.idx.extend([c0, c0 + 1 + i, c0 + 2 + i]) } else { m.idx.extend([c0, c0 + 2 + i, c0 + 1 + i]) }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn structure(w: &World, o: V2, e: &Edge, rb: &[Rib], t: &TileData, ribs: &[Option<Vec<Rib>>], me: usize, m: &mut MeshBuf, lod: u8) {
+    let half = e.width * 0.5;
+    let conc = |l: f32| mat(M_CONC, 0, l, 0);
+    let g = |p: V2| w.height(o[0] + p[0], o[1] + p[1]);
+    let mut next_pier = 14.0;
+    for i in 0..rb.len() - 1 {
+        let (a, b) = (rb[i], rb[i + 1]);
+        if a.vf & 2 != 0 && b.vf & 2 != 0 {
+            tunnel(m, a, b, half, i);
+            continue;
+        }
+        if a.on_ground && b.on_ground {
+            continue;
+        }
+        let bridge = (a.vf | b.vf) & 1 != 0;
+        for side in [-1.0f32, 1.0] {
+            let (pa, pb) = (add(a.p, mul(a.n, side * half)), add(b.p, mul(b.n, side * half)));
+            let (ga, gb) = (g(pa), g(pb));
+            let clear = (a.y - ga).min(b.y - gb);
+            let deep = if e.k == 9 { 0.5 } else { 1.5 };
+            let (la, lb) = if bridge && clear > deep + 0.4 { (a.y - deep, b.y - deep) } else { (ga.min(a.y) - 0.5, gb.min(b.y) - 0.5) };
+            let mut q = [[pa[0], la, pa[1]], [pb[0], lb, pb[1]], [pb[0], b.y, pb[1]], [pa[0], a.y, pa[1]]];
+            if side < 0.0 {
+                q = [q[1], q[0], q[3], q[2]];
+            }
+            let uv = [[a.s, 0.0], [b.s, 0.0], [b.s, 2.0], [a.s, 2.0]];
+            quad1(m, q, uv, conc(1.0));
+            if side > 0.0 && bridge && clear > deep + 0.4 {
+                let (qa, qb) = (add(a.p, mul(a.n, -half)), add(b.p, mul(b.n, -half)));
+                quad1(m, [[qa[0], la, qa[1]], [qb[0], lb, qb[1]], [pb[0], lb, pb[1]], [pa[0], la, pa[1]]], uv, conc(2.0));
+            }
+            // 난간: 다른 길과 합쳐지는 곳은 비운다
+            if clear > 0.7 && lod == 0 && !overlapped(t, ribs, me, mul(add(pa, pb), 0.5), (a.y + b.y) * 0.5) {
+                let h = if e.k == 9 { 1.1 } else { 0.95 };
+                let th = 0.28;
+                let (ia, ib) = (add(a.p, mul(a.n, side * (half - th))), add(b.p, mul(b.n, side * (half - th))));
+                let up = |p: V2, y: f32| [p[0], y, p[1]];
+                let mut f = [up(ia, a.y), up(ib, b.y), up(ib, b.y + h), up(ia, a.y + h)];
+                let mut k = [up(pa, a.y - 0.05), up(pb, b.y - 0.05), up(pb, b.y + h), up(pa, a.y + h)];
+                let mut tp = [up(ia, a.y + h), up(ib, b.y + h), up(pb, b.y + h), up(pa, a.y + h)];
+                if side < 0.0 { k = [k[1], k[0], k[3], k[2]] } else { f = [f[1], f[0], f[3], f[2]]; tp = [tp[1], tp[0], tp[3], tp[2]] }
+                quad1(m, f, uv, conc(3.0));
+                quad1(m, k, uv, conc(3.0));
+                quad1(m, tp, uv, conc(3.0));
+            }
+        }
+        // 교각
+        if bridge && a.s >= next_pier {
+            let gy = g(a.p);
+            if a.y - gy > 4.0 && !covered(t, a.p, e) {
+                let big = half > 6.0;
+                let r = if e.k == 9 { 0.3 } else if big { 1.25 } else { 0.8 };
+                let n = norm(a.n);
+                let cy = a.y - 1.5 - 1.3;
+                let off: &[f32] = if big { &[-0.55, 0.55] } else { &[0.0] };
+                for f in off {
+                    let c = add(a.p, mul(n, half * f));
+                    m.tube([c[0], gy - 2.0, c[1]], [c[0], cy + 0.1, c[1]], r, r, if lod == 0 { 12 } else { 6 }, conc(4.0), false);
+                }
+                m.block2([a.p[0], cy, a.p[1]], n, half * 0.92, r * 1.1, 1.35, conc(4.0), conc(4.0), true);
+                sync(m);
+            }
+            next_pier = a.s + if half > 6.0 && g(a.p) < 1.0 { 50.0 } else { 34.0 };
+        }
+    }
+}
+/// 아래로 다른 땅 위 도로가 지나가면 교각을 세우지 않는다.
+fn covered(t: &TileData, p: V2, me: &Edge) -> bool {
+    p[0] > 0.0 && p[1] > 0.0 && p[0] < TILE && p[1] < TILE && {
+        let v = t.cover_at(p[0], p[1]);
+        me.k != 9 && (v & 32 != 0 || v & 128 != 0)
+    }
+}
+fn overlapped(t: &TileData, ribs: &[Option<Vec<Rib>>], me: usize, p: V2, y: f32) -> bool {
+    t.edges.iter().zip(ribs).enumerate().any(|(j, (e, r))| {
+        j != me && e.k < 8 && r.as_ref().is_some_and(|r| {
+            let h = e.width * 0.5 + 0.2;
+            r.windows(2).any(|s| {
+                (s[0].p[0] - p[0]).abs() < h + 20.0 && (s[0].p[1] - p[1]).abs() < h + 20.0 && {
+                    let (c, tt) = closest(s[0].p, s[1].p, p);
+                    len(sub(c, p)) < h && (lerp(s[0].y, s[1].y, tt) - y).abs() < 1.5
+                }
+            })
+        })
+    })
+}
+
+pub const TUNNEL_H: f32 = 6.2;
+fn tunnel(m: &mut MeshBuf, a: Rib, b: Rib, half: f32, i: usize) {
+    let hw = half + 0.9;
+    let prof = |k: usize| -> V2 {
+        // 벽 + 아치
+        let v = [[-1.0, 0.0], [-1.0, 0.55], [-0.72, 0.86], [0.0, 1.0], [0.72, 0.86], [1.0, 0.55], [1.0, 0.0]];
+        [v[k][0] * hw, v[k][1] * TUNNEL_H]
+    };
+    let at = |r: &Rib, q: V2| [r.p[0] + r.n[0] * q[0], r.y - 0.1 + q[1], r.p[1] + r.n[1] * q[0]];
+    for k in 0..6 {
+        let (p, q) = (prof(k), prof(k + 1));
+        let c = mat(M_CONC, 0, if k == 0 || k == 5 { 5.0 } else { 6.0 }, 0);
+        quad1(m, [at(&a, p), at(&b, p), at(&b, q), at(&a, q)], [[a.s, p[1]], [b.s, p[1]], [b.s, q[1]], [a.s, q[1]]], c);
+        // 바깥면 (입구 주변이 뚫려 보이지 않게)
+        let (p2, q2) = ([p[0] * 1.06, p[1] * 1.06 + 0.2], [q[0] * 1.06, q[1] * 1.06 + 0.2]);
+        quad1(m, [at(&b, p2), at(&a, p2), at(&a, q2), at(&b, q2)], [[b.s, 0.0], [a.s, 0.0], [a.s, 1.0], [b.s, 1.0]], mat(M_CONC, 0, 1.0, 0));
+    }
+    if i % 3 == 0 {
+        for s in [-1.0f32, 1.0] {
+            let (x0, x1, y) = (s * hw * 0.6, s * hw * 0.6 + s * 0.35, TUNNEL_H * 0.84);
+            let (x0, x1) = (x0.min(x1), x0.max(x1));
+            let e = |r: &Rib, x: f32| [r.p[0] + r.n[0] * x, r.y + y, r.p[1] + r.n[1] * x];
+            quad1(m, [e(&a, x0), e(&b, x0), e(&b, x1), e(&a, x1)], [[0.0; 2]; 4], mat(M_LAMP, 0, 1.0, 0));
+        }
+    }
+}
+
+fn crossing(w: &World, o: V2, p: &Point, m: &mut MeshBuf) {
+    let d = [p.ang.cos(), p.ang.sin()];
+    let n = right(d);
+    let half = p.par as f32 * 0.5;
+    let c = [p.x, p.z];
+    let k = (half / 2.0).ceil().max(1.0) as i32;
+    let col = mat(M_CROSS, 0, half, 0);
+    for i in 0..k * 2 {
+        let (a, b) = ((i - k) as f32 / k as f32 * half, (i + 1 - k) as f32 / k as f32 * half);
+        let q = |s: f32, l: f32| {
+            let v = add(c, add(mul(n, s), mul(d, l)));
+            [v[0], w.height(o[0] + v[0], o[1] + v[1]) + ROAD_LIFT + 0.055, v[1]]
+        };
+        quad1(m, [q(a, 2.2), q(a, -2.2), q(b, -2.2), q(b, 2.2)], [[a, 2.2], [a, -2.2], [b, -2.2], [b, 2.2]], col);
+    }
+}
+
+fn sidewalk(w: &World, o: V2, p: &Poly, m: &mut MeshBuf) {
+    let y = |q: V2| w.height(o[0] + q[0], o[1] + q[1]) + WALK_LIFT;
+    let rings: Vec<Vec<V2>> = p.rings.iter().enumerate().map(|(i, r)| {
+        let mut r = densify(r, 7.0);
+        if (area(&r) > 0.0) != (i == 0) {
+            r.reverse();
+        }
+        r
+    }).collect();
+    m.polygon(&rings, y, mat(M_WALK, 0, 1.0, 0));
+    sync(m);
+    for r in &rings {
+        for i in 0..r.len() {
+            let (a, b) = (r[i], r[(i + 1) % r.len()]);
+            let l = len(sub(b, a));
+            quad1(m, [[b[0], y(b) - 0.32, b[1]], [a[0], y(a) - 0.32, a[1]], [a[0], y(a), a[1]], [b[0], y(b), b[1]]], [[0.0, 0.0], [l, 0.0], [l, 0.3], [0.0, 0.3]], mat(M_CONC, 0, 7.0, 0));
+        }
+    }
+}
+fn densify(r: &[V2], step: f32) -> Vec<V2> {
+    let mut o = Vec::with_capacity(r.len() * 2);
+    for i in 0..r.len() {
+        let (a, b) = (r[i], r[(i + 1) % r.len()]);
+        let k = (len(sub(b, a)) / step).ceil().max(1.0) as i32;
+        for j in 0..k {
+            o.push(add(a, mul(sub(b, a), j as f32 / k as f32)));
+        }
+    }
+    o
+}
+
+/// 활주로는 중심이 이 타일에 드는 조각만 그린다.
+fn runway(w: &World, o: V2, r: &Runway, m: &mut MeshBuf, extra: f32) {
+    let l = len(sub(r.b, r.a));
+    let d = norm(sub(r.b, r.a));
+    let n = right(d);
+    let k = (l / 32.0).round() as i32;
+    let half = r.w * 0.5;
+    let col = mat(M_RUNWAY, 0, half, 0);
+    let ext = 45.0;
+    for i in -2..k + 2 {
+        let (s0, s1) = (i as f32 / k as f32 * l, (i + 1) as f32 / k as f32 * l);
+        let (s0, s1) = (s0.max(-ext), s1.min(l + ext));
+        if s1 <= s0 {
+            continue;
+        }
+        let c = sub(add(r.a, mul(d, (s0 + s1) * 0.5)), o);
+        if c[0] < 0.0 || c[1] < 0.0 || c[0] >= TILE || c[1] >= TILE {
+            continue;
+        }
+        for (x0, x1) in [(-half, 0.0), (0.0, half)] {
+            let q = |s: f32, x: f32| {
+                let v = add(r.a, add(mul(d, s), mul(n, x)));
+                [v[0] - o[0], w.height(v[0], v[1]) + ROAD_LIFT + 0.05 + extra, v[1] - o[1]]
+            };
+            let b = m.pos.len() as u32;
+            for (s, x) in [(s0, x0), (s0, x1), (s1, x1), (s1, x0)] {
+                push(m, q(s, x), [0.0, 1.0, 0.0], [x, s], [s, l - s], col);
+            }
+            m.idx.extend([b, b + 1, b + 2, b, b + 2, b + 3]);
+        }
+    }
+}

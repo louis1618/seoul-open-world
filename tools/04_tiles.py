@@ -1,0 +1,283 @@
+"""건물 분류, 지표 분류, 보도, 물, 시설물을 512 m 타일로 묶어 게임 자료를 만든다."""
+import time, pickle, struct, zlib, json, os, re, sys, numpy as np, shapely
+from multiprocessing import get_context
+from rasterio.features import rasterize
+from rasterio.transform import from_origin
+from scipy import ndimage as nd
+from scipy.spatial import cKDTree
+from common import *
+from runways import runways
+DST = "/home/user/seoul-open-world/assets/world/"; os.makedirs(DST, exist_ok=True)
+t0 = time.time()
+def log(*a): print(f"[{time.time()-t0:5.1f}s]", *a, flush=True)
+H = np.load(OUT+"height.npy"); LV = np.nan_to_num(np.load(OUT+"level.npy"), nan=0); WM = np.load(OUT+"wmask.npy")
+def samp(a, x, z, order=1): return nd.map_coordinates(a, [(np.asarray(z)-Z0)/CELL, (np.asarray(x)-X0)/CELL], order=order, mode="nearest")
+def inb(x, z): return (x > X0) & (x < X1) & (z > Z0) & (z < Z1)
+R = pickle.load(open(OUT+"roads.pkl", "rb")); E = R["E"]; nodes = R["nodes"].tolist()
+# --- 긴 간선 나누기, 경계 밖 버리기 ---
+E2 = []
+for e in E:
+    s = np.r_[0, np.cumsum(np.hypot(np.diff(e["x"]), np.diff(e["z"])))]
+    if s[-1] <= 560: E2.append(e); continue
+    n = int(np.ceil(s[-1]/420)); cuts = [0]+[int(np.abs(s-s[-1]*q/n).argmin()) for q in range(1, n)]+[len(s)-1]; pa = e["a"]
+    for i, (p, q) in enumerate(zip(cuts[:-1], cuts[1:])):
+        if q <= p: continue
+        last = q == len(s)-1; nb = e["b"] if last else len(nodes)
+        if not last: nodes.append([float(e["x"][q]), float(e["z"][q])])
+        E2.append({**e, "a": pa, "b": nb, **{k: e[k][p:q+1] for k in ("x", "z", "y", "tun", "br")}}); pa = nb
+E = [e for e in E2 if inb(e["x"][len(e["x"])//2], e["z"][len(e["z"])//2])]; nodes = np.array(nodes)
+# --- 활주로·유도로 ---
+RW = runways()
+ta, tg = load("infrastructure", "class in ('taxiway','taxilane')", "class")
+AIRB = [shapely.box(-47000, 2500, -38000, 13000), shapely.box(-12500, -4600, -8000, 500)]
+def flatline(x, z, k, w, nm=None):
+    global nodes
+    i = len(nodes); nodes = np.vstack([nodes, [[x[0], z[0]], [x[-1], z[-1]]]]); m = len(x)
+    return dict(k=k, a=i, b=i+1, x=np.float32(x), z=np.float32(z), y=np.full(m, np.nan, np.float32), tun=np.zeros(m, bool), br=np.zeros(m, bool), ow=0, nl=0, n=0, link=False, nm=nm, w=w)
+for g in shapely.get_parts(tg):
+    if not any(b.intersects(g) for b in AIRB): continue
+    p = shapely.get_coordinates(shapely.segmentize(shapely.simplify(g, 0.4), 40))
+    for q in range(0, len(p)-1, 10):
+        s = p[q:q+11]; E.append(flatline(s[:, 0], s[:, 1], 10, 23.0))
+log("edges", len(E))
+# --- 교차부 표시 생략 길이, 신호 ---
+pa, pg = load("infrastructure", "class in ('bus_stop','traffic_signals','crossing','bicycle_rental','power_tower','bench','street_lamp','fountain','subway_station','toll_booth')", "class,names.primary nm")
+PT = {"bus_stop": 1, "traffic_signals": 2, "crossing": 3, "bicycle_rental": 4, "power_tower": 6, "bench": 7, "subway_station": 8, "street_lamp": 9, "fountain": 10, "toll_booth": 11}
+pc = shapely.get_coordinates(shapely.centroid(pg)); pt = np.array([PT[c] for c in pa["class"]])
+inc = {}
+for i, e in enumerate(E):
+    if e["k"] <= 7: inc.setdefault(e["a"], []).append((i, 0)); inc.setdefault(e["b"], []).append((i, 1))
+sig = cKDTree(pc[pt == 2])
+def outdir(e, end):
+    a, b = (0, 1) if end == 0 else (-1, -2); v = np.array([e["x"][b]-e["x"][a], e["z"][b]-e["z"][a]]); return v/max(np.hypot(*v), 1e-6)
+BUS = ('강남대로','양화로','신촌로','천호대로','도봉로','미아로','동소문로','통일로','의주로','수색로','성산로','경인로','시흥대로','동작대로','송파대로','한강대로','공항대로','종로','망우로','왕산로','헌릉로')
+axis = np.zeros((len(E), 2), bool)
+trim = np.zeros((len(E), 2)); sg = np.zeros((len(E), 2), bool)
+for n, L in inc.items():
+    if len(L) < 2: continue
+    ds = [outdir(E[i], q) for i, q in L]; major = [E[i]["k"] <= 5 for i, _ in L]
+    for a_, (i, q) in enumerate(L):
+        if E[i]["k"] > 5: continue
+        t = 0
+        for b_, (j, _) in enumerate(L):
+            if a_ == b_ or not major[b_] or E[j]["link"] and E[i]["k"] <= 2: continue
+            c = float(ds[a_]@ds[b_])
+            if c < -0.9: continue
+            t = max(t, min(E[j]["w"]/2/max(np.sqrt(1-min(c*c, 0.99)), 0.35)+2.5, 45))
+        trim[i, q] = t
+    if sum(major) >= 3 and sig.query(nodes[n])[0] < 32:
+        ref = ds[int(np.argmax([E[i]['w']-E[i]['k']*.01 for i, _ in L]))]
+        for (i, q), dv in zip(L, ds): sg[i, q] = True; axis[i, q] = abs(float(dv@ref)) < 0.7
+log("junctions")
+# --- 지역 구분 ---
+la, lg = load("land_use", "true", "class,names.primary nm"); lcls = np.array(la["class"], object)
+lg = shapely.make_valid(lg); mil = lg[np.isin(lcls, ["military", "base", "barracks", "range", "training_area"])]
+aa, ag = load("infrastructure", "class in ('military_airport','apron','parking','airport','international_airport')", "class,names.primary nm")
+ag = shapely.make_valid(ag); acl = np.array(aa["class"], object); mil = np.r_[mil, ag[acl == "military_airport"]]; mil = mil[shapely.area(mil) > 0]
+MILT = shapely.STRtree(mil)
+# --- 건물 ---
+ba, bg = load("building", "coalesce(is_underground,false)=false", "id,height,min_height mh,num_floors nf,class,names.primary nm,has_parts hp,facade_color fc")
+bg = shapely.make_valid(bg); ct = shapely.get_coordinates(shapely.centroid(bg)); area = shapely.area(bg)
+N = len(bg); cl = np.array([c or "" for c in ba["class"]], object); nm = np.array([n or "" for n in ba["nm"]], object)
+ht = np.array([h or 0 for h in ba["height"]], float); fl = np.array([f or 0 for f in ba["nf"]], float); mh = np.array([m or 0 for m in ba["mh"]], float); hp = np.array(ba["hp"], bool)
+keep = inb(ct[:, 0], ct[:, 1]) & (area > 9); keep[MILT.query(bg, predicate="intersects")[0]] = False
+log("buildings", N, "kept", keep.sum())
+P3 = np.concatenate([np.column_stack([e["x"], e["z"]]) for e in E if e["k"] in (2, 3) and not e["tun"].any()]); P4 = np.concatenate([np.column_stack([e["x"], e["z"]]) for e in E if e["k"] in (4, 5)])
+d3 = cKDTree(P3).query(ct, workers=3)[0]; d4 = cKDTree(P4).query(ct, workers=3)[0]
+rng = np.random.default_rng(7); r = rng.random(N); r2 = rng.random(N)
+apt = (cl == "apartments") | np.array([bool(re.fullmatch(r"(제)?\d{3,4}(동)?", n)) for n in nm])
+known = (fl > 0) | (ht > 0); f0 = np.where(fl > 0, fl, ht/3.3)
+tk = cKDTree(ct[known & ~apt]); dd, ii = tk.query(ct, k=8, distance_upper_bound=300, workers=3); kv = np.r_[f0[known & ~apt], np.nan][ii]
+near = np.where(np.isfinite(dd).sum(1) >= 3, np.nanmean(np.where(np.isfinite(kv), kv, np.nan), 1), np.nan)
+ta_ = cKDTree(ct[known & apt]); da, ia = ta_.query(ct, k=3, distance_upper_bound=250, workers=3); av = np.nanmedian(np.r_[f0[known & apt], np.nan][ia], 1)
+maj = d3 < 45; mid = d4 < 28; zone = np.nan_to_num(near, nan=4.0); boost = np.clip(zone/5, 0.75, 2.6)
+g = np.select([area < 45, area < 130, area < 380, area < 1000, area < 2600],
+    [1+(r > .55), np.where(maj, 3+3*r, np.where(mid, 2.6+2.4*r, 2.0+2.6*r)), np.where(maj, (4+4*r)*boost**.5, np.where(mid, 3.4+2.4*r, 3+2.3*r)), np.where(maj, (5+7*r)*boost**.7, np.where(mid, 4+3*r, 3.5+2.2*r)), np.where(maj, (6+8*r)*boost**.8, 4+4*r)], 2+3*r)
+rural = (np.nan_to_num(d3, nan=1e3) > 500) & ~known & (np.hypot(ct[:, 0]-3000, ct[:, 1]) > 17000); g = np.where(rural, np.minimum(g, 1+2*r), g)
+g = np.where(cl == "industrial", 1+2.4*r, g); g = np.where(np.isin(cl, ["greenhouse", "roof", "garage", "shed", "guardhouse", "toilets", "kiosk"]), 1, g)
+g = np.where(np.isin(cl, ["school", "university", "public", "hospital"]) , np.clip(3+2.5*r, 3, 6), g)
+g = np.where(apt & ~known, np.where(np.isfinite(av), av, 14), g)
+flr = np.where(fl > 0, fl, np.where(ht > 0, np.maximum(ht/np.where(apt, 2.9, 3.6), 1), np.floor(g))); flr = np.clip(np.round(flr), 1, 123)
+fh = np.where(apt, 2.85, np.where(flr > 9, 3.7, 3.25)); hh = np.where(ht > 0, ht, flr*fh+np.where(flr > 5, 1.5, 0.8)); hh = np.where((ht > 0) & (fl > 4) & (ht < fl*2.2), fl*fh, hh)
+hh = np.where((cl == "") & (ht <= 0) & (area > 3000) & (flr < 7), np.maximum(hh, 8), hh)
+mbr = shapely.oriented_envelope(bg)
+def near_ll(lat, lon, rad):
+    x, z = ll(lon, lat); return np.hypot(ct[:, 0]-x, ct[:, 1]-z) < rad
+hanok = (near_ll(37.5825, 126.9855, 420) | near_ll(37.5742, 126.9897, 130) | near_ll(37.5800, 126.9700, 260)) & (area < 260) & (flr <= 2) & ~maj
+palace = near_ll(37.5790, 126.9770, 330) | near_ll(37.5800, 126.9920, 420) | near_ll(37.5747, 126.9941, 260) | near_ll(37.5655, 126.9750, 150)
+palace &= (d3 > 25) & (flr <= 3)
+kind = np.select([np.isin(cl, ["greenhouse"]), np.isin(cl, ["roof", "carport"]), hanok | palace | np.isin(cl, ["temple", "shrine"]), apt & (flr > 34), apt & (flr >= 6), apt, cl == "industrial",
+    np.isin(cl, ["school", "university", "public", "hospital", "kindergarten", "government", "civic", "college", "library"]), np.isin(cl, ["church", "cathedral", "chapel", "religious"]), cl == "house",
+    np.isin(cl, ["office"]) | (flr >= 16), flr >= 8, np.isin(cl, ["retail", "commercial"]), cl == "residential"],
+    [11, 12, 9, 10, 3, 1, 6, 7, 8, np.where(flr > 2, 1, 2), np.where((flr >= 12) & (r2 < .62), 4, 5), np.where(r2 < .22, 4, 5), 0, np.where(flr > 2, 1, 2)],
+    np.where(maj | (mid & (r2 < .75)), 0, np.where((flr <= 2) & (area < 190), 2, np.where((area < 520) & (r2 < .86), 1, 0))))
+kind = np.where((cl == "") & (area > 1400) & (flr < 5) & ~maj, 6, kind); kind = np.where(near_ll(37.5445, 127.0560, 900) & (cl == "") & (flr <= 5) & (r2 < .5), 1, kind)
+label = np.array([int(m.group()) if (m := re.search(r"\d{1,4}", n)) and a else 0 for n, a in zip(nm, apt)]); label = np.where(apt & (label == 0), 101+(r*14).astype(int), label)
+# --- 랜드마크: (번호, 위도, 경도, 지울 반경, 이름) ---
+LM = [(1, 37.51985, 126.94025, 0, "63빌딩"), (2, 37.53185, 126.91420, 0, "국회의사당"), (3, 0, 0, 0, "파크원 타워1"), (4, 0, 0, 0, "NH금융타워(타워2)"), (6, 37.55127, 126.98822, 45, "N서울타워"), (7, 37.51255, 127.10255, 52, "롯데월드타워"),
+      (8, 0, 0, 0, "동대문디자인플라자"), (9, 0, 0, 0, "근정전"), (10, 0, 0, 0, "광화문"), (11, 0, 0, 0, "숭례문"), (12, 0, 0, 0, "흥인지문"), (14, 37.56825, 126.89725, 120, "서울월드컵경기장"), (15, 37.51585, 127.07285, 135, "잠실종합운동장 주경기장")]
+marks = []; lm = np.zeros(N, int)
+for i, lat, lon, rad, name in LM:
+    q = np.nonzero((nm == name) & keep)[0]
+    if len(q): j = q[area[q].argmax()]; x, z = ct[j]; 
+    else: j = None; x, z = map(float, ll(lon, lat))
+    if name == "63빌딩" or (j is not None and rad == 0): ring = shapely.get_coordinates(mbr[j]); keep[j] = False; hp[j] = False; keep[near_ll(*to_ll(x, z)[::-1], 14)] = False
+    else: ring = np.zeros((0, 2)); keep[near_ll(lat, lon, rad)] = False
+    marks.append(dict(id=i, name=name, x=round(float(x), 2), z=round(float(z), 2), y=round(float(samp(H, [x], [z])[0]), 2), rect=[[round(float(a), 2), round(float(b), 2)] for a, b in ring[:4]]))
+log("landmarks", [(m["name"], m["x"], m["z"], m["y"]) for m in marks])
+# 부분 건물
+qa, qg = load("building_part", "true", "building_id bid,height,min_height mh,num_floors nf")
+pid = {b: i for i, b in enumerate(ba["id"]) if hp[i] and keep[i]}; qg = shapely.make_valid(qg); parts = []; hasp = set()
+for i, b in enumerate(qa["bid"]):
+    if b in pid and (qa["height"][i] or qa["nf"][i]): parts.append((i, pid[b])); hasp.add(pid[b])
+for j in hasp: keep[j] = False
+rec = []
+def rings(g):
+    g = shapely.simplify(g, 0.35)
+    for p in shapely.get_parts(g):
+        if p.geom_type == "Polygon" and p.area > 8:
+            c = np.asarray(p.exterior.coords)[:-1]
+            if len(c) > 240: c = np.asarray(p.simplify(2).exterior.coords)[:-1][:240]
+            if len(c) >= 3:
+                if not p.exterior.is_ccw: c = c[::-1]
+                yield c
+KI = np.nonzero(keep)[0]
+for j in KI:
+    for c in rings(bg[j]): rec.append((c, int(kind[j]), int(flr[j]), float(hh[j]), float(mh[j]), int(label[j]), int(r[j]*255)))
+for i, j in parts:
+    top = qa["height"][i] or qa["nf"][i]*3.6; lo = qa["mh"][i] or 0
+    if top <= lo: continue
+    for c in rings(qg[i]): rec.append((c, int(kind[j]), int(max(1, round(top/3.7))), float(top), float(lo), int(label[j]), int(r[j]*255)))
+bt = np.array([[c[0][:, 0].mean(), c[0][:, 1].mean()] for c in rec]); bti = np.floor(bt/TILE).astype(int)
+log("records", len(rec), np.bincount([c[1] for c in rec]))
+BPOLY = np.array([shapely.polygons(c[0]) for c in rec]); BT = shapely.STRtree(BPOLY)
+# --- 지표 분류 도형 ---
+CL = {"park": 1, "grass": 1, "garden": 1, "village_green": 1, "recreation_ground": 1, "cemetery": 1, "golf_course": 1, "fairway": 1, "rough": 1, "green": 1, "dog_park": 1, "meadow": 1, "flowerbed": 1, "nature_reserve": 1, "tee": 1, "brownfield": 0, "construction": 0,
+      "farmland": 5, "farmyard": 5, "orchard": 5, "allotments": 5, "vineyard": 5, "greenhouse_horticulture": 5, "plant_nursery": 5, "residential": 7, "industrial": 11, "works": 11, "commercial": 6, "retail": 6, "school": 17, "kindergarten": 17, "university": 1, "education": 1, "college": 1,
+      "pedestrian": 6, "plaza": 6, "pitch": 10, "track": 10, "playground": 17, "bunker": 3, "railway": 18, "traffic_island": 1}
+ORD = ["residential", "industrial", "works", "commercial", "retail", "farmland", "farmyard", "orchard", "allotments", "vineyard", "nature_reserve", "cemetery", "golf_course", "park"]
+SH = []   # (도형, 값)
+ca, cg_ = load("land_cover", "subtype in ('forest','crop')", "subtype"); SH += [(p, 2 if s == "forest" else 5) for g, s in zip(shapely.make_valid(cg_), ca["subtype"]) for p in shapely.get_parts(g)]
+o = sorted((i for i in range(len(lg)) if lcls[i] in CL), key=lambda i: ORD.index(lcls[i]) if lcls[i] in ORD else 99); first = [i for i in o if lcls[i] in ORD]; rest = [i for i in o if lcls[i] not in ORD]
+SH += [(lg[i], CL[lcls[i]]) for i in first]
+SH += [(p, 15) for p, c in zip(ag, acl) if c in ("airport", "international_airport") and p.area > 1e6]
+na, ng = load("land", "class in ('wood','forest','scrub','grassland','sand','beach','bare_rock','wetland','heath','grass')", "class")
+LC = {"wood": 2, "forest": 2, "scrub": 2, "heath": 1, "grassland": 1, "grass": 1, "sand": 3, "beach": 3, "bare_rock": 13, "wetland": 14}
+SH += [(g, LC[c]) for g, c in zip(shapely.make_valid(ng), na["class"])]; SH += [(lg[i], CL[lcls[i]]) for i in rest]
+SH += [(g, 2) for g in mil]; SH += [(g, 16 if c == "apron" else 8) for g, c in zip(ag, acl) if c in ("apron", "parking")]
+wa, wg = load("water", "class not in ('wastewater')", "class"); wg = shapely.make_valid(wg); SH += [(g, 4) for g in wg if g.area > 0]
+fa, fgeo = load("segment", "class in ('footway','path','cycleway','steps','track') and subtype='road'", "class,level_rules lr,road_flags rf")
+ug = np.array([bool(q) and min(v["value"] for v in q) < 0 or "is_tunnel" in str(f) or "is_indoor" in str(f) for q, f in zip(fa["lr"], fa["rf"])]); fgeo2 = shapely.simplify(fgeo[~ug], 0.3); fcl = np.array(fa["class"], object)[~ug]
+SH += [(g, 19 if c == "cycleway" else 12) for g, c in zip(shapely.buffer(fgeo2, 1.5, quad_segs=1), fcl)]
+SH = [(g, v) for g, v in SH if not g.is_empty and g.area > 4]; SG = np.array([s[0] for s in SH], object); SV = np.array([s[1] for s in SH]); STS = shapely.STRtree(SG)
+# 도로 리본
+def ln(e): return shapely.linestrings(np.column_stack([e["x"], e["z"]]))
+GND = [i for i, e in enumerate(E) if e["k"] <= 10 and e["k"] != 9 or e["k"] == 9]
+eg = np.array([ln(e) for e in E], object); up = np.array([np.isfinite(e["y"]).mean() > 0.5 or e["tun"].any() for e in E]); ew = np.array([e["w"] for e in E]); ek = np.array([e["k"] for e in E])
+RB = shapely.buffer(eg, ew/2, quad_segs=3, cap_style="round"); RT = shapely.STRtree(RB)
+rwp = np.array([shapely.linestrings([q["a"], q["b"]]).buffer(q["w"]/2+4, cap_style="flat") for q in RW])
+wpoly, wlev, wflat = pickle.load(open(OUT+"water.pkl", "rb")); WT = shapely.STRtree(wpoly)
+# 이름
+names = [""]; nid = {"": 0}
+def nameid(s):
+    if not s: return 0
+    if s not in nid: nid[s] = len(names); names.append(s)
+    return nid[s]
+for e in E: e["ni"] = nameid(e["nm"])
+em = np.array([[e["x"][len(e["x"])//2], e["z"][len(e["z"])//2]] for e in E]); eti = np.floor(em/TILE).astype(int)
+# 시설물 방향
+ld = [i for i, e in enumerate(E) if e["k"] <= 6 and not up[i]]; rp = np.concatenate([np.column_stack([e["x"], e["z"]]) for e in (E[i] for i in ld)]); ro = np.concatenate([np.full(len(E[i]["x"]), i) for i in ld]); rk = np.concatenate([np.arange(len(E[i]["x"])) for i in ld])
+rt = cKDTree(rp); dn, jn = rt.query(pc, workers=3); pts = []
+for q in range(len(pc)):
+    x, z = pc[q]; t = pt[q]
+    if not inb(x, z): continue
+    i, k = ro[jn[q]], rk[jn[q]]; e = E[i]; a, b = max(k-1, 0), min(k+1, len(e["x"])-1); an = np.arctan2(e["z"][b]-e["z"][a], e["x"][b]-e["x"][a]); par = 0
+    if t == 3:
+        if dn[q] > 14 or e["k"] > 5: continue
+        ds = shapely.line_locate_point(eg[i], shapely.points(x, z)); pp = shapely.get_coordinates(shapely.line_interpolate_point(eg[i], ds))[0]; x, z = pp; par = min(int(e["w"]), 255)
+    if t in (1, 2, 9) and dn[q] < 60: par = min(int(e["w"]), 255)
+    pts.append((int(t), x, z, int(round(an/(2*np.pi)*256)) % 256, par))
+oa, og = load("land", "class='tree'", "class"); oc = shapely.get_coordinates(shapely.centroid(og)); pts += [(5, x, z, 0, 0) for x, z in oc if inb(x, z)]
+pti = np.array([[int(np.floor(p[1]/TILE)), int(np.floor(p[2]/TILE))] for p in pts])
+log("prepared", len(SH), "shapes", len(pts), "points", len(names), "names")
+def group(ti):
+    d = {}
+    for i, (a, b) in enumerate(ti): d.setdefault((a, b), []).append(i)
+    return d
+GB, GE, GP = group(bti), group(eti), group(pti)
+q16 = lambda v, o, s: np.clip(np.round((np.asarray(v)-o)*s), -32767, 32767).astype("<i2")
+def ringb(c, ox, oz): return np.column_stack([q16(c[:, 0], ox, 32), q16(c[:, 1], oz, 32)]).astype("<i2").tobytes()
+def polyb(p, ox, oz):
+    rs = [p.exterior]+[r for r in p.interiors if abs(shapely.area(shapely.polygons(r))) > 3]; rs = rs[:255]; o = struct.pack("<B", len(rs))
+    for r in rs: c = np.asarray(r.coords)[:-1]; o += struct.pack("<H", len(c))+ringb(c, ox, oz)
+    return o
+def ras(shapes, ox, oz, w, h, res, fill=0, dtype=np.uint8, at=False):
+    sh = [(shapely.transform(g, lambda a: a*[1, -1]), v) for g, v in shapes]
+    return rasterize(sh, out_shape=(h, w), transform=from_origin(ox, -oz, res, res), fill=fill, dtype=dtype, all_touched=at) if sh else np.full((h, w), fill, dtype)
+def row(tz):
+    out = []; low = []
+    for tx in range(TX0, TX1):
+        ox, oz = tx*TILE, tz*TILE; bx = shapely.box(ox, oz, ox+TILE, oz+TILE)
+        si = np.sort(STS.query(bx, predicate="intersects")); lc = ras([(SG[i], int(SV[i])) for i in si], ox, oz, 256, 256, 2)
+        ri = RT.query(bx, predicate="intersects"); rg = ri[~up[ri]]
+        side = []
+        maj_ = rg[(ek[rg] >= 1) & (ek[rg] <= 5) & (ew[rg] > 5)]; road_u = shapely.union_all(RB[rg[ek[rg] <= 7]]) if len(rg) else shapely.Polygon()
+        if len(maj_):
+            wd = np.select([ek[maj_] <= 2, ek[maj_] == 3], [4.6, 3.8], 2.8); sw = shapely.union_all(shapely.buffer(eg[maj_], ew[maj_]/2+wd, quad_segs=3, cap_style="flat")).intersection(bx)
+            sw = sw.difference(road_u); bi = BT.query(bx, predicate="intersects")
+            if len(bi): sw = sw.difference(shapely.union_all(shapely.buffer(BPOLY[bi], 0.25, quad_segs=1)))
+            wi = WT.query(bx, predicate="intersects")
+            if len(wi): sw = sw.difference(shapely.union_all(wpoly[wi]))
+            for p in shapely.get_parts(shapely.make_valid(shapely.simplify(sw.buffer(-0.3).buffer(0.3, quad_segs=2), 0.12))):
+                if p.geom_type == "Polygon" and p.area > 6: side.append(p)
+        lc |= 0
+        sr = ras([(p, 1) for p in side], ox, oz, 256, 256, 2); lc[sr > 0] = 9
+        rr = ras([(RB[i], 1) for i in rg if ek[i] <= 7], ox, oz, 256, 256, 2, at=True); lc[rr > 0] = 32 | 8
+        rl = ras([(RB[i], 1) for i in rg if ek[i] == 8], ox, oz, 256, 256, 2, at=True); lc[(rl > 0) & (rr == 0)] = 18
+        rp_ = [(RB[i], 1) for i in rg if ek[i] == 10]; rz = ras(rp_, ox, oz, 256, 256, 2); lc[rz > 0] = 32 | 16
+        for w_ in rwp:
+            if w_.intersects(bx): lc[ras([(w_, 1)], ox, oz, 256, 256, 2) > 0] = 32 | 8
+        bi = BT.query(bx, predicate="intersects"); br = ras([(BPOLY[i], 1) for i in bi], ox, oz, 256, 256, 2, at=True); lc[br > 0] |= 128
+        low.append(np.where(lc[4::8, 4::8] & 128, 20+0*lc[4::8, 4::8], lc[4::8, 4::8] & 63))
+        B = GB.get((tx, tz), []); b = [struct.pack("<I", len(B))]
+        for i in B:
+            c, k, f, h, m, lab, sd = rec[i]; g = samp(H, c[:, 0], c[:, 1]); base = float(g.min()); h2 = h+min(float(g.max()-g.min()), 6)*0.5
+            b.append(struct.pack("<BBHhHHBB", k, min(f, 255), min(int(h2*16), 65535), int(base*16), int(m*16), min(lab, 65535), sd, len(c))+ringb(c, ox, oz))
+        EE = GE.get((tx, tz), []); b.append(struct.pack("<I", len(EE)))
+        for i in EE:
+            e = E[i]; m = len(e["x"]); y = np.where(np.isfinite(e["y"]), np.clip(np.round(np.nan_to_num(e["y"])*32), -32000, 32000), -32768).astype("<i2")
+            b.append(struct.pack("<BBBHHIIBBH", e["k"], e["n"] | 128*bool(e["k"] in (2, 3) and e["n"] >= (4 if e["ow"] else 6) and e["nm"] in BUS), e["ow"] | 2*bool(e["link"]) | 4*bool(e["br"].any()) | 8*bool(e["tun"].any()) | 16*bool(sg[i, 0]) | 32*bool(sg[i, 1]) | 64*bool(axis[i, 0]) | 128*bool(axis[i, 1]), int(e["w"]*32), e["ni"], e["a"], e["b"], int(trim[i, 0]*4), int(trim[i, 1]*4), m))
+            b.append(np.column_stack([q16(e["x"], ox, 16), q16(e["z"], oz, 16), y]).astype("<i2").tobytes()); b.append((e["br"].astype(np.uint8) | 2*e["tun"].astype(np.uint8)).tobytes())
+        b.append(struct.pack("<H", len(side)))
+        for p in side: b.append(polyb(p, ox, oz))
+        W = []
+        for i in WT.query(bx, predicate="intersects"):
+            for p in shapely.get_parts(shapely.simplify(shapely.intersection(wpoly[i], bx.buffer(2)), 0.6)):
+                if p.geom_type == "Polygon" and p.area > 20: W.append((p, i))
+        b.append(struct.pack("<H", len(W)))
+        for p, i in W: b.append(struct.pack("<Bf", 0 if wflat[i] else 1, float(wlev[i]))+polyb(p.segmentize(24) if not wflat[i] else p, ox, oz))
+        Q = GP.get((tx, tz), []); b.append(struct.pack("<I", len(Q)))
+        for i in Q: t, x, z, a, w_ = pts[i]; b.append(struct.pack("<BhhBB", t, int((x-ox)*32), int((z-oz)*32), a, w_))
+        out.append(zlib.compress(lc.tobytes()+b"".join(b), 6))
+    return tz, out, np.hstack(low)
+if __name__ == "__main__":
+    with get_context("fork").Pool(4) as pool:
+        res = {}
+        for i, (tz, o, l) in enumerate(pool.imap_unordered(row, range(TZ0, TZ1))): res[tz] = (o, l)
+    blob = []; idx = []; off = 0
+    for tz in range(TZ0, TZ1):
+        for c in res[tz][0]: idx.append((off, len(c))); blob.append(c); off += len(c)
+    open(DST+"tiles.bin", "wb").write(b"".join(blob)); open(DST+"tiles.idx", "wb").write(np.array(idx, "<u4").tobytes())
+    low = np.vstack([res[tz][1] for tz in range(TZ0, TZ1)]); open(DST+"cover16.bin", "wb").write(zlib.compress(low.astype(np.uint8).tobytes(), 9))
+    hq = np.round(H*32).astype("<i2"); dq = hq.copy(); dq[:, 1:] = hq[:, 1:]-hq[:, :-1]; open(DST+"terrain.bin", "wb").write(zlib.compress(dq.tobytes(), 9))
+    far = np.round(np.load(OUT+"far.npy")*8).astype("<i2"); dq = far.copy(); dq[:, 1:] = far[:, 1:]-far[:, :-1]; open(DST+"far.bin", "wb").write(zlib.compress(dq.tobytes(), 9))
+    da_, dg_ = load("division", "subtype in ('county','locality','neighborhood','microhood','macrohood')", "names.primary nm,subtype,class"); pl = []
+    for n, s, c, g in zip(da_["nm"], da_["subtype"], da_["class"], dg_):
+        x, z = shapely.get_coordinates(g)[0]
+        if n and inb(x, z): pl.append([n, "구" if n.endswith("구") else "동", round(x), round(z)])
+    st = {}
+    for n, c, (x, z) in zip(pa["nm"], pa["class"], pc):
+        if c == "subway_station" and n and inb(x, z): st.setdefault(n, [n, "역", round(x), round(z)])
+    json.dump(dict(tile=TILE, tx0=TX0, tx1=TX1, tz0=TZ0, tz1=TZ1, cell=CELL, nx=NX, nz=NZ, far_n=far.shape[0], far_cell=256, lat0=LAT0, lon0=LON0, landmarks=marks, places=pl+list(st.values()),
+        runways=[dict(airport=q["ap"], ref=q["ref"], a=[round(float(v), 2) for v in q["a"]], b=[round(float(v), 2) for v in q["b"]], w=q["w"], y=round(float(np.median(samp(H, np.linspace(q["a"][0], q["b"][0], 40), np.linspace(q["a"][1], q["b"][1], 40)))), 2)) for q in RW], names=names), open(DST+"world.json", "w"), ensure_ascii=False, separators=(",", ":"))
+    log("written", {f: round(os.path.getsize(DST+f)/1e6, 2) for f in sorted(os.listdir(DST))})

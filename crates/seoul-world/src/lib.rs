@@ -1,0 +1,13 @@
+//! 서울 지도 자료 읽기, 지형·건물·도로 질의, 메시 생성. 게임 엔진에 의존하지 않는다.
+//!
+//! 좌표: x=동쪽, y=위, z=남쪽(미터). 원점은 여의도.
+pub mod city;
+pub mod collide;
+pub mod data;
+pub mod mesh;
+pub mod props;
+pub mod roads;
+pub mod terrain;
+pub mod util;
+
+pub use data::{Building, Edge, Point, TileData, World};

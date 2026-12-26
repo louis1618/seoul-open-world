@@ -1,0 +1,297 @@
+//! `assets/world` 자료 형식.
+use crate::util::V2;
+use flate2::read::ZlibDecoder;
+use serde::Deserialize;
+use std::{io::Read, path::Path};
+
+pub const TILE: f32 = 512.0;
+pub const CELL: f32 = 16.0;
+/// 지표 분류 격자 한 변의 칸 수 (2 m 간격).
+pub const COVER: usize = 256;
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Runway {
+    pub airport: String,
+    #[serde(rename = "ref")]
+    pub name: String,
+    pub a: V2,
+    pub b: V2,
+    pub w: f32,
+    pub y: f32,
+}
+#[derive(Deserialize, Clone, Debug)]
+pub struct Landmark {
+    pub id: u32,
+    pub name: String,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub rect: Vec<V2>,
+}
+#[derive(Deserialize, Clone, Debug)]
+pub struct Place(pub String, pub String, pub f32, pub f32);
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Meta {
+    pub tx0: i32,
+    pub tx1: i32,
+    pub tz0: i32,
+    pub tz1: i32,
+    pub nx: usize,
+    pub nz: usize,
+    pub far_n: usize,
+    pub far_cell: f32,
+    pub lat0: f64,
+    pub lon0: f64,
+    pub landmarks: Vec<Landmark>,
+    pub places: Vec<Place>,
+    pub runways: Vec<Runway>,
+    pub names: Vec<String>,
+}
+
+pub struct World {
+    pub meta: Meta,
+    pub heights: Vec<f32>,
+    pub far: Vec<f32>,
+    /// 16 m 간격 지표 분류 (먼 지형과 지도용). 타일당 32×32.
+    pub cover16: Vec<u8>,
+    index: Vec<(u32, u32)>,
+    blob: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Building {
+    pub kind: u8,
+    pub floors: u8,
+    pub height: f32,
+    pub base: f32,
+    /// 바닥에서 뜬 높이 (건물 일부가 위에 얹힌 경우).
+    pub lift: f32,
+    pub label: u16,
+    pub seed: u8,
+    /// 월드 좌표가 아니라 타일 안의 좌표.
+    pub pts: Vec<V2>,
+}
+#[derive(Clone, Debug)]
+pub struct Edge {
+    /// 0 고속 1 도시고속 2 대로 3 로 4 길 5 일반 6 골목 7 진입로 8 철도 9 보행 10 유도로
+    pub k: u8,
+    pub lanes: u8,
+    pub flags: u8,
+    pub width: f32,
+    pub name: u16,
+    pub a: u32,
+    pub b: u32,
+    pub trim: [f32; 2],
+    /// 타일 안의 좌표와 높이. 높이가 NaN이면 지형을 따른다.
+    pub pts: Vec<[f32; 3]>,
+    pub vflags: Vec<u8>,
+}
+impl Edge {
+    pub fn oneway(&self) -> bool {
+        self.flags & 1 != 0
+    }
+    pub fn link(&self) -> bool {
+        self.flags & 2 != 0
+    }
+    pub fn bridge(&self) -> bool {
+        self.flags & 4 != 0
+    }
+    pub fn tunnel(&self) -> bool {
+        self.flags & 8 != 0
+    }
+    pub fn signal(&self, end: usize) -> bool {
+        self.flags & (16 << end) != 0
+    }
+    /// 신호 교차로에서 이 끝이 속한 방향 묶음 (0 또는 1).
+    pub fn axis(&self, end: usize) -> u32 {
+        (self.flags >> (6 + end)) as u32 & 1
+    }
+    /// 중앙버스전용차로가 있는 길.
+    pub fn busway(&self) -> bool {
+        self.lanes & 128 != 0
+    }
+    pub fn lane_count(&self) -> u32 {
+        (self.lanes & 127) as u32
+    }
+    pub fn length(&self) -> f32 {
+        self.pts.windows(2).map(|p| (p[1][0] - p[0][0]).hypot(p[1][2] - p[0][2])).sum()
+    }
+    pub fn drivable(&self) -> bool {
+        self.k <= 7
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Poly {
+    pub rings: Vec<Vec<V2>>,
+}
+#[derive(Clone, Debug)]
+pub struct Water {
+    pub level: f32,
+    pub sloped: bool,
+    pub poly: Poly,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Point {
+    pub t: u8,
+    pub x: f32,
+    pub z: f32,
+    pub ang: f32,
+    pub par: u8,
+}
+pub struct TileData {
+    pub tx: i32,
+    pub tz: i32,
+    pub cover: Vec<u8>,
+    pub buildings: Vec<Building>,
+    pub edges: Vec<Edge>,
+    pub sidewalks: Vec<Poly>,
+    pub waters: Vec<Water>,
+    pub points: Vec<Point>,
+}
+impl TileData {
+    pub fn origin(&self) -> V2 {
+        [self.tx as f32 * TILE, self.tz as f32 * TILE]
+    }
+    /// 타일 안 좌표의 지표 분류 원값 (하위 5비트=종류, 32=도로, 128=건물).
+    pub fn cover_at(&self, x: f32, z: f32) -> u8 {
+        let i = ((x * 0.5) as i32).clamp(0, COVER as i32 - 1) as usize;
+        let j = ((z * 0.5) as i32).clamp(0, COVER as i32 - 1) as usize;
+        self.cover[j * COVER + i]
+    }
+}
+
+struct Rd<'a>(&'a [u8], usize);
+impl Rd<'_> {
+    fn n<const N: usize>(&mut self) -> [u8; N] {
+        let mut o = [0; N];
+        if let Some(s) = self.0.get(self.1..self.1 + N) {
+            o.copy_from_slice(s);
+        }
+        self.1 += N;
+        o
+    }
+    fn u8(&mut self) -> u8 {
+        self.n::<1>()[0]
+    }
+    fn u16(&mut self) -> u16 {
+        u16::from_le_bytes(self.n())
+    }
+    fn i16(&mut self) -> i16 {
+        i16::from_le_bytes(self.n())
+    }
+    fn u32(&mut self) -> u32 {
+        u32::from_le_bytes(self.n())
+    }
+    fn f32(&mut self) -> f32 {
+        f32::from_le_bytes(self.n())
+    }
+    fn ring(&mut self, n: usize) -> Vec<V2> {
+        (0..n).map(|_| [self.i16() as f32 / 32.0, self.i16() as f32 / 32.0]).collect()
+    }
+    fn poly(&mut self) -> Poly {
+        let r = self.u8();
+        Poly { rings: (0..r).map(|_| { let n = self.u16() as usize; self.ring(n) }).collect() }
+    }
+}
+
+fn inflate(b: &[u8]) -> Result<Vec<u8>, String> {
+    let mut o = Vec::new();
+    ZlibDecoder::new(b).read_to_end(&mut o).map_err(|e| e.to_string())?;
+    Ok(o)
+}
+fn undelta(b: &[u8], w: usize, s: f32) -> Vec<f32> {
+    let mut o = Vec::with_capacity(b.len() / 2);
+    for r in b.chunks_exact(w * 2) {
+        let mut a = 0i16;
+        for c in r.chunks_exact(2) {
+            a = a.wrapping_add(i16::from_le_bytes([c[0], c[1]]));
+            o.push(a as f32 * s);
+        }
+    }
+    o
+}
+
+impl World {
+    pub fn load(dir: &Path) -> Result<World, String> {
+        let rd = |f: &str| std::fs::read(dir.join(f)).map_err(|e| format!("{}: {e}", dir.join(f).display()));
+        let meta: Meta = serde_json::from_slice(&rd("world.json")?).map_err(|e| e.to_string())?;
+        let heights = undelta(&inflate(&rd("terrain.bin")?)?, meta.nx, 1.0 / 32.0);
+        let far = undelta(&inflate(&rd("far.bin")?)?, meta.far_n, 1.0 / 8.0);
+        let index: Vec<_> = rd("tiles.idx")?
+            .chunks_exact(8)
+            .map(|c| (u32::from_le_bytes([c[0], c[1], c[2], c[3]]), u32::from_le_bytes([c[4], c[5], c[6], c[7]])))
+            .collect();
+        let cover16 = inflate(&rd("cover16.bin")?)?;
+        let n = ((meta.tx1 - meta.tx0) * (meta.tz1 - meta.tz0)) as usize;
+        if heights.len() != meta.nx * meta.nz || index.len() != n || cover16.len() != n * 1024 {
+            return Err("지도 자료의 크기가 맞지 않습니다. 자료를 다시 내려받아 주세요.".into());
+        }
+        Ok(World { meta, heights, far, cover16, index, blob: rd("tiles.bin")? })
+    }
+    pub fn has_tile(&self, tx: i32, tz: i32) -> bool {
+        let m = &self.meta;
+        tx >= m.tx0 && tx < m.tx1 && tz >= m.tz0 && tz < m.tz1
+    }
+    pub fn tile(&self, tx: i32, tz: i32) -> Option<TileData> {
+        let m = &self.meta;
+        if !self.has_tile(tx, tz) {
+            return None;
+        }
+        let (o, l) = self.index[((tz - m.tz0) * (m.tx1 - m.tx0) + tx - m.tx0) as usize];
+        let raw = inflate(self.blob.get(o as usize..(o + l) as usize)?).ok()?;
+        let mut r = Rd(&raw, COVER * COVER);
+        let cover = raw.get(..COVER * COVER)?.to_vec();
+        let nb = r.u32();
+        let buildings = (0..nb)
+            .map(|_| {
+                let (kind, floors, h, base, lift, label, seed, n) = (r.u8(), r.u8(), r.u16(), r.i16(), r.u16(), r.u16(), r.u8(), r.u8());
+                Building { kind, floors, height: h as f32 / 16.0, base: base as f32 / 16.0, lift: lift as f32 / 16.0, label, seed, pts: r.ring(n as usize) }
+            })
+            .collect();
+        let ne = r.u32();
+        let edges = (0..ne)
+            .map(|_| {
+                let (k, lanes, flags, w, name, a, b, t0, t1, n) = (r.u8(), r.u8(), r.u8(), r.u16(), r.u16(), r.u32(), r.u32(), r.u8(), r.u8(), r.u16() as usize);
+                let pts = (0..n)
+                    .map(|_| {
+                        let (x, z, y) = (r.i16(), r.i16(), r.i16());
+                        [x as f32 / 16.0, if y == i16::MIN { f32::NAN } else { y as f32 / 32.0 }, z as f32 / 16.0]
+                    })
+                    .collect();
+                let vflags = (0..n).map(|_| r.u8()).collect();
+                Edge { k, lanes, flags, width: w as f32 / 32.0, name, a, b, trim: [t0 as f32 / 4.0, t1 as f32 / 4.0], pts, vflags }
+            })
+            .collect();
+        let ns = r.u16();
+        let sidewalks = (0..ns).map(|_| r.poly()).collect();
+        let nw = r.u16();
+        let waters = (0..nw).map(|_| { let s = r.u8(); let l = r.f32(); Water { level: l, sloped: s == 1, poly: r.poly() } }).collect();
+        let np = r.u32();
+        let points = (0..np)
+            .map(|_| {
+                let (t, x, z, a, par) = (r.u8(), r.i16(), r.i16(), r.u8(), r.u8());
+                Point { t, x: x as f32 / 32.0, z: z as f32 / 32.0, ang: a as f32 / 256.0 * std::f32::consts::TAU, par }
+            })
+            .collect();
+        if r.1 != raw.len() {
+            return None;
+        }
+        Some(TileData { tx, tz, cover, buildings, edges, sidewalks, waters, points })
+    }
+    pub fn name(&self, i: u16) -> &str {
+        self.meta.names.get(i as usize).map_or("", |s| s)
+    }
+    /// 위도·경도 → 월드 좌표 (1 m 이내 근사, 표시용).
+    pub fn from_latlon(&self, lat: f64, lon: f64) -> V2 {
+        let r = 6_378_137.0f64;
+        let p = lat.to_radians();
+        let k = 1.0 - 0.006_694_38 * p.sin().powi(2);
+        let n = r / k.sqrt();
+        let m = r * (1.0 - 0.006_694_38) / k.powf(1.5);
+        let dl = (lon - self.meta.lon0).to_radians();
+        let x = n * p.cos() * dl;
+        let z = -(m * (lat - self.meta.lat0).to_radians() + n * p.sin() * p.cos() * dl * dl / 2.0);
+        [x as f32, z as f32]
+    }
+}
