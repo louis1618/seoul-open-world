@@ -514,7 +514,8 @@ fn labels(ui: Res<Ui>, v: Res<MapView>, map: Res<Map>, scale: Res<UiScale>, win:
     let ports = [("김포공항", 4usize), ("인천국제공항", 1), ("여의도 활주로", 6)].map(|(n, i)| { let r = &map.0.meta.runways[i]; (n, Vec2::new((((r.a[0] + r.b[0]) as f64 * 0.5 - v.x) / k) as f32, (((r.a[1] + r.b[1]) as f64 * 0.5 - v.z) / k) as f32)) });
     list.extend(ports.iter().map(|(n, q)| (3u8, *n, *q + Vec2::Y * 24.0)));
     list.sort_by_key(|a| if a.0 == 3 { 0 } else { a.0 + 1 });
-    let mut used: Vec<(Vec2, f32)> = vec![];
+    // 아래 안내문과 출처 표시 자리는 비워 둔다
+    let mut used: Vec<(Vec2, f32)> = vec![(Vec2::new(0.0, half.y - 36.0), 270.0), (Vec2::new(half.x - 100.0, half.y - 18.0), 110.0)];
     let mut pick = vec![];
     for a in list {
         let wide = a.1.chars().count() as f32 * 9.0 + 12.0;

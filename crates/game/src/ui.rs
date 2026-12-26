@@ -1087,7 +1087,7 @@ fn hud(time: Res<Time<Real>>, mut ui: ResMut<Ui>, skin: Res<Skin>, save: Res<Sav
 }
 
 /// 처음 하는 일에만 한 줄씩 알려 준다.
-fn tips(time: Res<Time<Real>>, mut ui: ResMut<Ui>, mut save: ResMut<Save>, p: Res<Player>, ctl: Res<Ctl>, mut was: Local<Option<(Mode, bool)>>) {
+fn tips(time: Res<Time<Real>>, mut ui: ResMut<Ui>, mut save: ResMut<Save>, p: Res<Player>, ctl: Res<Ctl>, mut was: Local<Option<(Mode, bool)>>, mut slow: Local<(f32, f32)>) {
     if save.off {
         return;
     }
@@ -1103,6 +1103,9 @@ fn tips(time: Res<Time<Real>>, mut ui: ResMut<Ui>, mut save: ResMut<Save>, p: Re
         return;
     }
     let ui = &mut *ui;
+    // 그림이 오래 느리면(초당 34장 아래로 12초) 낮추는 길을 한 번 알려 준다
+    slow.0 += (time.delta_secs().min(0.2) - slow.0) * 0.02;
+    slow.1 = if slow.0 > 1.0 / 34.0 && save.opts.quality > 0 { slow.1 + time.delta_secs().min(0.2) } else { 0.0 };
     ui.area_t += time.delta_secs();
     ui.wait -= time.delta_secs();
     let mut ask = |k: &'static str, kb: &str, pad: &str| {
@@ -1110,6 +1113,9 @@ fn tips(time: Res<Time<Real>>, mut ui: ResMut<Ui>, mut save: ResMut<Save>, p: Re
             ui.queue.push((k, if ctl.pad { pad } else { kb }.to_string()));
         }
     };
+    if slow.1 > 12.0 {
+        ask("slow", "화면이 끊기면 Esc 메뉴의 설정에서 그래픽을 낮춰 보세요", "화면이 끊기면 Menu의 설정에서 그래픽을 낮춰 보세요");
+    }
     match p.mode {
         Mode::Walk => {
             ask("walk", "WASD로 걷고 마우스로 둘러봅니다 · Shift 달리기", "왼쪽 스틱으로 걷고 오른쪽 스틱으로 둘러봅니다 · RB 달리기");
