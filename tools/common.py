@@ -28,3 +28,6 @@ def load(file, where="true", cols="", area=False):
         x, z = ll(a[:, 0], a[:, 1]); return np.column_stack([x, z])
     g = shapely.transform(g, f)
     return {k: t[k].to_pylist() for k in t.column_names if k != "g"}, g
+
+KO = """coalesce(names.common['ko'], case when regexp_matches(names.primary, '[가-힣]') then names.primary end,
+    list_filter(list_transform(coalesce(names.rules, []), lambda r: r.value), lambda v: regexp_matches(v, '[가-힣]'))[1], names.primary) nm"""   # 한국어 이름을 우선

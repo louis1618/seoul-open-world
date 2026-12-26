@@ -1,0 +1,43 @@
+struct Lay { c: vec3<f32>, layer: i32, scale: f32, rough: f32, green: f32 };
+fn lay(k: u32, season: f32) -> Lay {
+    var l: Lay; l.layer = 5; l.scale = 0.12; l.rough = 0.92; l.green = 0.0; l.c = vec3(0.33, 0.32, 0.30);
+    // 계절: 0 봄 1 여름 2 가을 3 겨울
+    let grass = mix(mix(vec3(0.13, 0.20, 0.055), vec3(0.085, 0.165, 0.045), clamp(season, 0.0, 1.0)), mix(vec3(0.20, 0.19, 0.07), vec3(0.27, 0.225, 0.13), clamp(season - 2.0, 0.0, 1.0)), clamp(season - 1.0, 0.0, 1.0));
+    switch k {
+        case 1u, 15u: { l.c = grass; l.layer = 2; l.scale = 0.22; l.green = 1.0; }
+        case 2u: { l.c = mix(grass * 0.55, vec3(0.13, 0.095, 0.06), 0.45); l.layer = 3; l.scale = 0.3; l.green = 0.6; }
+        case 3u: { l.c = vec3(0.48, 0.41, 0.30); l.layer = 4; l.scale = 0.2; }
+        case 4u: { l.c = vec3(0.10, 0.105, 0.08); l.layer = 4; l.scale = 0.15; l.rough = 0.8; }
+        case 5u: { l.c = mix(grass, vec3(0.30, 0.23, 0.14), 0.45); l.layer = 4; l.scale = 0.1; l.green = 0.5; }
+        case 6u: { l.c = vec3(0.42, 0.405, 0.38); l.layer = 1; l.scale = 0.4; l.rough = 0.8; }
+        case 7u: { l.c = vec3(0.24, 0.245, 0.20); l.layer = 0; l.scale = 0.25; }
+        case 8u: { l.c = vec3(0.12, 0.12, 0.122); l.layer = 0; l.scale = 0.33; }
+        case 9u: { l.c = vec3(0.42, 0.40, 0.38); l.layer = 1; l.scale = 0.42; }
+        case 10u: { l.c = vec3(0.36, 0.17, 0.10); l.layer = 4; l.scale = 0.2; }
+        case 11u: { l.c = vec3(0.27, 0.265, 0.255); l.layer = 5; }
+        case 12u: { l.c = vec3(0.40, 0.33, 0.27); l.layer = 1; l.scale = 0.42; }
+        case 13u: { l.c = vec3(0.38, 0.36, 0.33); l.layer = 7; }
+        case 14u: { l.c = mix(grass, vec3(0.17, 0.15, 0.09), 0.5); l.layer = 2; l.scale = 0.2; l.green = 0.7; }
+        case 16u: { l.c = vec3(0.34, 0.34, 0.335); l.layer = 5; l.scale = 0.1; }
+        case 17u: { l.c = vec3(0.44, 0.35, 0.245); l.layer = 4; l.scale = 0.2; }
+        case 18u: { l.c = vec3(0.23, 0.205, 0.18); l.layer = 7; l.scale = 0.3; }
+        case 19u: { l.c = vec3(0.26, 0.10, 0.08); l.layer = 0; l.scale = 0.33; }
+        case 20u: { l.c = vec3(0.30, 0.29, 0.27); l.layer = 7; }
+        default: { l.c = vec3(0.29, 0.285, 0.27); l.layer = 7; l.scale = 0.2; }
+    }
+    return l;
+}
+@fragment
+fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
+    let w = world(); let N = normalize(vin.world_normal); let wp = vin.world_position.xyz; let gp = wp.xz + w.origin;
+    let q = (gp - ext.xy) / ext.z; let size = vec2<f32>(textureDimensions(cover));
+    if q.x >= 0.0 && q.y >= 0.0 && q.x < size.x && q.y < size.y && textureLoad(cover, vec2<i32>(q), 0).r > 0u { discard; }
+    // uv.x = 도시 정도, uv.y = 물
+    let town = vin.uv.x; let slope = 1.0 - N.y; let wood = smoothstep(0.002, 0.02, slope + fbm(gp * 0.0013) * 0.012 - 0.004);
+    let a = lay(5u, w.season); let b = lay(2u, w.season);
+    var c = mix(a.c * 0.85, b.c, wood); c = mix(c, vec3(0.27, 0.265, 0.25) * (0.7 + 0.6 * vnoise(gp / 60.0)), town * (1.0 - wood));
+    c *= 0.65 + 0.7 * fbm(gp * 0.004); var s = surf(c, 0.92, N); s.refl = 0.3;
+    if vin.uv.y > 0.5 { s.base = vec3(0.030, 0.048, 0.050); s.rough = 0.20; s.n = vec3(0.0, 1.0, 0.0); s.refl = 0.5; }
+    else { s.glow = SODIUM * town * w.night * step(0.80, hash1(floor(gp / 40.0))) * 4.0; }
+    return shade(vin, front, weather(s, w, gp, N.y, -0.5, N));
+}

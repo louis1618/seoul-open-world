@@ -37,7 +37,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     }
     if m == 12 { // 보도 블록
         let t = gp * 0.42; let b = bump(1, t);
-        let tint = select(vec3(0.44, 0.42, 0.40), vec3(0.46, 0.38, 0.33), vnoise(floor(gp / 64.0)) > 0.55);
+        let tint = select(vec3(0.29, 0.28, 0.265), vec3(0.31, 0.245, 0.21), vnoise(floor(gp / 64.0)) > 0.55);
         var c = tint * mix(vec3(1.0), tex(1, t), 0.8) * (0.8 + 0.35 * fbm(gp * 0.25));
         var s = surf(c, 0.86, ground_normal(N, b.xy, 0.5 * near));
         s.glow = c * street_glow(w, 0.0) * 1.2;
@@ -46,8 +46,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // --- 아스팔트 ---
     let t = gp * 0.33; let b = bump(0, t);
     let old = fbm(gp * 0.045); let big = m <= 4 || m == 11;
-    var c = vec3(0.072, 0.073, 0.076) * mix(vec3(1.0), tex(0, t), 0.8) * (0.75 + 0.6 * old);
-    if m == 6 || m == 7 { c = vec3(0.105, 0.104, 0.102) * mix(vec3(1.0), tex(0, t), 0.8) * (0.7 + 0.6 * old); }
+    var c = vec3(0.100, 0.100, 0.102) * mix(vec3(1.0), tex(0, t), 0.8) * (0.75 + 0.6 * old);
+    if m == 6 || m == 7 { c = vec3(0.150, 0.147, 0.142) * mix(vec3(1.0), tex(0, t), 0.8) * (0.7 + 0.6 * old); }
     // 바퀴 자국과 땜질
     let lw = 2.0 * half / max(lanes, 1.0); let lx = (x + half) / lw; let wlx = fx / lw;
     if big && m != 11 { c *= 1.0 - 0.16 * smoothstep(0.17, 0.0, abs(abs(fract(lx) - 0.5) - 0.25)) * near; }
@@ -89,7 +89,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             if m <= 4 { white = stripe(abs(x), e - 0.15, e, fx); }
         }
         // 차로 구분선
-        let near_stop = select(0.0, 1.0, sigB && sb < 45.0 && (oneway || x > 0.0) || sigA && !oneway && sa < 45.0 && x < 0.0);
+        let near_stop = select(0.0, 1.0, (sigB && sb < 45.0 && (oneway || x > 0.0)) || (sigA && !oneway && sa < 45.0 && x < 0.0));
         if lanes >= 2.0 {
             let mid = step(0.6, abs(x)) + f32(oneway);
             let dash = mix(band(y / select(8.0, 20.0, m <= 1), 0.0, select(0.40, 0.45, m <= 1), fy / 8.0), 1.0, near_stop);
@@ -128,8 +128,25 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let k = k0 + f32(i); let side = select(select(-1.0, 1.0, fract(k * 0.5) < 0.25), 1.0, oneway);
             let d = vec2(x - side * (half - 1.4), y - 11.2 - k * 32.0); let r = dot(d, d) / 75.0; g += 1.0 / ((1.0 + r) * (1.0 + r));
         }
-        s.glow += s.base * SODIUM * w.lamps * (0.9 + 7.5 * g);
+        s.glow += s.base * SODIUM * w.lamps * (1.6 + 15.0 * g);
     } else if m != 11 && m != 10 && m != 8 { s.glow += s.base * street_glow(w, 0.0) * select(0.55, 1.3, m == 15); }
+    // 멀리 있는 큰길의 차들: 가까워지면 실제 교통으로 바뀐다
+    if m <= 4 && lanes >= 1.0 && dist > 420.0 && w.snow < 2.0 {
+        let id = floor(lx); let dir = select(select(-1.0, 1.0, x > 0.0), 1.0, oneway);
+        let v = mix(9.0, 21.0, f32(4 - m) / 4.0) * (0.85 + 0.3 * hash1(vec2(id, 3.0)));
+        let gap = mix(46.0, 27.0, step(f32(m), 2.5)); let q = (y - dir * v * w.time) / gap + hash1(vec2(id, half)) * 7.0;
+        let c0 = floor(q); let h = hash2(vec2(c0, id + half * 3.0)); let off = (fract(q) - 0.2 - 0.6 * h.x) * gap * dir;
+        let on = step(h.y, 0.62) * smoothstep(420.0, 520.0, dist); let ax = (fract(lx) - 0.5) * lw;
+        let grow = max(fx, 0.0) * 0.6; let gy = fy * 0.6;
+        let body = stripe(off, -2.3, 2.3, fy) * stripe(ax, -0.95, 0.95, fx) * on;
+        let paint = select(select(vec3(0.62), vec3(0.03), h.x > 0.45), select(vec3(0.30, 0.31, 0.33), vec3(0.55, 0.28, 0.03), h.x > 0.90), h.x > 0.72);
+        s.base = mix(s.base, paint, body * (1.0 - w.night)); s.rough = mix(s.rough, 0.35, body);
+        // 다가오는 쪽은 전조등, 멀어지는 쪽은 미등
+        let away = step(0.0, dot(vec2(dir, 0.0), vec2(dpdy(y) * -1.0, 0.0)));
+        let dotl = stripe(off, -2.4 - gy, 2.4 + gy, fy) * stripe(abs(ax), 0.25 - grow, 0.85 + grow, fx);
+        s.glow += mix(vec3(1.0, 0.90, 0.74) * 170.0, vec3(1.0, 0.05, 0.02) * 46.0, away) * dotl * on * w.lamps;
+        s.glow += s.base * vec3(1.0, 0.92, 0.8) * stripe(off, 2.0, 16.0, fy) * on * 26.0 * w.lamps * (1.0 - away);
+    }
     let rut = select(0.0, smoothstep(0.16, 0.0, abs(abs(fract(lx) - 0.5) - 0.25)), big);
     return shade(vin, front, weather(s, w, gp, N.y * select(1.0, 0.72, big && w.snow > 0.0 && rut > 0.2), rut * 0.6, N));
 }

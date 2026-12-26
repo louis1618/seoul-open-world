@@ -4461,8 +4461,11 @@ name = "seoul-open-world"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "image",
  "seoul-sim",
  "seoul-world",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

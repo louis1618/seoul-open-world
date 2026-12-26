@@ -1,4 +1,42 @@
-use bevy::prelude::*;
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod gfx;
+mod shot;
+mod sky;
+mod stream;
+
+use bevy::{log::LogPlugin, math::DVec3, prelude::*, window::WindowResolution};
+use seoul_world::{World, collide::Colliders};
+use std::sync::Arc;
+
 fn main() {
-    App::new().add_plugins(DefaultPlugins).run();
+    let args: Vec<String> = std::env::args().collect();
+    let dir = gfx::assets_dir();
+    let world = Arc::new(World::load(&dir.join("world")).unwrap_or_else(|e| panic!("지도 자료를 읽을 수 없습니다: {e}")));
+    let shots = shot::parse(&args);
+    let size = args.iter().position(|a| a == "--size").map(|i| args[i + 1].split('x').map(|v| v.parse::<u32>().unwrap()).collect::<Vec<_>>());
+    let mut resolution = WindowResolution::new(1600, 900);
+    if let Some(s) = &size {
+        resolution = WindowResolution::new(s[0], s[1]).with_scale_factor_override(1.0);
+    }
+    let mut pools = bevy::app::TaskPoolOptions::default();
+    pools.async_compute.percent = 0.5;
+    pools.async_compute.max_threads = 6;
+    pools.async_compute.min_threads = 2;
+    let mut app = App::new();
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin { primary_window: Some(Window { title: "서울 오픈월드".into(), resolution, ..default() }), ..default() })
+            .set(AssetPlugin { file_path: dir.to_string_lossy().into_owned(), ..default() })
+            .set(bevy::render::RenderPlugin { synchronous_pipeline_compilation: shots.is_some(), ..default() })
+            .set(bevy::app::TaskPoolPlugin { task_pool_options: pools })
+            .set(LogPlugin { filter: "warn,seoul=info,wgpu_hal=error,naga=warn".into(), ..default() }),
+    );
+    app.insert_resource(stream::Map(world.clone()))
+        .insert_resource(stream::Col(Colliders::new(world)))
+        .insert_resource(stream::Eye { pos: DVec3::new(0.0, 60.0, 0.0), vel: Vec3::ZERO })
+        .add_plugins((gfx::GfxPlugin, sky::SkyPlugin, stream::StreamPlugin));
+    if let Some(s) = shots {
+        app.insert_resource(s).add_systems(Startup, shot::setup).add_systems(PreUpdate, shot::run);
+    }
+    app.run();
 }

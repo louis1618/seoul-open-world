@@ -41,7 +41,7 @@ for g in shapely.get_parts(tg):
         s = p[q:q+11]; E.append(flatline(s[:, 0], s[:, 1], 10, 23.0))
 log("edges", len(E))
 # --- 교차부 표시 생략 길이, 신호 ---
-pa, pg = load("infrastructure", "class in ('bus_stop','traffic_signals','crossing','bicycle_rental','power_tower','bench','street_lamp','fountain','subway_station','toll_booth')", "class,names.primary nm")
+pa, pg = load("infrastructure", "class in ('bus_stop','traffic_signals','crossing','bicycle_rental','power_tower','bench','street_lamp','fountain','subway_station','toll_booth')", f"class,{KO}")
 PT = {"bus_stop": 1, "traffic_signals": 2, "crossing": 3, "bicycle_rental": 4, "power_tower": 6, "bench": 7, "subway_station": 8, "street_lamp": 9, "fountain": 10, "toll_booth": 11}
 pc = shapely.get_coordinates(shapely.centroid(pg)); pt = np.array([PT[c] for c in pa["class"]])
 inc = {}
@@ -70,9 +70,9 @@ for n, L in inc.items():
         for (i, q), dv in zip(L, ds): sg[i, q] = True; axis[i, q] = abs(float(dv@ref)) < 0.7
 log("junctions")
 # --- 지역 구분 ---
-la, lg = load("land_use", "true", "class,names.primary nm"); lcls = np.array(la["class"], object)
+la, lg = load("land_use", "true", f"class,{KO}"); lcls = np.array(la["class"], object)
 lg = shapely.make_valid(lg); mil = lg[np.isin(lcls, ["military", "base", "barracks", "range", "training_area"])]
-aa, ag = load("infrastructure", "class in ('military_airport','apron','parking','airport','international_airport')", "class,names.primary nm")
+aa, ag = load("infrastructure", "class in ('military_airport','apron','parking','airport','international_airport')", f"class,{KO}")
 ag = shapely.make_valid(ag); acl = np.array(aa["class"], object); mil = np.r_[mil, ag[acl == "military_airport"]]; mil = mil[shapely.area(mil) > 0]
 MILT = shapely.STRtree(mil)
 # 활주로 안전 구역: 위성 판독이 활주로 표시를 건물로 잘못 읽은 것과 연못을 걷어 낸다
@@ -82,7 +82,7 @@ def strip(q, side, end):
 RWC = shapely.union_all([strip(q, 12 if q["w"] < 40 else 45, 60 if q["w"] < 40 else 150) for q in RW]); shapely.prepare(RWC)
 TWC = shapely.union_all(shapely.buffer(tg, 16)); shapely.prepare(TWC)
 # --- 건물 ---
-ba, bg = load("building", "coalesce(is_underground,false)=false", "id,height,min_height mh,num_floors nf,class,names.primary nm,has_parts hp,facade_color fc")
+ba, bg = load("building", "coalesce(is_underground,false)=false", f"id,height,min_height mh,num_floors nf,class,{KO},has_parts hp,facade_color fc")
 bg = shapely.make_valid(bg); ct = shapely.get_coordinates(shapely.centroid(bg)); area = shapely.area(bg)
 N = len(bg); cl = np.array([c or "" for c in ba["class"]], object); nm = np.array([n or "" for n in ba["nm"]], object)
 ht = np.array([h or 0 for h in ba["height"]], float); fl = np.array([f or 0 for f in ba["nf"]], float); mh = np.array([m or 0 for m in ba["mh"]], float); hp = np.array(ba["hp"], bool)
@@ -279,7 +279,7 @@ if __name__ == "__main__":
     low = np.vstack([res[tz][1] for tz in range(TZ0, TZ1)]); open(DST+"cover16.bin", "wb").write(zlib.compress(low.astype(np.uint8).tobytes(), 9))
     hq = np.round(H*32).astype("<i2"); dq = hq.copy(); dq[:, 1:] = hq[:, 1:]-hq[:, :-1]; open(DST+"terrain.bin", "wb").write(zlib.compress(dq.tobytes(), 9))
     far = np.round(np.load(OUT+"far.npy")*8).astype("<i2"); dq = far.copy(); dq[:, 1:] = far[:, 1:]-far[:, :-1]; open(DST+"far.bin", "wb").write(zlib.compress(dq.tobytes(), 9))
-    da_, dg_ = load("division", "subtype in ('county','locality','neighborhood','microhood','macrohood')", "names.primary nm,subtype,class"); pl = []
+    da_, dg_ = load("division", "subtype in ('county','locality','neighborhood','microhood','macrohood')", f"{KO},subtype,class"); pl = []
     for n, s, c, g in zip(da_["nm"], da_["subtype"], da_["class"], dg_):
         x, z = shapely.get_coordinates(g)[0]
         if n and inb(x, z): pl.append([n, "구" if n.endswith("구") else "동", round(x), round(z)])

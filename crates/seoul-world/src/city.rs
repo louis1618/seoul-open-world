@@ -95,7 +95,7 @@ fn building(t: &TileData, b: &Building, detail: bool, m: &mut CityMesh) {
     let (c, d, hx, hz) = obb(&b.pts);
     let fill = area(&b.pts).abs() / (4.0 * hx * hz).max(1.0);
     let top = b.base + b.height;
-    let y0 = if b.lift > 0.1 { b.base + b.lift } else { b.base - 1.2 };
+    let y0 = if b.lift > 0.1 { b.base + b.lift } else { b.low - 1.2 };
     let canopy = b.kind == 12;
     // 한옥과 경사 지붕 주택
     let pitched = b.kind == 9 || (b.kind == 2 && fill > 0.8 && hx < 9.0 && b.seed % 5 < 2) || (b.kind == 11 && fill > 0.7);

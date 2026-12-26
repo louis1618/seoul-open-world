@@ -95,7 +95,8 @@ fn room(p: vec2<f32>, size: vec2<f32>, d: vec3<f32>, depth: f32, r: vec2<f32>, o
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world();
     let code = i32(round(vin.color.r * 255.0));
-    let kind = code / 8; let part = code % 8;
+    let raw = code / 8; let part = code % 8;
+    let special = raw >= 14 && raw <= 16; let kind = select(raw, 4, special);
     let seed = vin.color.g; let s2 = fract(seed * 7.13 + 0.31);
     let H = vin.color.b * 510.0; let L = vin.color.a * 127.5;
     let N = normalize(vin.world_normal);
@@ -104,18 +105,41 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let V = normalize(wp - view.world_position);
     let dist = length(wp - view.world_position);
     let fu = min(length(vec2(dpdx(u), dpdy(u))), 40.0); let fv = min(length(vec2(dpdx(v), dpdy(v))), 40.0);
-    let st = style(kind, seed, s2);
+    var st = style(kind, seed, s2);
+    // 랜드마크 유리: 금빛(63빌딩), 검은 유리(파크원), 은빛(롯데월드타워)
+    if raw == 14 { st.glass = vec3(0.30, 0.165, 0.045); st.wall = vec3(0.34, 0.21, 0.075); st.cw = 1.55; st.fh = 3.9; }
+    if raw == 15 { st.glass = vec3(0.030, 0.036, 0.042); st.wall = vec3(0.075, 0.08, 0.085); st.cw = 1.5; st.fh = 4.1; }
+    if raw == 16 { st.glass = vec3(0.095, 0.125, 0.145); st.wall = vec3(0.50, 0.53, 0.55); st.cw = 1.9; st.fh = 4.2; st.lit = 0.42; }
     var s = surf(st.wall, st.rough, N);
     let vert = abs(N.y) < 0.6;
     let grime = 0.86 + 0.22 * fbm(vec2(u * 0.35 + seed * 50.0, v * 0.07)) ;
 
     if kind == 13 { // 붉은 십자가
         s = surf(vec3(0.5, 0.05, 0.05), 0.5, N);
-        s.glow = vec3(1.0, 0.04, 0.03) * mix(0.0, 900.0, w.night);
+        s.glow = vec3(1.0, 0.04, 0.03) * 70.0 * w.night;
         return shade(vin, front, s);
     }
+    if raw == 17 { // 휘어진 알루미늄 판
+        let q = vec2(u / 2.4, v / 1.5); let e = fwidth(q); let c = floor(q); let h = hash1(c);
+        let seam = clamp(band(q.x, 0.0, 0.025, e.x) + band(q.y, 0.0, 0.035, e.y), 0.0, 1.0);
+        let holes = step(0.62, hash1(floor(c / vec2(5.0, 3.0)) + 3.0)); let g = fract(q * vec2(16.0, 10.0)) - 0.5;
+        let dot_ = (1.0 - smoothstep(0.26, 0.34, length(g))) * holes * (1.0 - smoothstep(0.1, 0.5, max(e.x * 16.0, e.y * 10.0)));
+        s = surf(vec3(0.60, 0.61, 0.62) * (0.90 + 0.16 * h) * (1.0 - 0.65 * seam) * (1.0 - 0.7 * dot_), 0.36 + 0.1 * h, N); s.metal = 0.75;
+        s.glow = vec3(0.86, 0.93, 1.0) * w.lamps * (holes * mix(0.22, dot_, 0.8) * 26.0 + 1.6 * exp(-wp.y / 60.0));
+        return shade(vin, front, weather(s, w, gp, N.y, -0.4, N));
+    }
+    if raw == 18 || raw == 19 { // 다듬은 돌
+        let rh = select(0.62, 1.4, raw == 19); let row = floor(v / rh); let rl = select(1.35, 2.6, raw == 19);
+        let q = vec2(u / rl + 0.5 * (row % 2.0) + 0.3 * hash1(vec2(row, 7.0)), v / rh); let e = vec2(fu / rl, fv / rh); let h = hash1(vec2(floor(q.x), row));
+        let joint = clamp(band(q.x, 0.0, 0.02, e.x) + band(q.y, 0.0, 0.04, e.y), 0.0, 1.0);
+        var c = select(vec3(0.42, 0.39, 0.345), vec3(0.56, 0.54, 0.50), raw == 19) * (0.80 + 0.32 * h) * grime * (1.0 - 0.45 * joint);
+        c *= mix(vec3(1.0), tex(5, vec2(u, v) * 0.35), 0.5);
+        if raw == 19 { let wn_ = band(u / 6.4, 0.30, 0.70, fu / 6.4) * band((v - 4.0) / 5.6, 0.16, 0.86, fv / 5.6); c = mix(c, vec3(0.05, 0.055, 0.06), wn_); s.glow = vec3(1.0, 0.84, 0.6) * wn_ * 16.0 * w.night * step(0.5, h); }
+        let gl = s.glow; s = surf(c, 0.86, N); s.glow = gl + c * vec3(1.0, 0.80, 0.55) * 14.0 * w.lamps * exp(-max(v, 0.0) / 14.0);
+        return shade(vin, front, weather(s, w, vec2(u, v), N.y, 0.0, N));
+    }
     if part == 3 { // 지붕
-        if kind == 9 || kind == 2 && abs(N.y) < 0.985 {
+        if kind == 9 || (kind == 2 && abs(N.y) < 0.985) {
             // 기와: 물매 방향으로 골이 진다
             let hanok = L < 5.0 && kind == 9 && L > 0.5;
             let g = u / 0.30; let wx = fu / 0.30;
@@ -124,7 +148,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             c *= 0.62 + 0.55 * ridge; c *= 1.0 - row * 0.3; c *= 0.8 + 0.4 * fbm(gp * 0.8);
             s = surf(c, 0.72, N);
         } else {
-            let green = kind <= 2 && s2 < 0.62 || kind == 7 && s2 < 0.35;
+            let green = (kind <= 2 && s2 < 0.62) || (kind == 7 && s2 < 0.35);
             var c = select(vec3(0.36, 0.355, 0.34) * (0.7 + 0.5 * seed), vec3(0.055, 0.215, 0.115) * (0.8 + 0.5 * seed), green);
             if kind == 6 { c = pick(vec3(0.16, 0.28, 0.42), vec3(0.46, 0.47, 0.47), vec3(0.42, 0.20, 0.15), vec3(0.24, 0.36, 0.30), s2); c *= 0.85 + 0.25 * band(gp.x / 0.8, 0.0, 0.5, fwidth(gp.x) / 0.8); }
             if kind == 11 { c = vec3(0.70, 0.74, 0.74); }
@@ -160,7 +184,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let bottom = exp(-max(v, 0.0) * 1.1) * 0.35;
 
     var win = 0.0; var frame = 0.0; var cell = vec2(floor(x), floor(y)); var size = vec2(cw, fh); var pos = vec2(fract(x) * cw, fract(y) * fh);
-    var lit = st.lit; var glass = st.glass; var curtain = st.curtain; var office = kind == 4 || kind == 5 || kind == 0 && s2 > 0.5;
+    var lit = st.lit; var glass = st.glass; var curtain = st.curtain; var office = kind == 4 || kind == 5 || (kind == 0 && s2 > 0.5);
     var store = false;
     if part == 0 || part == 1 {
         if v > gf && y < nf {
@@ -211,7 +235,10 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 사무실은 층 단위로도 불이 켜진다
     let fl = hash1(vec2(cc.y * 3.1, seed * 77.0));
     var on = step(r.x, lit * select(1.0, mix(0.35, 1.7, step(0.55, fl)), kind == 4 || kind == 5));
-    on = mix(on, lit * mix(0.75, 1.25, hash1(floor(cc / 4.0))), far) * w.night;
+    // 멀리서는 창 여러 개를 한 알로 묶어 반짝이게 한다: 평균을 내면 건물 전체가 뿌옇게 빛난다
+    let grp = exp2(ceil(log2(max(vec2(wx, wy), vec2(1.0))))) * 1.0; let gh = hash1(floor(cc / grp) + grp * 7.0);
+    let farlit = lit * mix(0.22, 0.16 + 3.6 * smoothstep(0.55, 0.98, gh), smoothstep(16.0, 5.0, max(grp.x, grp.y)) * 0.75 + 0.25);
+    on = mix(on, farlit, far) * w.night;
     let tone = select(mix(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.90, 0.76), r.y), vec3(0.92, 0.97, 1.0), office || r3 > 0.72);
     var inside_ = vec3(0.10); var il = 0.75;
     if lod < 0.6 && win > 0.0 {
@@ -234,9 +261,9 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 유리는 판마다 아주 조금 기울어 반사가 자연스럽게 갈라진다
     let tilt = (hash2(cc * 2.3 + 4.0) - 0.5) * select(0.012, 0.022, kind == 4) * (1.0 - far);
     s.n = normalize(mix(s.n, normalize(N + T * tilt.x + vec3(0.0, tilt.y, 0.0)), win));
-    let lum = select(select(95.0, 150.0, office), 330.0, store) * mix(0.55, 1.3, r.y);
+    let lum = select(select(62.0, 74.0, office), 120.0, store) * mix(0.55, 1.3, r.y);
     s.glow = see * tone * il * lum * on * win + wall * (1.0 - win) * street_glow(w, v) * (1.0 - bottom);
     // 고층 사옥 상부 경관 조명
-    if (kind == 4 || kind == 10) && H > 90.0 { s.glow += vec3(0.75, 0.88, 1.0) * stripe(v, H - 1.4, H - 0.5, fv) * 420.0 * w.night * step(0.45, seed); }
+    if (kind == 4 || kind == 10) && H > 90.0 { s.glow += vec3(0.75, 0.88, 1.0) * stripe(v, H - 1.4, H - 0.5, fv) * 95.0 * w.night * step(0.45, seed); }
     return shade(vin, front, weather(s, w, vec2(u, v), 0.0, 0.0, N));
 }

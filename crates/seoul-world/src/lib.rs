@@ -4,6 +4,7 @@
 pub mod city;
 pub mod collide;
 pub mod data;
+pub mod landmarks;
 pub mod mesh;
 pub mod props;
 pub mod roads;

@@ -39,6 +39,10 @@ impl World {
         let n = self.meta.far_n as i32;
         self.far[(j.clamp(0, n - 1) * n + i.clamp(0, n - 1)) as usize]
     }
+    pub fn far_node_pos(&self, i: i32, j: i32) -> V2 {
+        let r = self.meta.far_cell * (self.meta.far_n as f32 - 1.0) / 2.0;
+        [i as f32 * self.meta.far_cell - r, j as f32 * self.meta.far_cell - r]
+    }
     pub fn far_height(&self, x: f32, z: f32) -> f32 {
         let r = self.meta.far_cell * (self.meta.far_n as f32 - 1.0) / 2.0;
         let (u, v) = ((x + r) / self.meta.far_cell, (z + r) / self.meta.far_cell);

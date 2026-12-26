@@ -1,0 +1,322 @@
+//! 재질과 텍스처. 세상 상태(시각, 날씨, 원점)는 작은 텍스처 하나로 모든 셰이더에 전달한다.
+use bevy::{
+    asset::{RenderAssetUsages, uuid_handle},
+    image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
+    mesh::{Indices, MeshAttributeCompressionFlags, MeshCompressionArgs, PrimitiveTopology},
+    pbr::{ExtendedMaterial, MaterialExtension},
+    prelude::*,
+    render::render_resource::*,
+    shader::ShaderRef,
+};
+use seoul_world::mesh::MeshBuf;
+use std::path::{Path, PathBuf};
+
+macro_rules! ext {
+    ($n:ident, $h:ident, $id:literal, $file:literal, $prepass:literal) => {
+        #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+        pub struct $n {
+            #[texture(100, sample_type = "float", filterable = false)]
+            pub par: Handle<Image>,
+            #[texture(101, dimension = "2d_array")]
+            #[sampler(102)]
+            pub gcol: Handle<Image>,
+            #[texture(103, dimension = "2d_array")]
+            pub gnor: Handle<Image>,
+            #[texture(104, sample_type = "u_int")]
+            pub cover: Handle<Image>,
+            #[uniform(105)]
+            pub ext: Vec4,
+        }
+        const $h: Handle<Shader> = uuid_handle!($id);
+        impl MaterialExtension for $n {
+            fn fragment_shader() -> ShaderRef {
+                $h.into()
+            }
+            fn enable_prepass() -> bool {
+                $prepass
+            }
+        }
+        impl $n {
+            pub fn new(s: &Shared, ext: Vec4) -> Self {
+                Self { par: s.par.clone(), gcol: s.gcol.clone(), gnor: s.gnor.clone(), cover: s.cover.clone(), ext }
+            }
+            fn load(shaders: &mut Assets<Shader>) {
+                let src = concat!(include_str!("shaders/common.wesl"), include_str!(concat!("shaders/", $file)));
+                // import 문은 모두 맨 앞에 있어야 한다
+                let (mut head, mut body, mut deep) = (String::new(), String::new(), false);
+                for l in src.lines() {
+                    let import = deep || l.starts_with("import ");
+                    if import {
+                        deep = !l.trim_end().ends_with(';');
+                    }
+                    let out = if import { &mut head } else { &mut body };
+                    out.push_str(l);
+                    out.push('\n');
+                }
+                shaders.insert(&$h, Shader::from_wesl(head + &body, concat!("seoul/", $file))).unwrap();
+            }
+        }
+    };
+}
+ext!(Facade, H_FACADE, "5b1f4c02-6d0a-4a3e-9a51-000000000001", "facade.wesl", true);
+ext!(Road, H_ROAD, "5b1f4c02-6d0a-4a3e-9a51-000000000002", "road.wesl", true);
+ext!(Ground, H_GROUND, "5b1f4c02-6d0a-4a3e-9a51-000000000003", "ground.wesl", true);
+ext!(Water, H_WATER, "5b1f4c02-6d0a-4a3e-9a51-000000000004", "water.wesl", true);
+ext!(Leaf, H_LEAF, "5b1f4c02-6d0a-4a3e-9a51-000000000005", "leaf.wesl", true);
+ext!(Sign, H_SIGN, "5b1f4c02-6d0a-4a3e-9a51-000000000006", "sign.wesl", true);
+ext!(Glow, H_GLOW, "5b1f4c02-6d0a-4a3e-9a51-000000000007", "glow.wesl", true);
+ext!(Prop, H_PROP, "5b1f4c02-6d0a-4a3e-9a51-000000000008", "prop.wesl", true);
+ext!(FarGround, H_FAR, "5b1f4c02-6d0a-4a3e-9a51-000000000009", "far.wesl", false);
+ext!(Cloud, H_CLOUD, "5b1f4c02-6d0a-4a3e-9a51-00000000000a", "cloud.wesl", false);
+ext!(Fall, H_FALL, "5b1f4c02-6d0a-4a3e-9a51-00000000000b", "fall.wesl", false);
+
+pub type Mat<E> = ExtendedMaterial<StandardMaterial, E>;
+pub type M3<E> = MeshMaterial3d<Mat<E>>;
+
+/// 모든 재질이 함께 쓰는 텍스처.
+#[derive(Resource, Clone)]
+pub struct Shared {
+    pub par: Handle<Image>,
+    pub gcol: Handle<Image>,
+    pub gnor: Handle<Image>,
+    /// 전체 지역 지표 (16 m 칸)
+    pub cover: Handle<Image>,
+    /// 자세한 타일이 올라온 곳 (먼 지형을 가리는 데 쓴다)
+    pub loaded: Handle<Image>,
+}
+#[derive(Resource, Clone)]
+pub struct Mats {
+    pub facade: M3<Facade>,
+    pub road: M3<Road>,
+    pub water: M3<Water>,
+    pub leaf: M3<Leaf>,
+    pub sign: M3<Sign>,
+    pub glow: M3<Glow>,
+    pub prop: M3<Prop>,
+    /// 16 m 자료를 쓰는 중간 거리 지형
+    pub ground: M3<Ground>,
+    pub far: M3<FarGround>,
+}
+
+/// 셰이더로 보내는 세상 상태.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct WorldState {
+    pub time: f32,
+    pub night: f32,
+    pub wet: f32,
+    pub snow: f32,
+    pub origin: Vec2,
+    pub season: f32,
+    pub signal: f32,
+    pub rain: f32,
+    pub wind: f32,
+    pub lamps: f32,
+    /// 구름을 비추는 햇빛(lux)과 하늘빛(nit), 구름 양
+    pub sun: Vec3,
+    pub amb: Vec3,
+    pub cloud: f32,
+    /// 구름이 흘러간 거리와 해의 수평 방향
+    pub drift: Vec4,
+}
+impl Default for WorldState {
+    fn default() -> Self {
+        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, drift: Vec4::ZERO }
+    }
+}
+
+pub struct GfxPlugin;
+impl Plugin for GfxPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<WorldState>()
+            .add_plugins((
+                MaterialPlugin::<Mat<Facade>>::default(),
+                MaterialPlugin::<Mat<Road>>::default(),
+                MaterialPlugin::<Mat<Ground>>::default(),
+                MaterialPlugin::<Mat<Water>>::default(),
+                MaterialPlugin::<Mat<Leaf>>::default(),
+                MaterialPlugin::<Mat<Sign>>::default(),
+                MaterialPlugin::<Mat<Glow>>::default(),
+                MaterialPlugin::<Mat<Prop>>::default(),
+                MaterialPlugin::<Mat<FarGround>>::default(),
+                MaterialPlugin::<Mat<Cloud>>::default(),
+                MaterialPlugin::<Mat<Fall>>::default(),
+            ))
+            .add_systems(PreStartup, setup)
+            .add_systems(PostUpdate, upload);
+        let mut sh = app.world_mut().resource_mut::<Assets<Shader>>();
+        Facade::load(&mut sh);
+        Road::load(&mut sh);
+        Ground::load(&mut sh);
+        Water::load(&mut sh);
+        Leaf::load(&mut sh);
+        Sign::load(&mut sh);
+        Glow::load(&mut sh);
+        Prop::load(&mut sh);
+        FarGround::load(&mut sh);
+        Cloud::load(&mut sh);
+        Fall::load(&mut sh);
+    }
+}
+
+fn upload(s: Res<WorldState>, shared: Res<Shared>, mut images: ResMut<Assets<Image>>) {
+    let Some(mut img) = images.get_mut(&shared.par) else { return };
+    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, 0.0, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, 0.0, s.drift.x, s.drift.y, s.drift.z, s.drift.w, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    img.data = Some(v.iter().flat_map(|f| f.to_le_bytes()).collect());
+}
+
+pub fn assets_dir() -> PathBuf {
+    let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.join("assets")));
+    match exe {
+        Some(p) if p.join("world/world.json").exists() => p,
+        _ => PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets")),
+    }
+}
+
+fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: Res<crate::stream::Map>, m: (ResMut<Assets<Mat<Facade>>>, ResMut<Assets<Mat<Road>>>, ResMut<Assets<Mat<Water>>>, ResMut<Assets<Mat<Leaf>>>, ResMut<Assets<Mat<Sign>>>, ResMut<Assets<Mat<Glow>>>, ResMut<Assets<Mat<Prop>>>, ResMut<Assets<Mat<Ground>>>, ResMut<Assets<Mat<FarGround>>>)) {
+    let dir = assets_dir().join("textures");
+    let w = &world.0;
+    let mut par = Image::new(Extent3d { width: 8, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 128], TextureFormat::Rgba32Float, RenderAssetUsages::all());
+    par.sampler = ImageSampler::nearest();
+    let (cols, nors) = std::thread::scope(|s| {
+        let (a, b) = (dir.clone(), dir.clone());
+        let c = s.spawn(move || array(&a, "c", true));
+        let n = s.spawn(move || array(&b, "n", false));
+        (c.join().unwrap(), n.join().unwrap())
+    });
+    let nx = (w.meta.nx - 1) as u32;
+    let nz = (w.meta.nz - 1) as u32;
+    let sh = Shared {
+        par: images.add(par),
+        gcol: images.add(cols),
+        gnor: images.add(nors),
+        cover: images.add(cover_image(w.cover16.clone(), nx, nz)),
+        loaded: images.add(cover_image(vec![0; ((w.meta.tx1 - w.meta.tx0) * (w.meta.tz1 - w.meta.tz0)) as usize], (w.meta.tx1 - w.meta.tx0) as u32, (w.meta.tz1 - w.meta.tz0) as u32)),
+    };
+    let signs = images.add(picture(&dir.join("signs.jpg"), true));
+    let leaves = images.add(picture(&dir.join("leaves.png"), false));
+    let base = || StandardMaterial { perceptual_roughness: 0.9, ..default() };
+    let o = Vec2::new(w.meta.tx0 as f32, w.meta.tz0 as f32) * 512.0;
+    let (mut facade, mut road, mut water, mut leaf, mut sign, mut glow, mut prop, mut ground, mut far) = m;
+    let mask = |t: Handle<Image>| StandardMaterial { base_color_texture: Some(t), alpha_mode: AlphaMode::Mask(0.42), ..base() };
+    let mut fg = FarGround::new(&sh, Vec4::new(o.x, o.y, 16.0, 1.0));
+    fg.gnor = sh.gnor.clone();
+    commands.insert_resource(Mats {
+        facade: MeshMaterial3d(facade.add(Mat { base: base(), extension: Facade::new(&sh, Vec4::ZERO) })),
+        road: MeshMaterial3d(road.add(Mat { base: base(), extension: Road::new(&sh, Vec4::ZERO) })),
+        water: MeshMaterial3d(water.add(Mat { base: base(), extension: Water::new(&sh, Vec4::ZERO) })),
+        leaf: MeshMaterial3d(leaf.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, diffuse_transmission: 0.3, ..mask(leaves) }, extension: Leaf::new(&sh, Vec4::ZERO) })),
+        sign: MeshMaterial3d(sign.add(Mat { base: mask(signs), extension: Sign::new(&sh, Vec4::ZERO) })),
+        glow: MeshMaterial3d(glow.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, ..base() }, extension: Glow::new(&sh, Vec4::ZERO) })),
+        prop: MeshMaterial3d(prop.add(Mat { base: base(), extension: Prop::new(&sh, Vec4::ZERO) })),
+        ground: MeshMaterial3d(ground.add(Mat { base: base(), extension: Ground::new(&sh, Vec4::new(o.x, o.y, 16.0, 1.0)) })),
+        far: MeshMaterial3d(far.add(Mat { base: base(), extension: FarGround { par: sh.par.clone(), gcol: sh.gcol.clone(), gnor: sh.gnor.clone(), cover: sh.loaded.clone(), ext: Vec4::new(o.x, o.y, 512.0, 2.0) } })),
+    });
+    commands.insert_resource(sh);
+}
+
+pub fn cover_image(data: Vec<u8>, w: u32, h: u32) -> Image {
+    let mut i = Image::new(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, data, TextureFormat::R8Uint, RenderAssetUsages::RENDER_WORLD);
+    i.sampler = ImageSampler::nearest();
+    i
+}
+
+fn sampler(repeat: bool) -> ImageSampler {
+    let a = if repeat { ImageAddressMode::Repeat } else { ImageAddressMode::ClampToEdge };
+    ImageSampler::Descriptor(ImageSamplerDescriptor { address_mode_u: a, address_mode_v: a, mag_filter: ImageFilterMode::Linear, min_filter: ImageFilterMode::Linear, mipmap_filter: ImageFilterMode::Linear, anisotropy_clamp: 8, ..default() })
+}
+/// 밉맵까지 이어 붙인 RGBA8 자료.
+fn mips(mut px: Vec<u8>, mut n: usize, mut h: usize, srgb: bool, mask: bool) -> (Vec<u8>, u32) {
+    let lut: Vec<f32> = (0..256).map(|i| if srgb { (i as f32 / 255.0).powf(2.2) } else { i as f32 / 255.0 }).collect();
+    let mut out = px.clone();
+    let mut levels = 1;
+    while n > 1 || h > 1 {
+        let (m, k) = ((n / 2).max(1), (h / 2).max(1));
+        let mut q = vec![0u8; m * k * 4];
+        for y in 0..k {
+            for x in 0..m {
+                let mut s = [0f32; 4];
+                let mut wa = 0.0;
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let i = ((y * 2 + dy).min(h - 1) * n + (x * 2 + dx).min(n - 1)) * 4;
+                    let a = px[i + 3] as f32 / 255.0;
+                    let w = if mask { a + 0.02 } else { 1.0 };
+                    for c in 0..3 {
+                        s[c] += lut[px[i + c] as usize] * w;
+                    }
+                    s[3] += a;
+                    wa += w;
+                }
+                let j = (y * m + x) * 4;
+                for c in 0..3 {
+                    let v = s[c] / wa;
+                    q[j + c] = ((if srgb { v.powf(1.0 / 2.2) } else { v }) * 255.0 + 0.5) as u8;
+                }
+                // 잎처럼 잘라 내는 그림은 멀어져도 숱이 줄지 않게 불투명도를 조금 키운다
+                q[j + 3] = ((s[3] * 0.25 * if mask { 1.22 } else { 1.0 }).min(1.0) * 255.0) as u8;
+            }
+        }
+        out.extend_from_slice(&q);
+        (px, n, h) = (q, m, k);
+        levels += 1;
+    }
+    (out, levels)
+}
+fn image(data: Vec<u8>, w: u32, h: u32, layers: u32, levels: u32, srgb: bool, repeat: bool) -> Image {
+    let mut i = Image::new_uninit(Extent3d { width: w, height: h, depth_or_array_layers: layers }, TextureDimension::D2, if srgb { TextureFormat::Rgba8UnormSrgb } else { TextureFormat::Rgba8Unorm }, RenderAssetUsages::RENDER_WORLD);
+    i.data = Some(data);
+    i.texture_descriptor.mip_level_count = levels;
+    i.sampler = sampler(repeat);
+    if layers > 1 {
+        i.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..default() });
+    }
+    i
+}
+fn open(p: &Path) -> image::RgbaImage {
+    image::open(p).unwrap_or_else(|e| panic!("그림을 열 수 없습니다: {} ({e})", p.display())).to_rgba8()
+}
+fn array(dir: &Path, kind: &str, srgb: bool) -> Image {
+    let parts: Vec<(Vec<u8>, u32)> = std::thread::scope(|s| {
+        let h: Vec<_> = (0..8).map(|i| { let p = dir.join(format!("g{i}_{kind}.jpg")); s.spawn(move || { let a = open(&p); let (w, h) = a.dimensions(); mips(a.into_raw(), w as usize, h as usize, srgb, false) }) }).collect();
+        h.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let levels = parts[0].1;
+    image(parts.into_iter().flat_map(|p| p.0).collect(), 1024, 1024, 8, levels, srgb, true)
+}
+/// 간판(digits=true)은 숫자 줄을 투명도로 바꾼다. 잎은 색이 아니라 값이라 선형으로 읽는다.
+fn picture(p: &Path, digits: bool) -> Image {
+    let mut a = open(p);
+    let (w, h) = a.dimensions();
+    if digits {
+        for y in h * 23 / 32..h * 24 / 32 {
+            for x in 0..w {
+                let q = a.get_pixel_mut(x, y);
+                q.0[3] = q.0[0];
+            }
+        }
+    }
+    let (d, l) = mips(a.into_raw(), w as usize, h as usize, digits, !digits);
+    image(d, w, h, 1, l, digits, false)
+}
+
+/// 월드 메시를 엔진 메시로. 위치·법선·좌표를 16비트로 줄여 그래픽 메모리를 아낀다.
+pub fn to_mesh(m: MeshBuf) -> Option<Mesh> {
+    if m.idx.is_empty() {
+        return None;
+    }
+    let mut out = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.nor)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, m.uv)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, m.col);
+    if !m.uv1.is_empty() {
+        out.insert_attribute(Mesh::ATTRIBUTE_UV_1, m.uv1);
+    }
+    out.insert_indices(Indices::U32(m.idx));
+    // 위치는 압축하지 않는다: 엔진이 렌더 쪽으로 메시를 넘기면서 압축 기준 상자를 잃어버린다 (Mesh::take_gpu_data)
+    let f = MeshAttributeCompressionFlags::COMPRESS_NORMAL | MeshAttributeCompressionFlags::COMPRESS_UV0 | MeshAttributeCompressionFlags::COMPRESS_UV1;
+    let args = MeshCompressionArgs { compress_attributes: f, ..MeshCompressionArgs::regular() };
+    Some(out.compressed_mesh(&args).unwrap_or_else(|(m, e)| {
+        warn!("메시 압축 실패: {e:?}");
+        m
+    }))
+}

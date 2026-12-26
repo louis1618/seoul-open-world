@@ -15,7 +15,7 @@ for l in open(RAW+"lanes.csv", encoding="utf8"):
     p = l.rstrip("\n").split("|")
     try: lanes[int(p[0])] = int(float(p[1].split(";")[0]))
     except (ValueError, IndexError): pass
-a, g = load("segment", "subtype in ('road','rail')", "subtype,class,subclass,names.primary nm,road_flags rf,rail_flags railf,level_rules lr,access_restrictions ar,connectors c,sources src")
+a, g = load("segment", "subtype in ('road','rail')", f"subtype,class,subclass,{KO},road_flags rf,rail_flags railf,level_rules lr,access_restrictions ar,connectors c,sources src")
 log("segments", len(g), "lanes", len(lanes))
 use = Counter()
 for i in range(len(g)):
@@ -120,6 +120,11 @@ mx = np.full(ncomp, -9.); np.maximum.at(mx, lab, deep[T]); realT = np.zeros(N, b
 G |= T & ~realT; T = realT; log("real tunnel verts", T.sum())
 z = hg.copy(); z[T] = base[T]; z[B] = base[B]
 des = np.where(over, np.maximum(wl+np.where(bigw, 12.5, 4.5), hg), hg+6.5*np.maximum(lev, 1)); des = np.where(B, des, z)
+# 큰 배가 지나는 바다 다리는 가운데가 높다: 도로 이름, 가운데 좌표, 가운데 높이, 오르막
+for nm, cx, cz, top, gr in (("인천대교고속도로", -31570, 12420, 78, 0.028), ("인천국제공항고속도로", -29735, -2739, 36, 0.022)):
+    for e in E:
+        if e["nm"] == nm:
+            d = np.hypot(e["x"]-cx, e["z"]-cz); m = (d < 4000) & over[e["idx"]]; v = e["idx"][m]; des[v] = np.where(B[v], np.maximum(des[v], top-gr*d[m]), des[v])
 # 교차 여유 높이
 geo = [shapely.linestrings(np.column_stack([e["x"], e["z"]])) for e in E]; tree = shapely.STRtree(geo)
 elv = np.array([max(e["lev"].max(), 1 if (e["typ"] == 1).any() else 0) for e in E]); kk = np.array([e["k"] for e in E])

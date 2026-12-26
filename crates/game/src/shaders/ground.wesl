@@ -9,10 +9,10 @@ fn lay(k: u32, season: f32) -> Lay {
         case 3u: { l.c = vec3(0.48, 0.41, 0.30); l.layer = 4; l.scale = 0.2; }
         case 4u: { l.c = vec3(0.10, 0.105, 0.08); l.layer = 4; l.scale = 0.15; l.rough = 0.8; }
         case 5u: { l.c = mix(grass, vec3(0.30, 0.23, 0.14), 0.45); l.layer = 4; l.scale = 0.1; l.green = 0.5; }
-        case 6u: { l.c = vec3(0.42, 0.405, 0.38); l.layer = 1; l.scale = 0.4; l.rough = 0.8; }
+        case 6u: { l.c = vec3(0.27, 0.262, 0.25); l.layer = 1; l.scale = 0.4; l.rough = 0.8; }
         case 7u: { l.c = vec3(0.24, 0.245, 0.20); l.layer = 0; l.scale = 0.25; }
         case 8u: { l.c = vec3(0.12, 0.12, 0.122); l.layer = 0; l.scale = 0.33; }
-        case 9u: { l.c = vec3(0.42, 0.40, 0.38); l.layer = 1; l.scale = 0.42; }
+        case 9u: { l.c = vec3(0.28, 0.27, 0.255); l.layer = 1; l.scale = 0.42; }
         case 10u: { l.c = vec3(0.36, 0.17, 0.10); l.layer = 4; l.scale = 0.2; }
         case 11u: { l.c = vec3(0.27, 0.265, 0.255); l.layer = 5; }
         case 12u: { l.c = vec3(0.40, 0.33, 0.27); l.layer = 1; l.scale = 0.42; }
@@ -21,9 +21,9 @@ fn lay(k: u32, season: f32) -> Lay {
         case 16u: { l.c = vec3(0.34, 0.34, 0.335); l.layer = 5; l.scale = 0.1; }
         case 17u: { l.c = vec3(0.44, 0.35, 0.245); l.layer = 4; l.scale = 0.2; }
         case 18u: { l.c = vec3(0.23, 0.205, 0.18); l.layer = 7; l.scale = 0.3; }
-        case 19u: { l.c = vec3(0.26, 0.10, 0.08); l.layer = 0; l.scale = 0.33; }
+        case 19u: { l.c = vec3(0.155, 0.125, 0.115); l.layer = 0; l.scale = 0.33; }
         case 20u: { l.c = vec3(0.30, 0.29, 0.27); l.layer = 7; }
-        default: { l.c = vec3(0.29, 0.285, 0.27); l.layer = 7; l.scale = 0.2; }
+        default: { l.c = vec3(0.235, 0.228, 0.215); l.layer = 5; l.scale = 0.21; }
     }
     return l;
 }

@@ -69,10 +69,10 @@ impl TileCollider {
             for k in cells(min, max) {
                 c.gb[k].push(c.blocks.len() as u16);
             }
-            c.blocks.push(Block { pts: b.pts.clone(), y0: if b.lift > 0.1 { b.base + b.lift } else { b.base - 3.0 }, y1: b.base + b.height, min, max });
+            c.blocks.push(Block { pts: b.pts.clone(), y0: if b.lift > 0.1 { b.base + b.lift } else { b.low - 3.0 }, y1: b.base + b.height, min, max });
         }
         for l in &w.meta.landmarks {
-            for (pts, y0, y1) in landmark_blocks(l) {
+            for (pts, y0, y1) in crate::landmarks::blocks(l) {
                 let pts: Vec<V2> = pts.iter().map(|p| sub(*p, o)).collect();
                 let (min, max) = bounds(&pts);
                 let m = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
@@ -108,46 +108,6 @@ impl TileCollider {
         let f = |v: f32| (((v + M) / GC) as i32).clamp(0, GN as i32 - 1) as usize;
         f(p[1]) * GN + f(p[0])
     }
-}
-
-/// 직접 만든 랜드마크의 충돌 상자 (월드 좌표 바닥 윤곽, 아래, 위).
-pub fn landmark_blocks(l: &Landmark) -> Vec<(Vec<V2>, f32, f32)> {
-    let circle = |r: f32| (0..16).map(|i| { let a = i as f32 / 16.0 * std::f32::consts::TAU; [l.x + a.cos() * r, l.z + a.sin() * r] }).collect::<Vec<_>>();
-    let rect = |k: f32| {
-        let mut r: Vec<V2> = l.rect.iter().map(|p| [l.x + (p[0] - l.x) * k, l.z + (p[1] - l.z) * k]).collect();
-        if area(&r) < 0.0 {
-            r.reverse();
-        }
-        r
-    };
-    let y = l.y;
-    match l.id {
-        1 => vec![(rect(1.0), y - 3.0, y + 249.0)],
-        2 => vec![(rect(1.0), y - 3.0, y + 30.0)],
-        3 => vec![(rect(1.0), y - 3.0, y + 322.0)],
-        4 => vec![(rect(1.0), y - 3.0, y + 256.0)],
-        6 => vec![(circle(9.0), y - 3.0, y + 140.0), (circle(17.0), y + 95.0, y + 135.0)],
-        7 => vec![(circle(33.0), y - 3.0, y + 480.0), (circle(20.0), y + 480.0, y + 555.0)],
-        8 => vec![(rect(0.82), y - 3.0, y + 26.0)],
-        9 => vec![(rect(0.8), y - 3.0, y + 22.0)],
-        10 | 11 | 12 => vec![(rect(0.9), y + 6.5, y + 20.0)],
-        14 => vec![(ring_arc(l, 88.0, 112.0, 0.0), y - 3.0, y + 38.0), (ring_arc(l, 88.0, 112.0, 1.0), y - 3.0, y + 38.0)],
-        15 => vec![(ring_arc(l, 100.0, 124.0, 0.0), y - 3.0, y + 34.0), (ring_arc(l, 100.0, 124.0, 1.0), y - 3.0, y + 34.0)],
-        _ => vec![],
-    }
-}
-/// 경기장 관중석: 두 개의 반고리 (양 끝에 출입 틈).
-fn ring_arc(l: &Landmark, r0: f32, r1: f32, half: f32) -> Vec<V2> {
-    let a = |i: i32, r: f32| {
-        let t = (half + 0.03 + 0.94 * i as f32 / 12.0) * std::f32::consts::PI;
-        [l.x + t.cos() * r, l.z + t.sin() * r]
-    };
-    let mut p: Vec<V2> = (0..=12).map(|i| a(i, r1)).collect();
-    p.extend((0..=12).rev().map(|i| a(i, r0)));
-    if area(&p) < 0.0 {
-        p.reverse();
-    }
-    p
 }
 
 pub struct Colliders {

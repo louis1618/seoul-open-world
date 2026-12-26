@@ -14,15 +14,18 @@ import bevy_pbr::render::{
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var cover: texture_2d<u32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> ext: vec4<f32>;
 
-struct World { time: f32, night: f32, wet: f32, snow: f32, origin: vec2<f32>, season: f32, signal: f32, rain: f32, sky: f32, wind: f32, lamps: f32 };
+struct World { time: f32, night: f32, wet: f32, snow: f32, origin: vec2<f32>, season: f32, signal: f32, rain: f32, sky: f32, wind: f32, lamps: f32, sun: vec3<f32>, cloud: f32, amb: vec3<f32>, eye: f32, drift: vec4<f32> };
 fn world() -> World {
     let a = textureLoad(par, vec2<i32>(0, 0), 0);
     let b = textureLoad(par, vec2<i32>(1, 0), 0);
     let c = textureLoad(par, vec2<i32>(2, 0), 0);
+    let d = textureLoad(par, vec2<i32>(3, 0), 0);
+    let e = textureLoad(par, vec2<i32>(4, 0), 0);
     var w: World;
     w.time = a.x; w.night = a.y; w.wet = a.z; w.snow = a.w;
     w.origin = b.xy; w.season = b.z; w.signal = b.w;
     w.rain = c.x; w.sky = c.y; w.wind = c.z; w.lamps = c.w;
+    w.sun = d.xyz; w.cloud = d.w; w.amb = e.xyz; w.eye = e.w; w.drift = textureLoad(par, vec2<i32>(5, 0), 0);
     return w;
 }
 
@@ -119,4 +122,4 @@ fn shade(vin: VertexOutput, front: bool, s: Surf) -> FragmentOutput {
 }
 // 가로등이 도로변에 뿌리는 빛 (cd/m2 기준 반사 밝기의 근사)
 const SODIUM: vec3<f32> = vec3<f32>(1.0, 0.80, 0.56);
-fn street_glow(w: World, h: f32) -> vec3<f32> { return SODIUM * w.lamps * 3.2 * exp(-max(h, 0.0) / 9.0); }
+fn street_glow(w: World, h: f32) -> vec3<f32> { return SODIUM * w.lamps * 6.0 * exp(-max(h, 0.0) / 9.0); }

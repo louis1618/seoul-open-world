@@ -55,6 +55,7 @@ pub struct World {
     pub far: Vec<f32>,
     /// 16 m 간격 지표 분류 (먼 지형과 지도용). 타일당 32×32.
     pub cover16: Vec<u8>,
+    pub bridges: Vec<crate::landmarks::Bridge>,
     index: Vec<(u32, u32)>,
     blob: Vec<u8>,
 }
@@ -64,7 +65,10 @@ pub struct Building {
     pub kind: u8,
     pub floors: u8,
     pub height: f32,
+    /// 1층 바닥 높이
     pub base: f32,
+    /// 벽이 닿는 가장 낮은 땅
+    pub low: f32,
     /// 바닥에서 뜬 높이 (건물 일부가 위에 얹힌 경우).
     pub lift: f32,
     pub label: u16,
@@ -227,7 +231,8 @@ impl World {
         if heights.len() != meta.nx * meta.nz || index.len() != n || cover16.len() != n * 1024 {
             return Err("지도 자료의 크기가 맞지 않습니다. 자료를 다시 내려받아 주세요.".into());
         }
-        Ok(World { meta, heights, far, cover16, index, blob: rd("tiles.bin")? })
+        let bridges = serde_json::from_slice(&rd("bridges.json")?).map_err(|e| e.to_string())?;
+        Ok(World { meta, heights, far, cover16, bridges, index, blob: rd("tiles.bin")? })
     }
     pub fn has_tile(&self, tx: i32, tz: i32) -> bool {
         let m = &self.meta;
@@ -246,7 +251,14 @@ impl World {
         let buildings = (0..nb)
             .map(|_| {
                 let (kind, floors, h, base, lift, label, seed, n) = (r.u8(), r.u8(), r.u16(), r.i16(), r.u16(), r.u16(), r.u8(), r.u8());
-                Building { kind, floors, height: h as f32 / 16.0, base: base as f32 / 16.0, lift: lift as f32 / 16.0, label, seed, pts: r.ring(n as usize) }
+                let pts = r.ring(n as usize);
+                let low = base as f32 / 16.0;
+                // 비탈에서는 둘레 땅의 70% 지점을 1층 바닥으로 삼는다: 낮은 쪽은 기단이 드러나고 높은 쪽은 조금 묻힌다
+                let o = [tx as f32 * TILE, tz as f32 * TILE];
+                let mut g: Vec<f32> = (0..pts.len()).flat_map(|i| { let (a, b) = (pts[i], pts[(i + 1) % pts.len()]); [a, [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]] }).map(|p| self.height(o[0] + p[0], o[1] + p[1])).collect();
+                g.sort_by(f32::total_cmp);
+                let base = g.get(g.len() * 7 / 10).copied().unwrap_or(low).clamp(low, low + 4.0) + 0.12;
+                Building { kind, floors, height: h as f32 / 16.0, base, low: low.min(base), lift: lift as f32 / 16.0, label, seed, pts }
             })
             .collect();
         let ne = r.u32();

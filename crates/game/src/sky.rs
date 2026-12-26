@@ -1,0 +1,306 @@
+//! 해와 달, 대기, 날씨, 계절, 노출.
+use crate::gfx::*;
+use bevy::{
+    anti_alias::taa::TemporalAntiAliasing,
+    camera::{Exposure, Hdr},
+    core_pipeline::tonemapping::Tonemapping,
+    light::{Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfigBuilder, DirectionalLightShadowMap, SunDisk, atmosphere::*},
+    pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion},
+    post_process::bloom::Bloom,
+    prelude::*,
+    render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection},
+};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Weather {
+    #[default]
+    Clear,
+    Dust,
+    Rain,
+    Snow,
+}
+impl Weather {
+    pub const ALL: [Weather; 4] = [Weather::Clear, Weather::Dust, Weather::Rain, Weather::Snow];
+    pub fn name(self) -> &'static str {
+        ["맑음", "미세먼지", "장마", "눈"][self as usize]
+    }
+    /// 목표값: 안개, 구름, 비, 눈
+    fn target(self) -> [f32; 4] {
+        match self {
+            Weather::Clear => [1.6, 0.30, 0.0, 0.0],
+            Weather::Dust => [34.0, 0.10, 0.0, 0.0],
+            Weather::Rain => [22.0, 1.0, 1.0, 0.0],
+            Weather::Snow => [26.0, 1.0, 0.0, 1.0],
+        }
+    }
+}
+pub const SEASONS: [&str; 4] = ["봄", "여름", "가을", "겨울"];
+
+#[derive(Resource, Clone, Debug)]
+pub struct Climate {
+    /// 0~24시
+    pub hour: f32,
+    /// 게임 속 하루가 흐르는 빠르기 (현실 1초당 게임 초)
+    pub flow: f32,
+    pub season: usize,
+    pub weather: Weather,
+    /// 현재 값: 안개, 구름, 비, 눈
+    pub now: [f32; 4],
+    pub wet: f32,
+    pub snow: f32,
+    /// 해 높이의 사인값
+    pub sun: f32,
+    pub ev: f32,
+    pub clock: f64,
+}
+impl Default for Climate {
+    fn default() -> Self {
+        Climate { hour: 16.6, flow: 30.0, season: 2, weather: Weather::Clear, now: Weather::Clear.target(), wet: 0.0, snow: 0.0, sun: 0.5, ev: 13.0, clock: 0.0 }
+    }
+}
+impl Climate {
+    /// 날씨가 바뀌는 과정을 건너뛰고 바로 적용한다.
+    pub fn settle(&mut self) {
+        self.now = self.weather.target();
+        self.wet = self.now[2];
+        self.snow = self.now[3];
+    }
+    /// 노면 접지 배수
+    pub fn grip(&self) -> f32 {
+        1.0 - 0.28 * self.wet - 0.62 * self.snow
+    }
+    pub fn wind(&self) -> Vec3 {
+        let k = [1.2, 0.8, 4.2, 2.6][self.weather as usize];
+        let g = 1.0 + 0.35 * ((self.clock * 0.31).sin() + 0.5 * (self.clock * 0.83).sin()) as f32;
+        Vec3::new(0.86, 0.0, 0.51) * k * g
+    }
+    /// 해가 있는 방향
+    pub fn sun_dir(&self) -> Vec3 {
+        let dec = [9.0f32, 22.0, -12.0, -22.0][self.season].to_radians();
+        let lat = 37.55f32.to_radians();
+        let ha = ((self.hour - 12.5) * 15.0).to_radians();
+        let el = lat.sin() * dec.sin() + lat.cos() * dec.cos() * ha.cos();
+        let east = -dec.cos() * ha.sin();
+        let north = lat.cos() * dec.sin() - lat.sin() * dec.cos() * ha.cos();
+        Vec3::new(east, el, -north).normalize()
+    }
+}
+
+#[derive(Component)]
+pub struct Sun;
+#[derive(Resource)]
+struct Air {
+    medium: Handle<ScatteringMedium>,
+    haze: f32,
+}
+/// 낮(1)~밤(0) 사이를 셰이더와 게임이 함께 쓴다.
+pub fn night_of(sun: f32) -> f32 {
+    1.0 - ((sun + 0.10) / 0.16).clamp(0.0, 1.0)
+}
+
+pub struct SkyPlugin;
+impl Plugin for SkyPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Climate>()
+            .insert_resource(DirectionalLightShadowMap { size: 2048 })
+            .insert_resource(GlobalAmbientLight::NONE)
+            .insert_resource(ClearColor(Color::BLACK))
+            .add_systems(Startup, setup)
+            .add_systems(PostStartup, curtains)
+            .add_systems(Update, (advance, light).chain())
+            .add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
+    }
+}
+
+fn medium(haze: f32) -> ScatteringMedium {
+    let k = haze;
+    // 황사·미세먼지는 푸른빛을 더 흡수해 누렇게 보인다
+    let warm = ((k - 4.0) / 30.0).clamp(0.0, 1.0);
+    ScatteringMedium::new(256, 256, [
+        ScatteringTerm { absorption: Vec3::ZERO, scattering: Vec3::new(5.802e-6, 13.558e-6, 33.1e-6), falloff: Falloff::Exponential { scale: 8.0 / 60.0 }, phase: PhaseFunction::Rayleigh },
+        ScatteringTerm { absorption: Vec3::new(0.5e-6, 0.55e-6, 0.55e-6 + 0.35e-6 * warm) * k, scattering: Vec3::new(4.0e-6, 3.95e-6, 3.8e-6 - 0.5e-6 * warm) * k, falloff: Falloff::Exponential { scale: 1.1 / 60.0 }, phase: PhaseFunction::Mie { asymmetry: 0.76 } },
+        ScatteringTerm { absorption: Vec3::new(0.65e-6, 1.881e-6, 0.085e-6), scattering: Vec3::ZERO, falloff: Falloff::Tent { center: 0.75, width: 0.3 }, phase: PhaseFunction::Isotropic },
+    ])
+}
+
+fn setup(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>) {
+    let h = media.add(medium(1.6));
+    commands.spawn(Atmosphere::earth(h.clone()));
+    commands.insert_resource(Air { medium: h, haze: 1.6 });
+    commands.spawn((
+        Sun,
+        DirectionalLight { shadow_maps_enabled: true, illuminance: light_consts::lux::RAW_SUNLIGHT, shadow_depth_bias: 0.04, shadow_normal_bias: 1.6, ..default() },
+        SunDisk::EARTH,
+        CascadeShadowConfigBuilder { num_cascades: 4, minimum_distance: 0.3, maximum_distance: 900.0, first_cascade_far_bound: 16.0, overlap_proportion: 0.15 }.build(),
+        Transform::default(),
+    ));
+}
+
+/// 카메라에 붙일 화면 효과 묶음.
+pub fn view() -> impl Bundle {
+    (
+        Hdr,
+        Msaa::Off,
+        Exposure { ev100: 13.0 },
+        Tonemapping::AcesFitted,
+        Bloom { intensity: 0.06, ..Bloom::NATURAL },
+        // 그늘의 푸른 기를 눌러 눈으로 보는 느낌에 가깝게
+        ColorGrading { global: ColorGradingGlobal { post_saturation: 1.03, ..default() }, shadows: ColorGradingSection { saturation: 0.75, ..default() }, midtones: ColorGradingSection { saturation: 0.97, ..default() }, ..default() },
+        TemporalAntiAliasing::default(),
+        ScreenSpaceAmbientOcclusion::default(),
+        AtmosphereSettings { aerial_view_lut_max_distance: 48_000.0, ..default() },
+        AtmosphereEnvironmentMapLight::default(),
+        AmbientLight { color: Color::srgb(1.0, 0.86, 0.68), brightness: 0.0, ..default() },
+    )
+}
+
+fn advance(time: Res<Time>, mut c: ResMut<Climate>, mut st: ResMut<WorldState>) {
+    let dt = time.delta_secs();
+    c.clock += dt as f64;
+    c.hour = (c.hour + dt * c.flow / 3600.0).rem_euclid(24.0);
+    let t = c.weather.target();
+    for i in 0..4 {
+        let k = 1.0 - (-dt / 6.0).exp();
+        c.now[i] += (t[i] - c.now[i]) * k;
+    }
+    c.wet = (c.wet + (c.now[2] - 0.25).signum() * dt / if c.now[2] > 0.25 { 14.0 } else { 90.0 }).clamp(0.0, 1.0);
+    c.snow = (c.snow + (c.now[3] - 0.25).signum() * dt / if c.now[3] > 0.25 { 30.0 } else { 60.0 }).clamp(0.0, 1.0);
+    c.sun = c.sun_dir().y;
+    st.time = (c.clock % 3600.0) as f32;
+    st.night = night_of(c.sun);
+    st.lamps = ((0.05 - c.sun) / 0.05).clamp(0.0, 1.0);
+    st.wet = c.wet;
+    st.snow = c.snow;
+    st.rain = c.now[2];
+    st.season = c.season as f32;
+    st.signal = (c.clock / seoul_world::props::CYCLE as f64).fract() as f32;
+    st.wind = c.wind().length() / 5.0;
+}
+
+#[allow(clippy::type_complexity)]
+fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut media: ResMut<Assets<ScatteringMedium>>, mut sun: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Sun>>, mut cam: Query<(&mut Exposure, &mut AmbientLight, &mut AtmosphereEnvironmentMapLight)>) {
+    if (air.haze / c.now[0]).ln().abs() > 0.06 {
+        air.haze = c.now[0];
+        if let Some(mut m) = media.get_mut(&air.medium) {
+            *m = medium(air.haze);
+        }
+    }
+    let d = c.sun_dir();
+    let cloud = ((c.now[1] - 0.35) / 0.65).clamp(0.0, 1.0);
+    let night = night_of(c.sun);
+    for (mut l, mut t, mut disk) in &mut sun {
+        // 해가 완전히 진 뒤에는 달이 같은 자리를 이어받는다
+        let moon = d.y < -0.16;
+        let dir = if moon { Vec3::new(0.45, 0.62, 0.55).normalize() } else { d };
+        t.translation = Vec3::ZERO;
+        t.look_to(-dir, if dir.y.abs() > 0.99 { Vec3::X } else { Vec3::Y });
+        l.illuminance = if moon { 1.6 * ((-0.16 - d.y) / 0.08).clamp(0.0, 1.0) * (1.0 - 0.8 * cloud) } else { light_consts::lux::RAW_SUNLIGHT * (1.0 - 0.88 * cloud) };
+        l.color = if moon { Color::srgb(0.62, 0.74, 1.0) } else { Color::WHITE };
+        disk.intensity = if moon { 0.0 } else { 1.0 - cloud };
+    }
+    // 눈이 어둠에 적응하듯 해 높이에 맞춘 노출
+    let s = d.y.asin().to_degrees();
+    let pts = [(-90.0, 4.2), (-10.0, 4.2), (-6.0, 5.9), (-2.0, 8.8), (2.0, 11.4), (10.0, 12.9), (30.0, 13.7), (90.0, 14.0)];
+    let mut ev = pts[7].1;
+    for w in pts.windows(2) {
+        if s >= w[0].0 && s <= w[1].0 {
+            ev = w[0].1 + (w[1].1 - w[0].1) * (s - w[0].0) / (w[1].0 - w[0].0);
+        }
+    }
+    ev -= cloud * (1.0 - night) * 1.9;
+    // 구름이 받는 빛
+    let el = (d.y + 0.03).max(0.0);
+    let mass = 1.0 / (el + 0.15 * (el.asin().to_degrees() + 3.885).powf(-1.253));
+    let tau = Vec3::new(0.055, 0.115, 0.25) + Vec3::splat(0.004 * c.now[0]);
+    let vis = smooth(-0.035, 0.02, d.y);
+    st.sun = Vec3::new((-tau.x * mass).exp(), (-tau.y * mass).exp(), (-tau.z * mass).exp()) * 115_000.0 * vis + Vec3::new(0.34, 0.5, 1.0) * 1.2 * night;
+    let sky = ev.exp2() * (0.36 + 0.24 * cloud) * (1.0 - night) + 0.10 * night;
+    st.amb = Vec3::new(0.62, 0.76, 1.0).lerp(Vec3::new(0.90, 0.96, 1.0), cloud) * sky;
+    st.cloud = c.now[1];
+    let h = Vec2::new(d.x, d.z).normalize_or_zero() * (0.45 + 0.55 * (1.0 - el));
+    let go = (c.clock % 200_000.0) as f32 * 9.0;
+    st.drift = Vec4::new(-0.86 * go, -0.51 * go, h.x, h.y);
+    for (mut e, mut a, mut env) in &mut cam {
+        e.ev100 = ev;
+        // 하늘빛만으로는 그늘이 새파래서, 햇빛이 땅과 벽에 되비친 빛을 더한다
+        a.brightness = night * 0.7 + (1.0 - night) * (d.y.max(0.0) + 0.05) * 6800.0 * (1.0 - 0.35 * cloud);
+        a.color = if night > 0.5 { Color::srgb(1.0, 0.84, 0.66) } else { Color::srgb(1.0, 0.92, 0.80) };
+        env.intensity = 1.0;
+    }
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// 카메라를 따라다니는 것: 구름 천장과 비·눈의 장막.
+#[derive(Component)]
+enum Around {
+    Cloud,
+    Fall(bool),
+}
+#[derive(Resource)]
+struct Falling([Handle<Mat<Fall>>; 2]);
+/// 지붕이나 터널 아래에서는 비와 눈이 보이지 않는다.
+#[derive(Resource, Default)]
+pub struct Sheltered(pub bool);
+
+fn curtains(mut commands: Commands, shared: Res<Shared>, mut meshes: ResMut<Assets<Mesh>>, mut clouds: ResMut<Assets<Mat<Cloud>>>, mut falls: ResMut<Assets<Mat<Fall>>>) {
+    use bevy::{asset::RenderAssetUsages, camera::visibility::NoFrustumCulling, light::{NotShadowCaster, NotShadowReceiver}, mesh::Indices};
+    commands.init_resource::<Sheltered>();
+    let base = || StandardMaterial { alpha_mode: AlphaMode::Blend, unlit: true, double_sided: true, cull_mode: None, ..default() };
+    let dome = Sphere::new(60_000.0).mesh().ico(5).unwrap();
+    commands.spawn((Around::Cloud, Mesh3d(meshes.add(dome)), MeshMaterial3d(clouds.add(Mat { base: StandardMaterial { depth_bias: -1000.0, ..base() }, extension: Cloud::new(&shared, Vec4::ZERO) })), Transform::default(), NoFrustumCulling, NotShadowCaster, NotShadowReceiver));
+    let (mut p, mut n, mut uv, mut col, mut ix) = (vec![], vec![], vec![], vec![], vec![]);
+    for r in [2.6f32, 4.4, 7.2, 11.5] {
+        let b = p.len() as u32;
+        for i in 0..=48 {
+            let u = i as f32 / 48.0;
+            let (s, c) = (u * std::f32::consts::TAU).sin_cos();
+            for h in [-1.0f32, 1.0] {
+                p.push([c * r, h * r * 1.6, s * r]);
+                n.push([-c, 0.0, -s]);
+                uv.push([u, h * r * 1.6]);
+                col.push([r / 16.0, 0.0, 0.0, 1.0]);
+            }
+        }
+        for i in 0..48 {
+            let k = b + i * 2;
+            ix.extend([k, k + 1, k + 3, k, k + 3, k + 2]);
+        }
+    }
+    let m = meshes.add(
+        Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, p)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, n)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+            .with_inserted_indices(Indices::U32(ix)),
+    );
+    let mut hs = vec![];
+    for snow in [false, true] {
+        let h = falls.add(Mat { base: base(), extension: Fall::new(&shared, Vec4::new(snow as u8 as f32, 0.0, 0.0, 0.0)) });
+        commands.spawn((Around::Fall(snow), Mesh3d(m.clone()), MeshMaterial3d(h.clone()), Transform::default(), Visibility::Hidden, NoFrustumCulling, NotShadowCaster, NotShadowReceiver));
+        hs.push(h);
+    }
+    commands.insert_resource(Falling([hs[0].clone(), hs[1].clone()]));
+}
+
+fn follow(c: Res<Climate>, eye: Res<crate::stream::Eye>, shelter: Res<Sheltered>, falling: Res<Falling>, mut falls: ResMut<Assets<Mat<Fall>>>, cam: Query<&Transform, (With<Camera3d>, Without<Around>)>, mut q: Query<(&Around, &mut Transform, &mut Visibility)>) {
+    let Some(at) = cam.iter().next() else { return };
+    for (a, mut t, mut v) in &mut q {
+        t.translation = at.translation;
+        if let Around::Fall(snow) = a {
+            let k = c.now[if *snow { 3 } else { 2 }];
+            v.set_if_neq(if k > 0.02 && !shelter.0 && at.translation.y < 1500.0 { Visibility::Visible } else { Visibility::Hidden });
+            // 내 속도까지 더한 방향으로 비스듬히 떨어진다
+            let fall = Vec3::NEG_Y * if *snow { 1.5 } else { 9.5 } + c.wind() * if *snow { 0.5 } else { 0.8 } - eye.vel.clamp_length_max(26.0) * 0.8;
+            t.rotation = Quat::from_rotation_arc(Vec3::NEG_Y, fall.normalize_or(Vec3::NEG_Y));
+            if k > 0.02 && let Some(mut m) = falls.get_mut(&falling.0[*snow as usize]) {
+                m.extension.ext = Vec4::new(*snow as u8 as f32, k, 0.0, 0.0);
+            }
+        }
+    }
+}
