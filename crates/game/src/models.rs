@@ -85,12 +85,15 @@ pub fn load(mut commands: Commands, shared: Res<Shared>, mut meshes: ResMut<Asse
         let (p, n, uv) = split(&f32s(&b[o..o + nv * 32]));
         let m = &b[o + nv * 32..o + nv * 33];
         let i = o + (nv * 33).next_multiple_of(4);
-        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, p)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, n)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, m.iter().map(|m| [*m as f32 / 255.0, 0.0, 0.0, 1.0]).collect::<Vec<_>>())
             .with_inserted_indices(Indices::U32(u32s(&b[i..i + ni * 4])));
+        // 거울은 보통 재질을 쓰므로 부위 번호를 넣지 않는다
+        if !k.ends_with("_mirror") {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, m.iter().map(|m| [*m as f32 / 255.0, 0.0, 0.0, 1.0]).collect::<Vec<_>>());
+        }
         parts.insert(k.clone(), meshes.add(small(mesh)));
     }
     let body = mats.add(Mat { base: StandardMaterial { clearcoat: 1.0, ..default() }, extension: Vehicle::new(&shared, Vec4::ZERO) });

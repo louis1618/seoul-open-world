@@ -24,7 +24,16 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 보이지 않게 된 잔물결은 거칠기로 옮긴다
     var s = surf(c, mix(0.075, 0.24, smoothstep(0.1, 5.0, fw)) * mix(0.85, 1.25, gust - 0.55), N); s.refl = 0.5;
     // 강변의 등불이 물에 길게 늘어진다
-    s.glow = c * SODIUM * w.lamps * 1.5;
+    s.glow = c * SODIUM * w.lamps * 0.6;
+    if w.lamps > 0.0 {
+        let V1 = normalize(V); let R = reflect(-V1, N); let az = atan2(R.x, R.z) * 34.0; let el = max(R.y, 0.0); var lit = vec3(0.0);
+        for (var i = 0; i < 2; i++) {
+            let u = az * (1.0 + f32(i) * 1.37) + f32(i) * 3.7; let id = floor(u); let h = hash2(vec2(id, 7.0 + f32(i))); let d = abs(fract(u) - 0.3 - 0.4 * h.x);
+            let tone = mix(mix(SODIUM, vec3(1.0, 0.93, 0.84), step(0.45, h.y)), select(vec3(1.0, 0.25, 0.18), vec3(0.45, 0.75, 1.0), h.x > 0.5), step(0.88, h.y));
+            lit += tone * smoothstep(0.30, 0.02, d) * step(0.35, h.y) * exp(-el * mix(9.0, 26.0, h.x)) * (0.4 + 1.4 * h.x);
+        }
+        s.glow += lit * w.lamps * 3.4 * pow(1.0 - max(dot(N, V1), 0.0), 3.0);
+    }
     s.base = mix(s.base, vec3(0.75, 0.80, 0.85), w.snow * 0.25 * smoothstep(0.55, 0.7, fbm(p * 0.05)));
     return shade(vin, front, s);
 }

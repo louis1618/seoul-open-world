@@ -39,7 +39,7 @@ pub struct Ctl {
 }
 
 #[derive(Default)]
-struct Hold {
+pub struct Hold {
     dir: IVec2,
     t: f32,
     steer: f32,
@@ -73,7 +73,7 @@ fn curve(v: Vec2, dead: f32) -> Vec2 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn read(time: Res<Time<Real>>, k: Res<ButtonInput<KeyCode>>, m: Res<ButtonInput<MouseButton>>, mv: Res<AccumulatedMouseMotion>, sc: Res<AccumulatedMouseScroll>, pads: Query<&Gamepad>, sense: Res<Sense>, script: Res<Script>, cur: Query<&bevy::window::CursorOptions>, mut c: ResMut<Ctl>, mut h: Local<Hold>) {
+pub fn read(time: Res<Time<Real>>, k: Res<ButtonInput<KeyCode>>, m: Res<ButtonInput<MouseButton>>, mv: Res<AccumulatedMouseMotion>, sc: Res<AccumulatedMouseScroll>, pads: Query<&Gamepad>, sense: Res<Sense>, script: Res<Script>, cur: Query<&bevy::window::CursorOptions>, mut c: ResMut<Ctl>, mut h: Local<Hold>) {
     use KeyCode::*;
     let dt = time.delta_secs().min(0.05);
     let was = c.pad;

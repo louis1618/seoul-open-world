@@ -66,6 +66,13 @@ impl Ui {
     pub fn say(&mut self, s: impl Into<String>) {
         self.toast = Some((s.into(), 0.0));
     }
+    /// 제목 화면의 배경을 고른다.
+    pub fn scene(&mut self, i: usize) {
+        (self.view, self.age) = (i, 0.0);
+    }
+    pub fn show(&mut self, s: Screen, p: &Player, cam: &CamState, map: &Map) {
+        enter(self, s, p, cam, map);
+    }
     pub fn open(&mut self, s: Screen) {
         if self.screen != s {
             if matches!(self.screen, Screen::Title | Screen::Play | Screen::Pause) {
@@ -112,6 +119,7 @@ struct Veil;
 enum Hud {
     Root,
     Drive,
+    Meter,
     Speed,
     Gear,
     Turn,
@@ -266,7 +274,7 @@ fn hud_tree(commands: &mut Commands, s: &Skin) {
                     c.spawn((Hud::TurnName, txt(s, 0, 19.0, "", Color::srgba(1.0, 1.0, 1.0, 0.85))));
                 });
             });
-            c.spawn(Node { column_gap: Val::Px(8.0), align_items: AlignItems::Baseline, ..default() }).with_children(|c| {
+            c.spawn((Hud::Meter, Node { column_gap: Val::Px(8.0), align_items: AlignItems::Baseline, ..default() })).with_children(|c| {
                 c.spawn((Hud::Speed, txt(s, 2, 70.0, "0", WHITE)));
                 c.spawn((Plain, txt(s, 1, 21.0, "km/h", Color::srgba(1.0, 1.0, 1.0, 0.8))));
                 c.spawn((Hud::Gear, txt(s, 1, 24.0, "", AMBER)));
@@ -302,12 +310,12 @@ fn hud_tree(commands: &mut Commands, s: &Skin) {
                 c.spawn((Hud::Slope, Node { width: Val::Px(13.0), height: Val::Px(13.0), left: Val::Px(0.5), top: Val::Px(48.0), ..abs.clone() }, UiTransform::from_rotation(Rot2::degrees(45.0)), BackgroundColor(AMBER)));
             });
         });
-        c.spawn((Hud::Prompt, Node { column_gap: Val::Px(12.0), ..line(150.0) })).with_children(|c| {
+        c.spawn((Hud::Prompt, Node { column_gap: Val::Px(12.0), ..line(176.0) })).with_children(|c| {
             cap(c, s, "F", Hud::PromptKey);
             c.spawn((Hud::PromptText, txt(s, 1, 25.0, "", WHITE)));
         });
-        c.spawn(line(206.0)).with_child((Hud::Toast, txt(s, 1, 25.0, "", WHITE)));
-        c.spawn(line(116.0)).with_child((Hud::Hint, txt(s, 0, 23.0, "", WHITE)));
+        c.spawn(line(226.0)).with_child((Hud::Toast, txt(s, 1, 25.0, "", WHITE)));
+        c.spawn(line(134.0)).with_child((Hud::Hint, txt(s, 0, 23.0, "", WHITE)));
         c.spawn((Node { left: Val::Px(64.0), top: Val::Px(52.0), ..abs.clone() },)).with_child((Hud::Note, txt(s, 2, 46.0, "", WHITE)));
     });
     // 사진 화면 도움말
@@ -945,8 +953,16 @@ fn hud(time: Res<Time<Real>>, mut ui: ResMut<Ui>, skin: Res<Skin>, save: Res<Sav
                     vis.set_if_neq(if play || ui.toast.is_some() && ui.screen == Screen::Photo { Visibility::Visible } else { Visibility::Hidden });
                 }
             }
-            Hud::Drive => set(*h, &mut n, show && (p.mode == Mode::Car || p.mode == Mode::Walk && turn.is_some()) && play),
-            Hud::Fly => set(*h, &mut n, show && air && play),
+            Hud::Drive => {
+                set(*h, &mut n, show && play && (p.mode == Mode::Car && !p.first || turn.is_some() && glide.is_none()));
+                // 계기판이 보이는 1인칭과 비행 중에는 방향만 위쪽에
+                let (a, b) = if air || p.mode == Mode::Car && p.first { (Val::Px(46.0), Val::Auto) } else { (Val::Auto, Val::Px(38.0)) };
+                if n.top != a {
+                    (n.top, n.bottom) = (a, b);
+                }
+            }
+            Hud::Meter => set(*h, &mut n, p.mode == Mode::Car && !p.first),
+            Hud::Fly => set(*h, &mut n, show && air && !p.first && play),
             Hud::Turn => set(*h, &mut n, turn.is_some()),
             Hud::TurnIcon => {
                 if let (Some(mut i), Some(t)) = (img, &turn) {
@@ -998,7 +1014,7 @@ fn hud(time: Res<Time<Real>>, mut ui: ResMut<Ui>, skin: Res<Skin>, save: Res<Sav
             }
             Hud::PromptKey => put(if ctl.pad { "Y".into() } else { "F".into() }),
             Hud::PromptText => put(p.near.unwrap_or("").into()),
-            Hud::LandName => put(glide.as_ref().map_or(String::new(), |(g, r)| format!("{} {}", r.name.split(' ').next().unwrap_or(""), far(g.dist.max(0.0))))),
+            Hud::LandName => put(glide.as_ref().map_or(String::new(), |(g, r)| format!("{} {}", r.airport, far(g.dist.max(0.0))))),
             Hud::Toast => {
                 put(ui.toast.as_ref().map_or(String::new(), |q| q.0.clone()));
                 alpha = ui.toast.as_ref().map(|q| fade(q.1, 3.4));
@@ -1026,6 +1042,9 @@ fn hud(time: Res<Time<Real>>, mut ui: ResMut<Ui>, skin: Res<Skin>, save: Res<Sav
 
 /// 처음 하는 일에만 한 줄씩 알려 준다.
 fn tips(time: Res<Time<Real>>, mut ui: ResMut<Ui>, mut save: ResMut<Save>, p: Res<Player>, ctl: Res<Ctl>) {
+    if save.off {
+        return;
+    }
     if ui.screen != Screen::Play || p.go.is_some() || p.veil > 0.1 {
         return;
     }

@@ -94,7 +94,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if m != 6 && m != 7 && m != 14 && m != 20 { let q = weather(s, w, gp, up, -1.0, N); let keep = s.rough; s = q; if coat > 0.0 || m == 5 { s.rough = mix(min(keep, 0.3), 0.75, w.snow * step(0.7, up)); } }
     var q = pbr_input_from_standard_material(vin, front);
     q.material.base_color = vec4(max(s.base, vec3(0.0)), 1.0); q.material.perceptual_roughness = clamp(s.rough, 0.045, 1.0); q.material.metallic = s.metal; q.material.reflectance = vec3(s.refl); q.material.emissive = vec4(s.glow, 1.0);
-    q.material.clearcoat = coat * (1.0 - w.snow * step(0.7, up)); q.material.clearcoat_perceptual_roughness = 0.06; q.N = s.n; q.clearcoat_N = s.n; q.diffuse_occlusion = min(q.diffuse_occlusion, vec3(s.occ)); q.specular_occlusion = min(q.specular_occlusion, s.occ);
+    q.material.clearcoat = coat * (1.0 - w.snow * step(0.7, up)); q.material.clearcoat_perceptual_roughness = 0.06; q.N = s.n; q.clearcoat_N = s.n; 
     if ext.x > 0.5 { // 비치는 유리
         let fr = pow(1.0 - abs(dot(N, V)), 4.0); q.material.base_color = vec4(vec3(0.012, 0.018, 0.018), clamp(0.10 + 0.75 * fr, 0.0, 0.92)); q.material.perceptual_roughness = 0.05; q.material.reflectance = vec3(0.6); q.material.clearcoat = 0.0; q.material.emissive = vec4(0.0);
         if w.rain > 0.05 { // 유리에 맺힌 빗방울
@@ -102,5 +102,5 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             q.N = normalize(N + vec3(d.x, d.y, 0.0) * a * 2.2); q.material.base_color = mix(q.material.base_color, vec4(0.35, 0.38, 0.40, 0.42), a * 0.8);
         }
     }
-    var o: FragmentOutput; o.color = apply_pbr_lighting(q); o.color = main_pass_post_lighting_processing(q, o.color); return o;
+    return finish(q, vin, w, s.occ);
 }

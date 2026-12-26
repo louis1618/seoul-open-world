@@ -144,8 +144,8 @@ struct Cabin {
 fn cabin(mode: Mode, kind: usize) -> Cabin {
     match (mode, kind) {
         (Mode::Plane, _) => Cabin { eye: Vec3::new(-0.27, 0.46, 0.10), seat: Vec3::new(-0.27, -0.20, 0.22), lean: 0.16, wheel: Vec3::new(-0.27, 0.03, -0.50), tilt: 0.0, feet: [Vec3::new(-0.36, -0.42, -0.62), Vec3::new(-0.18, -0.42, -0.62)] },
-        (_, 1) => Cabin { eye: Vec3::new(-0.37, 1.005 - 0.45, 0.27), seat: Vec3::new(-0.37, 0.40 - 0.45, 0.38), lean: 0.36, wheel: Vec3::new(-0.37, 0.655 - 0.45, -0.11), tilt: 0.36, feet: [Vec3::new(-0.46, 0.33 - 0.45, -0.52), Vec3::new(-0.27, 0.33 - 0.45, -0.54)] },
-        _ => Cabin { eye: Vec3::new(-0.37, 1.20 - 0.54, 0.22), seat: Vec3::new(-0.37, 0.57 - 0.54, 0.30), lean: 0.26, wheel: Vec3::new(-0.37, 0.765 - 0.54, -0.27), tilt: 0.40, feet: [Vec3::new(-0.46, 0.40 - 0.54, -0.60), Vec3::new(-0.27, 0.40 - 0.54, -0.64)] },
+        (_, 1) => Cabin { eye: Vec3::new(-0.37, 1.005 - 0.45, 0.27), seat: Vec3::new(-0.37, 0.40 - 0.45, 0.38), lean: 0.36, wheel: Vec3::new(-0.37, 0.625 - 0.45, -0.11), tilt: 0.36, feet: [Vec3::new(-0.46, 0.33 - 0.45, -0.52), Vec3::new(-0.27, 0.33 - 0.45, -0.54)] },
+        _ => Cabin { eye: Vec3::new(-0.37, 1.20 - 0.54, 0.22), seat: Vec3::new(-0.37, 0.57 - 0.54, 0.30), lean: 0.26, wheel: Vec3::new(-0.37, 0.745 - 0.54, -0.27), tilt: 0.40, feet: [Vec3::new(-0.46, 0.40 - 0.54, -0.60), Vec3::new(-0.27, 0.40 - 0.54, -0.64)] },
     }
 }
 
@@ -194,6 +194,11 @@ enum Bit {
 /// 전조등
 #[derive(Component)]
 struct Beam(f32);
+/// 거울 유리와 거울에 비칠 장면을 그리는 카메라
+#[derive(Component)]
+struct Glassy;
+#[derive(Component)]
+struct RearCam;
 #[derive(Resource)]
 struct Mine {
     body: Entity,
@@ -201,6 +206,7 @@ struct Mine {
     car: Entity,
     plane: Entity,
     kind: usize,
+    mirror: Handle<StandardMaterial>,
 }
 
 pub struct PlayerPlugin;
@@ -209,6 +215,7 @@ impl Plugin for PlayerPlugin {
         app.insert_resource(CamState { pos: DVec3::ZERO, rot: Quat::IDENTITY, fov: 60.0, yaw: 0.0, pitch: -0.12, still: 9.0, view: 0.0, dist: 5.0, chase: 0.0, from: None, blend: 1.0, noshake: false, wide: 0.0, bob: 0.0 })
             .add_systems(Startup, setup)
             .add_systems(Update, (travel, drive, camera).chain().in_set(Drive).in_set(Playing))
+            .add_systems(PostUpdate, mirrors.after(dress_up).before(bevy::camera::CameraUpdateSystems))
             .add_systems(PostUpdate, (dress_up, show).chain().after(Placing).before(Dressing));
     }
 }
@@ -228,13 +235,28 @@ pub fn new_player(world: &std::sync::Arc<seoul_world::World>) -> Player {
     }
 }
 
-fn setup(mut commands: Commands, models: Res<Models>) {
+fn setup(mut commands: Commands, models: Res<Models>, mut images: ResMut<Assets<Image>>, mut mats: ResMut<Assets<StandardMaterial>>) {
+    use bevy::render::render_resource::{TextureFormat, TextureUsages};
+    // 운전석 거울 셋이 나눠 쓰는 뒤쪽 화면
+    let mut img = Image::new_target_texture(1536, 384, TextureFormat::Rgba16Float, None);
+    img.texture_descriptor.usage |= TextureUsages::TEXTURE_BINDING;
+    let img = images.add(img);
+    let mirror = mats.add(StandardMaterial { unlit: true, base_color: Color::srgb(0.93, 0.95, 0.96), base_color_texture: Some(img.clone()), ..default() });
+    commands.spawn((
+        RearCam,
+        Camera3d::default(),
+        Camera { order: -1, is_active: false, ..default() },
+        bevy::camera::RenderTarget::Image(img.into()),
+        Projection::Perspective(PerspectiveProjection { fov: 0.50, near: 0.2, far: 5000.0, ..default() }),
+        Transform::default(),
+        rear_view(),
+    ));
     let body = people::spawn(&mut commands, 0, Wear::default());
     commands.entity(body).insert(Me);
     let part = |m: &str| (Mesh3d(models.get(m)), models.body.clone(), Transform::default());
     let umbrella = commands.spawn((part("umbrella"), MeshTag::new(rgb(40, 60, 92) as u32), Visibility::Hidden)).id();
     let car = commands.spawn((Transform::default(), Visibility::Hidden)).id();
-    build_car(&mut commands, &models, car, 0);
+    build_car(&mut commands, &models, &mirror, car, 0);
     let plane = commands
         .spawn((Transform::default(), Visibility::Hidden))
         .with_children(|c| {
@@ -248,7 +270,7 @@ fn setup(mut commands: Commands, models: Res<Models>) {
             beam(c, Vec3::new(0.36, -0.36, -2.0), 0.4, -0.10);
         })
         .id();
-    commands.insert_resource(Mine { body, umbrella, car, plane, kind: 0 });
+    commands.insert_resource(Mine { body, umbrella, car, plane, kind: 0, mirror });
 }
 #[derive(Component)]
 pub struct Me;
@@ -259,13 +281,14 @@ fn beam(c: &mut ChildSpawnerCommands, at: Vec3, k: f32, down: f32) {
         Transform::from_translation(at).looking_to(Vec3::new(0.0, down, -1.0), Vec3::Y),
     ));
 }
-fn build_car(commands: &mut Commands, models: &Models, root: Entity, kind: usize) {
+fn build_car(commands: &mut Commands, models: &Models, mirror: &Handle<StandardMaterial>, root: Entity, kind: usize) {
     let n = CARS[kind];
     let s = spec(kind);
     let paint = MeshTag::new(PAINTS[kind] as u32);
     commands.entity(root).despawn_related::<Children>().with_children(|c| {
         c.spawn((Mesh3d(models.get(n)), models.body.clone(), paint.clone(), Transform::default(), Bit::Car));
         c.spawn((Mesh3d(models.get(&format!("{n}_glass"))), models.glass.clone(), paint.clone(), Transform::default(), bevy::light::NotShadowCaster));
+        c.spawn((Mesh3d(models.get(&format!("{n}_mirror"))), MeshMaterial3d(mirror.clone()), Transform::default(), Visibility::Hidden, Glassy, bevy::light::NotShadowCaster));
         for i in 0..4 {
             c.spawn((Mesh3d(models.get(&format!("wheel_{n}"))), models.body.clone(), paint.clone(), Transform::default(), Bit::Wheel(i)));
             c.spawn((Mesh3d(models.get(if kind == 1 { "caliper_sport" } else { "caliper" })), models.body.clone(), paint.clone(), Transform::default(), Bit::Caliper(i)));
@@ -309,6 +332,60 @@ fn on_foot(w: &seoul_world::World, col: &mut Colliders, x: f32, z: f32) -> Vec3 
         }
     }
     Vec3::new(x, col.ground(x, z, w.height(x, z) + 0.6).y, z)
+}
+
+/// 도착해서 처음 보는 장면이 벽이 아니도록, 근처에서 앞이 트인 자리와 방향을 고른다.
+fn vantage(w: &seoul_world::World, col: &mut Colliders, x: f32, z: f32, want: Option<f32>) -> (Vec3, f32) {
+    const REACH: f32 = 75.0;
+    for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        col.ensure(x + a * REACH, z + b * REACH);
+    }
+    let open = |q: Vec3, yaw: f32, far: f32| -> f32 {
+        let (s, c) = yaw.sin_cos();
+        let mut d = 1.5;
+        while d < far {
+            let (px, pz) = (q.x + s * d, q.z - c * d);
+            if col.solid(px, q.y + 1.9 + d * 0.02, pz) || w.height(px, pz) > q.y + 2.0 + d * 0.04 {
+                break;
+            }
+            d += 1.5 + d * 0.06;
+        }
+        d.min(far)
+    };
+    let mut best: Option<(f32, Vec3, f32)> = None;
+    for i in 0..220 {
+        // 가운데부터 고르게 퍼지는 나선
+        let r = REACH * (i as f32 / 220.0).sqrt();
+        let (s, c) = (i as f32 * 2.399_963).sin_cos();
+        let (px, pz) = (x + c * r, z + s * r);
+        if col.cover(px, pz) & (32 | 128) != 0 {
+            continue;
+        }
+        let g = col.ground(px, pz, w.height(px, pz) + 0.6);
+        if !matches!(g.surface, Surface::Walk | Surface::Grass | Surface::Dirt) || g.deck || col.push_out(px, pz, g.y, 1.8, 1.0).is_some() {
+            continue;
+        }
+        let q = Vec3::new(px, g.y, pz);
+        let ray: [f32; 32] = std::array::from_fn(|k| open(q, k as f32 / 32.0 * std::f32::consts::TAU, 220.0));
+        for k in 0..32 {
+            let yaw = k as f32 / 32.0 * std::f32::consts::TAU;
+            let at = |d: i32| ray[(k as i32 + d).rem_euclid(32) as usize];
+            // 앞은 멀리 트이고 좌우에는 볼거리가 있으며 등 뒤에는 카메라가 설 자리가 있어야 한다
+            let front = at(0).min(220.0) * 0.5 + (at(-1) + at(1)).min(240.0) * 0.25;
+            let side = [-3, -2, 2, 3].iter().map(|d| if (8.0..90.0).contains(&at(*d)) { 6.0 } else { 0.0 }).sum::<f32>();
+            let back = if at(16) < 5.0 { 40.0 } else { 0.0 };
+            let turn = want.map_or(0.0, |y| (1.0 - (yaw - y).cos()) * 45.0);
+            let walk = if g.surface == Surface::Walk { 10.0 } else { 0.0 };
+            let v = front + side + walk - back - turn - r * 0.35;
+            if best.is_none_or(|b| v > b.0) {
+                best = Some((v, q, yaw));
+            }
+        }
+    }
+    match best {
+        Some((_, q, yaw)) => (q, yaw),
+        None => (on_foot(w, col, x, z), want.unwrap_or(0.0)),
+    }
 }
 
 /// 어둠 속에서 자리를 옮긴다: 걸음을 멈추게 하는 로딩 화면 대신 짧은 암전.
@@ -373,9 +450,9 @@ fn travel(time: Res<Time<Real>>, map: Res<Map>, tiles: Res<Tiles>, mut st: ResMu
             p.pilot = None;
             match mode {
                 Mode::Walk => {
-                    let q = on_foot(&w, &mut col.0, x as f32, z as f32);
-                    p.walker = Walker::new(q.as_dvec3(), yaw.unwrap_or(0.0));
-                    cam.yaw = yaw.unwrap_or(0.0);
+                    let (q, yaw) = vantage(&w, &mut col.0, x as f32, z as f32, yaw);
+                    p.walker = Walker::new(q.as_dvec3(), yaw);
+                    cam.yaw = yaw;
                     cam.pitch = -0.08;
                 }
                 Mode::Car => place_car(&mut p, &mut col, x, z, yaw),
@@ -779,9 +856,9 @@ fn camera(time: Res<Time>, c: Res<Ctl>, col: Res<Col>, mut p: ResMut<Player>, mu
             let track = if sp > 6.0 && v.dot(f) > 0.0 { seoul_sim::heading(v) } else { head };
             let goal = wrap(head + wrap(track - head) * 0.35);
             cam.chase = wrap(cam.chase + wrap(goal - cam.chase) * (1.0 - (-dt * if car { 5.5 } else { 3.2 }).exp()));
-            let (dist, up, fov) = if car { (5.3 + (sp * 0.050).min(2.6), 1.20, 58.0 + (sp * 0.32).min(17.0)) } else { (11.5 + (sp * 0.03).min(2.5), 1.9, 60.0 + (sp * 0.10).min(9.0)) };
+            let (dist, up, fov) = if car { (6.0 + (sp * 0.050).min(2.6), 0.98, 58.0 + (sp * 0.32).min(17.0)) } else { (11.5 + (sp * 0.03).min(2.5), 1.9, 60.0 + (sp * 0.10).min(9.0)) };
             let tip = if car { f.y.asin() * 0.75 } else { f.y.clamp(-0.9, 0.9).asin() * 0.8 };
-            let lift = if car { -0.135 } else { -0.13 };
+            let lift = if car { -0.15 } else { -0.13 };
             let rot = Quat::from_euler(EulerRot::YXZ, -(cam.chase + cam.yaw), (tip + lift + cam.pitch).clamp(-1.35, 1.2), 0.0);
             let pivot = pos + DVec3::Y * up;
             let want = (dist - cam.wide * 1.5).clamp(3.5, 22.0);
@@ -789,7 +866,7 @@ fn camera(time: Res<Time>, c: Res<Ctl>, col: Res<Col>, mut p: ResMut<Player>, mu
             cam.dist = if free < cam.dist { free } else { cam.dist + (free - cam.dist) * (1.0 - (-dt * 4.0).exp()) };
             third = (pivot + (rot * Vec3::Z * cam.dist).as_dvec3(), rot, fov);
             let cb = cabin(p.mode, p.kind);
-            let turn = Quat::from_euler(EulerRot::YXZ, -cam.yaw.clamp(-2.3, 2.3), (cam.pitch - if car { 0.05 } else { 0.03 }).clamp(-1.1, 0.9), 0.0);
+            let turn = Quat::from_euler(EulerRot::YXZ, -cam.yaw.clamp(-2.3, 2.3), (cam.pitch - if car { 0.09 } else { 0.03 }).clamp(-1.1, 0.9), 0.0);
             let lean = Vec3::new(cam.yaw.sin() * 0.10, 0.0, 0.0);
             first = (pos + (q * (cb.eye + lean)).as_dvec3(), q * turn, 66.0 + if car { (sp * 0.12).min(6.0) } else { 0.0 });
         }
@@ -821,12 +898,12 @@ fn camera(time: Res<Time>, c: Res<Ctl>, col: Res<Col>, mut p: ResMut<Player>, mu
 
 /// 내 몸과 탈것을 화면에 맞춘다.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn dress_up(mut commands: Commands, time: Res<Time>, o: Res<Origin>, models: Res<Models>, people: Res<People>, clim: Res<Climate>, mut st: ResMut<WorldState>, mut p: ResMut<Player>, cam: Res<CamState>, mut mine: ResMut<Mine>, mut body: Query<(&mut Body, &mut Visibility), With<Me>>, mut tf: Query<(&mut Transform, &mut Visibility), Without<Me>>, mut bits: Query<(&Bit, &mut Transform, &mut MeshTag, &ChildOf), (Without<Me>, Without<Body>)>, mut beams: Query<(&Beam, &mut SpotLight)>) {
+fn dress_up(mut commands: Commands, time: Res<Time>, o: Res<Origin>, models: Res<Models>, people: Res<People>, clim: Res<Climate>, mut st: ResMut<WorldState>, mut p: ResMut<Player>, cam: Res<CamState>, mut mine: ResMut<Mine>, mut body: Query<(&mut Body, &mut Visibility), With<Me>>, mut tf: Query<(&mut Transform, &mut Visibility), (Without<Me>, Without<Bit>)>, mut bits: Query<(&Bit, &mut Transform, &mut MeshTag, &ChildOf), (Without<Me>, Without<Body>)>, mut beams: Query<(&Beam, &mut SpotLight)>) {
     let dt = time.delta_secs();
     let p = &mut *p;
     if mine.kind != p.kind {
         mine.kind = p.kind;
-        build_car(&mut commands, &models, mine.car, p.kind);
+        build_car(&mut commands, &models, &mine.mirror, mine.car, p.kind);
     }
     let lit = p.lit(&st);
     let vis = |b: bool| if b { Visibility::Visible } else { Visibility::Hidden };
@@ -936,9 +1013,7 @@ fn dress_up(mut commands: Commands, time: Res<Time>, o: Res<Origin>, models: Res
     if let Ok((mut t, mut v)) = tf.get_mut(mine.umbrella) {
         v.set_if_neq(vis(held && !p.ghost));
         if held {
-            let h = b.bones[bone::R_HAND].translation;
-            let at = b.pos + (b.rot * (Vec3::from(h) + b.rot.inverse() * Vec3::Y * 0.05)).as_dvec3();
-            *t = Transform::from_translation(o.local(at)).with_rotation(b.rot * Quat::from_rotation_x(-0.10));
+            *t = Transform::from_translation(o.local(b.pos)).with_rotation(b.rot) * umbrella_at(&b.bones);
         }
     }
 }
@@ -948,6 +1023,26 @@ fn braking(p: &Player) -> bool {
 impl Player {
     fn gait_air(&self, people: &People, f: bool, pose: Pose) -> Pose {
         pose.mix(&people.clip(f, "run").at(0.18), 0.75)
+    }
+}
+/// 운전석에 앉아 있을 때만 거울에 뒤쪽을 비춘다.
+fn mirrors(o: Res<Origin>, p: Res<Player>, mut n: Local<u32>, mut cam: Query<(&mut Transform, &mut Camera), With<RearCam>>, mut glass: Query<&mut Visibility, With<Glassy>>, eye: Query<&Camera, (With<Cam>, Without<RearCam>)>) {
+    let on = p.mode == Mode::Car && p.inside > 0.5 && !p.ghost && eye.single().is_ok_and(|c| c.is_active);
+    *n = if on { *n + 1 } else { 0 };
+    for (mut t, mut c) in &mut cam {
+        // 한 프레임 걸러 그려 짐을 던다
+        let now = on && *n % 2 == 1;
+        if c.is_active != now {
+            c.is_active = now;
+        }
+        if on {
+            let (pos, q) = p.car.shown();
+            t.translation = o.local(pos) + q * Vec3::new(0.0, 0.62, p.car.spec.half_len + 0.1);
+            t.rotation = q * Quat::from_euler(EulerRot::YXZ, std::f32::consts::PI, -0.02, 0.0);
+        }
+    }
+    for mut v in &mut glass {
+        v.set_if_neq(if *n > 2 { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 fn show(o: Res<Origin>, cam: Res<CamState>, mut q: Query<(&mut Transform, &mut Projection), With<Cam>>) {

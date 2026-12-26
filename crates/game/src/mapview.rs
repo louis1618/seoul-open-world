@@ -14,13 +14,17 @@ pub struct Nav {
     pub name: String,
     find: Option<Task<Option<Route>>>,
     /// 길을 찾으면 바로 자동 주행
-    auto: bool,
+    pub auto: bool,
     off: f32,
     had: bool,
 }
 impl Nav {
     pub fn clear(&mut self) {
         (self.dest, self.find, self.auto, self.had) = (None, None, false, false);
+    }
+    pub fn set(&mut self, dest: [f32; 2], name: String) {
+        self.clear();
+        (self.dest, self.name) = (Some(dest), name);
     }
     pub fn busy(&self) -> bool {
         self.dest.is_some() && !self.had

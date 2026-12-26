@@ -60,9 +60,8 @@ fn main() {
         .insert_resource(stream::Eye { pos: DVec3::new(0.0, 60.0, 0.0), vel: Vec3::ZERO })
         .add_plugins((gfx::GfxPlugin, models::ModelsPlugin, people::PeoplePlugin, sky::SkyPlugin, stream::StreamPlugin, input::InputPlugin, player::PlayerPlugin, town::TownPlugin, ui::UiPlugin, mapview::MapPlugin, save::SavePlugin));
     if let Some(s) = shots {
-        app.insert_resource(s).add_systems(Startup, shot::setup).add_systems(PreUpdate, shot::run.after(bevy::input::InputSystems));
-    } else {
-        app.add_systems(Startup, |mut c: Commands| { c.spawn((player::Cam, Camera3d::default(), Projection::Perspective(PerspectiveProjection { near: 0.06, far: 300_000.0, ..default() }), Transform::default(), sky::view())); });
+        app.insert_resource(s).add_systems(Startup, shot::setup).add_systems(PreUpdate, shot::run.after(bevy::input::InputSystems).before(input::read)).add_systems(Update, shot::aim.after(player::Drive).after(ui::Steering));
     }
+    app.add_systems(Startup, |mut c: Commands| { c.spawn((player::Cam, bevy::camera::visibility::RenderLayers::layer(0), Camera3d::default(), Projection::Perspective(PerspectiveProjection { near: 0.06, far: 300_000.0, ..default() }), Transform::default(), sky::view())); });
     app.run();
 }

@@ -196,7 +196,7 @@ fn live(time: Res<Time>, map: Res<Map>, roads: Res<Roads>, tiles: Res<Tiles>, co
                 if (c.x - e.x).hypot(c.z - e.z) > 120.0 {
                     continue;
                 }
-                let mut r = Rng::new((q.x * 97.0 + q.z * 31.0) as u64 + t.tx as u64);
+                let mut r = Rng::new(((q.x * 97.0 + q.z * 31.0) as u64).wrapping_add(t.tx as u64));
                 let d = Vec2::new(q.ang.cos(), q.ang.sin());
                 let n = 2 + r.below(4);
                 for i in 0..n {
@@ -468,7 +468,7 @@ fn show_folk(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
         };
         let hand = |k: usize, up: Vec3| Transform::from_translation(o.local(b.pos + (b.rot * Vec3::from(b.bones[k].translation)).as_dvec3()) + up).with_rotation(b.rot);
         let colors = [rgb(30, 32, 36), rgb(36, 52, 92), rgb(150, 30, 36), rgb(214, 214, 210), rgb(44, 92, 78), rgb(226, 176, 40), rgb(116, 78, 142), rgb(24, 24, 26)];
-        hold(&mut f.umbrella, wet && d < 110.0, "umbrella", colors[(c.look >> 11) as usize & 7] as u32, hand(bone::R_HAND, Vec3::Y * 0.05) * Transform::from_rotation(Quat::from_rotation_x(-0.10)));
+        hold(&mut f.umbrella, wet && d < 110.0, "umbrella", colors[(c.look >> 11) as usize & 7] as u32, Transform::from_translation(o.local(b.pos)).with_rotation(b.rot) * people::umbrella_at(&b.bones));
         hold(&mut f.phone, phone && d < 9.0, "phone", 0, hand(bone::R_HAND, Vec3::Y * 0.09) * Transform::from_rotation(Quat::from_rotation_x(-0.7)));
     }
 }

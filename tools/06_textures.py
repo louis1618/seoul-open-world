@@ -49,34 +49,3 @@ for i in range(64):
     x, y = i % 32*64*S, (1536+i//32*256)*S; n, k = next((a.replace(" ", ""), b) for a, b in iter(shop, None) if len(a.replace(" ", "")) <= 6); bg, fg = pal(k); d.rectangle([x, y, x+64*S-1, y+256*S-1], fill=bg); m = len(n); z = min(50, int(236/m)); f = ft("ExtraBold", z*S)
     for j, c in enumerate(n): b = f.getbbox(c); d.text((x+32*S-(b[2]+b[0])/2, y+128*S+(j-m/2+.5)*z*1.04*S-(b[3]+b[1])/2), c, font=f, fill=fg)
 im.resize((2048, 2048), Image.LANCZOS).save(O+"signs.jpg", quality=92)
-# --- 나뭇잎: R 밝기, G 줄기 여부, B 색 변화, A 투명 ---
-N = 512; A = Image.new("RGBA", (N*4*2, N*2), (128, 0, 128, 0)); q = np.random.default_rng(5)
-def leaf(d, x, y, a, l, w, v, h):
-    c, s = math.cos(a), math.sin(a); pt = [(0, 0), (.25, .8), (.55, 1), (.85, .5), (1, 0), (.85, -.5), (.55, -1), (.25, -.8)]; d.polygon([(x+p*l*c-o*w*s, y+p*l*s+o*w*c) for p, o in pt], fill=(int(v*255), 0, int(h*255), 255))
-    d.line([(x, y), (x+l*c, y+l*s)], fill=(int(min(v*1.25, 1)*255), 0, int(h*255), 255), width=2)
-def tile(ix, iy, fn, w=N*2, h=N):
-    t = Image.new("RGBA", (w, h), (110, 0, 128, 0)); fn(ImageDraw.Draw(t), w, h); A.paste(t, (ix, iy))
-def broad(d, w, h):
-    for b in range(11):
-        a = b/11*math.tau+q.random()*.5; r = min(w, h)*(.26+.17*q.random()); ex, ey = w/2+math.cos(a)*r*w/h*.98, h/2+math.sin(a)*r; d.line([(w/2, h/2), (ex, ey)], fill=(90, 255, 128, 255), width=5)
-        for k in range(80):
-            t = .12+.9*k/38; s = q.normal(0, 16, 2); leaf(d, w/2+(ex-w/2)*t+s[0]*2, h/2+(ey-h/2)*t+s[1], q.random()*math.tau, 40+26*q.random(), 13+6*q.random(), .38+.5*q.random(), q.random())
-def pine(d, w, h):
-    for b in range(11):
-        a = b/11*math.tau+q.random()*.4; r = min(w, h)*(.3+.14*q.random()); ex, ey = w/2+math.cos(a)*r*w/h*.95, h/2+math.sin(a)*r; d.line([(w/2, h/2), (ex, ey)], fill=(80, 255, 128, 255), width=6)
-        for k in range(110):
-            t = .1+.92*q.random(); x, y = w/2+(ex-w/2)*t, h/2+(ey-h/2)*t; an = a+q.normal(0, .8); l = 34+24*q.random(); v = .35+.5*q.random(); d.line([(x, y), (x+math.cos(an)*l*1.6, y+math.sin(an)*l)], fill=(int(v*255), 0, int(q.random()*255), 255), width=3)
-def ibroad(d, w, h):
-    d.line([(w/2, h), (w/2, h*.5)], fill=(80, 255, 128, 255), width=int(w*.05))
-    for k in range(2600):
-        a = q.random()*math.tau; r = math.sqrt(q.random()); x, y = w/2+math.cos(a)*r*w*.45*(1+.1*math.sin(a*5)), h*.40+math.sin(a)*r*h*.37; v = .30+.5*(1-(y/h)/.8)+.16*q.random()-(.1 if x > w/2 else 0); leaf(d, x, y, q.random()*math.tau, 26, 9, min(max(v, .1), 1), q.random())
-def ipine(d, w, h):
-    d.line([(w/2, h), (w*.52, h*.1)], fill=(80, 255, 128, 255), width=int(w*.035))
-    for c in range(9):
-        cy = h*(.08+.68*c/8); rw = w*(.14+.30*(c/8)**.7); cx = w/2+q.normal(0, .05)*w
-        for k in range(1300): x = cx+q.uniform(-1, 1)*rw*(.6+.4*q.random()); y = cy+q.normal(0, .42)*h*.07; v = .3+.35*q.random()+.3*max(0, (cy-y)/(h*.07)); an = q.random()*math.tau; d.line([(x, y), (x+math.cos(an)*22, y+math.sin(an)*13)], fill=(int(min(v, 1)*255), 0, int(q.random()*255), 255), width=3)
-for i in (0, 1): tile(0, i*N, broad); tile(N*2, i*N, pine)
-tile(N*4, 0, ibroad, N*2, N*2); tile(N*6, 0, ipine, N*2, N*2)
-A = A.resize((2048, 512), Image.LANCZOS); a = np.asarray(A).copy()
-# 투명한 곳의 색을 주변 잎 색으로 채워 테두리가 어두워지지 않게
-b = np.asarray(Image.fromarray(a).filter(ImageFilter.BoxBlur(6))).copy(); m = a[..., 3] < 20; a[m, :3] = (130, 0, 128); Image.fromarray(a).save(O+"leaves.png")

@@ -404,6 +404,15 @@ pub fn hold_umbrella(p: &People, female: bool, pose: &mut Pose, time: f32) {
     let c = p.clip(female, "umbrella");
     pose.layer(&c.at(time / c.secs()), bone::R_CLAV..bone::R_HAND + 1, 1.0);
 }
+/// 우산이 놓일 자리: 손에서 시작해 머리 바로 위로 기울인다. 몸 좌표계.
+pub fn umbrella_at(bones: &[Affine3A; N]) -> Transform {
+    let hand = Vec3::from(bones[bone::R_HAND].translation) + Vec3::Y * 0.05;
+    let head = Vec3::from(bones[bone::HEAD].translation);
+    let over = Vec3::new(head.x + (hand.x - head.x) * 0.22, (head.y + 0.36).max(hand.y + 0.70), head.z - 0.06);
+    let mut d = over - hand;
+    d.y = d.y.max(0.62);
+    Transform::from_translation(hand).with_rotation(Quat::from_rotation_arc(Vec3::Y, d.normalize()))
+}
 /// 땅바닥에 앉은 자세 (무릎을 세우고).
 pub fn sit_down(p: &People, who: usize, time: f32) -> [Affine3A; N] {
     let c = p.clip(p.who[who].female, "sit");

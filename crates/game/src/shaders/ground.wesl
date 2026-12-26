@@ -62,7 +62,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     var s = surf(c, clamp(rough * (0.6 + 0.5 * b.z), 0.3, 1.0), ground_normal(N, b.xy, 0.7 * near));
     s.refl = 0.35;
     let town = 1.0 - clamp(green, 0.0, 1.0);
-    s.glow = c * street_glow(w, 0.0) * select(0.75 * town + 0.06, 0.02, ext.w > 1.5);
+    s.glow = c * street_glow(w, 0.0) * select(0.75 * town + 0.22, 0.03, ext.w > 1.5);
     // 먼 시가지의 불빛 알갱이
     if ext.w > 0.5 && ext.w < 1.5 && w.night > 0.0 { s.glow += SODIUM * town * w.night * step(0.86, hash1(floor(gp / 14.0))) * 9.0 * smoothstep(2500.0, 7000.0, dist); }
     return shade(vin, front, weather(s, w, gp, N.y, -0.2, N));

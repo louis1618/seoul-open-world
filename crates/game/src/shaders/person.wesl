@@ -1,19 +1,20 @@
+import bevy_pbr::render::pbr_bindings::{base_color_texture, base_color_sampler};
 import bevy_pbr::render::mesh_functions::get_tag;
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let tag = get_tag(vin.instance_index); let gp = vin.world_position.xz + w.origin; var q = pbr_input_from_standard_material(vin, front);
-    let kind = i32(round(vin.color.b * 2.0)); var c = q.material.base_color.rgb;
+    let kind = i32(round(vin.color.b * 2.0)); let tx = textureSample(base_color_texture, base_color_sampler, vin.uv); var c = tx.rgb;
     var up = array<vec3<f32>, 8>(vec3(1.0), vec3(0.09, 0.10, 0.12), vec3(0.80, 0.78, 0.74), vec3(0.20, 0.28, 0.42), vec3(0.36, 0.33, 0.28), vec3(0.42, 0.16, 0.14), vec3(0.18, 0.27, 0.20), vec3(0.55, 0.44, 0.34));
     var dn = array<vec3<f32>, 4>(vec3(1.0), vec3(0.055, 0.06, 0.075), vec3(0.40, 0.36, 0.29), vec3(0.12, 0.17, 0.27));
     var coat = array<vec3<f32>, 8>(vec3(0.013, 0.014, 0.016), vec3(0.013, 0.014, 0.016), vec3(0.55, 0.54, 0.51), vec3(0.28, 0.24, 0.18), vec3(0.02, 0.03, 0.06), vec3(0.05, 0.07, 0.05), vec3(0.16, 0.16, 0.17), vec3(0.20, 0.05, 0.05));
-    var um = q.material.base_color.a;
+    var um = tx.a;
     if kind == 0 {
         // 같은 사람이라도 옷 색을 달리한다
         let lum = dot(c, vec3(0.3, 0.59, 0.11)); let a = up[tag & 7u]; let b = dn[(tag >> 3u) & 3u];
         if (tag & 7u) != 0u { c = mix(c, a * (0.35 + lum * 2.6), vin.color.r * (1.0 - vin.color.g) * 0.88); }
         if ((tag >> 3u) & 3u) != 0u { c = mix(c, b * (0.45 + lum * 2.2), vin.color.r * vin.color.g * 0.88); }
         q.material.base_color = vec4(c, um); q.material = q.material; q.material.perceptual_roughness = mix(0.52, 0.86, vin.color.r); q.material.reflectance = vec3(mix(0.42, 0.3, vin.color.r));
-        q.material.base_color = alpha_discard(q.material, q.material.base_color);
+        q.material.base_color = alpha_discard(q.material.flags, q.material.alpha_cutoff, q.material.base_color);
     } else if kind == 1 { c = select(vec3(0.80, 0.82, 0.84), vec3(0.02), ((tag >> 8u) & 1u) != 0u); q.material.base_color = vec4(c, 1.0); q.material.perceptual_roughness = 0.9; }
     else { c = coat[(tag >> 5u) & 7u]; q.material.base_color = vec4(c * (0.8 + 0.3 * vnoise(vec2(vin.world_position.y * 30.0, gp.x * 14.0))), 1.0); q.material.perceptual_roughness = 0.48; }
     let N = q.N; let base = q.material.base_color.rgb;
@@ -23,5 +24,5 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if kind == 0 { let sk = 1.0 - vin.color.r; q.N = normalize(mix(N, normalize(vin.world_normal) * select(-1.0, 1.0, front), sk * 0.25)); glow += base * vec3(0.10, 0.03, 0.015) * sk * dot(w.amb, vec3(0.33)) * 0.5; }
     let sn = w.snow * step(0.55, w.snow) * smoothstep(0.55, 0.9, N.y) * 0.5 * step(1.0, f32(kind)); q.material.base_color = vec4(mix(q.material.base_color.rgb, vec3(0.85), sn), q.material.base_color.a);
     q.material.emissive = vec4(glow, 1.0);
-    var o: FragmentOutput; o.color = apply_pbr_lighting(q); o.color = main_pass_post_lighting_processing(q, o.color); return o;
+    return finish(q, vin, w, 1.0);
 }

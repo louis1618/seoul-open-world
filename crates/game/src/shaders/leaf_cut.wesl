@@ -1,0 +1,13 @@
+// 잎 그림을 자르는 규칙. 색 단계와 깊이 단계가 똑같이 써야 테두리가 남지 않는다
+fn leaf_uv(uv: vec2<f32>, gp: vec2<f32>, time: f32, wind: f32) -> vec2<f32> {
+    let a = sin(gp.x * 0.9 + time * 1.7) + sin(gp.y * 1.3 - time * 2.3) * 0.7;
+    return uv + vec2(a, a * 0.5) * 0.0012 * (0.4 + wind);
+}
+// 눈앞을 가리는 잎과 옆날만 보이는 잎은 점점이 사라진다
+fn leaf_gone(alpha: f32, wp: vec3<f32>, eye: vec3<f32>, px: vec2<f32>) -> bool {
+    let d = wp - eye; let l = max(length(d), 1e-3); let n = cross(dpdx(wp), dpdy(wp));
+    let face = abs(dot(n, d)) / max(length(n) * l, 1e-12);
+    let keep = smoothstep(0.9, 3.0, l) * smoothstep(0.05, 0.24, face);
+    let h = fract(52.9829189 * fract(dot(floor(px), vec2(0.06711056, 0.00583715))));
+    return alpha < 0.42 || h > keep;
+}

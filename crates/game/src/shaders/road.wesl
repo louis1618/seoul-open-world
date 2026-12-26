@@ -128,7 +128,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let k = k0 + f32(i); let side = select(select(-1.0, 1.0, fract(k * 0.5) < 0.25), 1.0, oneway);
             let d = vec2(x - side * (half - 1.4), y - 11.2 - k * 32.0); let r = dot(d, d) / 75.0; g += 1.0 / ((1.0 + r) * (1.0 + r));
         }
-        s.glow += s.base * SODIUM * w.lamps * (1.6 + 15.0 * g);
+        s.glow += s.base * SODIUM * w.lamps * (1.6 + 15.0 * g) * mix(1.0, 3.2, smoothstep(150.0, 900.0, dist));
     } else if m != 11 && m != 10 && m != 8 { s.glow += s.base * street_glow(w, 0.0) * select(0.55, 1.3, m == 15); }
     // 멀리 있는 큰길의 차들: 가까워지면 실제 교통으로 바뀐다
     if m <= 4 && lanes >= 1.0 && dist > 420.0 && w.snow < 2.0 {

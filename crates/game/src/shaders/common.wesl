@@ -2,9 +2,11 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
-    mesh_view_bindings::view,
+    mesh_view_bindings::{view, lights},
+    pbr_lighting::F_AB,
     pbr_types::PbrInput,
 };
+@if(SCREEN_SPACE_AMBIENT_OCCLUSION) import bevy_pbr::render::mesh_view_bindings::screen_space_ambient_occlusion_texture;
 
 // 모든 재질이 함께 쓰는 세상 상태 (엔진에서 매 프레임 채운다)
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var par: texture_2d<f32>;
@@ -104,6 +106,37 @@ fn weather(s0: Surf, w: World, p: vec2<f32>, up: f32, puddle: f32, geo: vec3<f32
     s.glow *= 1.0 - sn * 0.4;
     return s;
 }
+// 도시 불빛이 번진 밤하늘
+fn night_sky(w: World, y: f32) -> vec3<f32> {
+    return mix(vec3(0.075, 0.115, 0.225), vec3(0.72, 0.55, 0.42), exp(-max(y, 0.0) * 7.0)) * mix(1.0, 1.9, w.cloud);
+}
+// 흐린 날과 밤에 반사로 보이는 하늘. 지평선 가까이는 건물에 가려 어둡다
+fn sky_at(w: World, d: vec3<f32>) -> vec3<f32> {
+    let day = w.amb * mix(0.26, 0.95, smoothstep(-0.10, 0.50, d.y));
+    return mix(day, night_sky(w, d.y) * mix(0.35, 1.0, smoothstep(-0.05, 0.12, d.y)), w.night);
+}
+// 빛 계산의 마지막 단계. 정점 색은 표식으로 쓰므로 엔진이 그 색으로 구한 차폐를 버리고 다시 구한다
+fn finish(q0: PbrInput, vin: VertexOutput, w: World, occ: f32) -> FragmentOutput {
+    var q = q0; var a = 1.0;
+    @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { a = textureLoad(screen_space_ambient_occlusion_texture, vec2<i32>(vin.position.xy - view.viewport.xy), 0).r; }
+    let c = q.material.base_color.rgb; let m = q.material.metallic;
+    q.diffuse_occlusion = min(max(vec3(a), ((a * (2.0404 * c - 0.3324) + (-4.7951 * c + 0.6417)) * a + (2.7552 * c + 0.6903)) * a), vec3(occ));
+    q.specular_occlusion = min(q.specular_occlusion, occ);
+    // 고른 주변광은 비스듬한 면을 하늘보다 희게 만든다: 흐린 날과 밤에는 그 몫을 빼고 실제 하늘을 비춘다
+    let k = max(clamp((w.cloud - 0.35) / 0.65, 0.0, 1.0), w.night);
+    if k > 0.0 {
+        let nv = max(dot(q.N, q.V), 1e-4); let r = q.material.perceptual_roughness; let ab = F_AB(r, nv);
+        let f0 = mix(0.16 * q.material.reflectance * q.material.reflectance, c, m); let f = f0 * ab.x + ab.y;
+        let flat_ = f * clamp(dot(f0, vec3(16.5)), 0.0, 1.0) * lights.ambient_color.rgb * q.diffuse_occlusion;
+        let so = min(occ, a); var add = f * sky_at(w, normalize(mix(reflect(-q.V, q.N), q.N, r * r))) * so - flat_;
+        if q.material.clearcoat > 0.0 { let cb = F_AB(0.08, max(dot(q.clearcoat_N, q.V), 1e-4)); add += q.material.clearcoat * (0.04 * cb.x + cb.y) * sky_at(w, reflect(-q.V, q.clearcoat_N)) * so; }
+        q.material.emissive = vec4(q.material.emissive.rgb + add * k * q.material.base_color.a, 1.0); q.specular_occlusion *= 1.0 - k;
+    }
+    var o: FragmentOutput;
+    o.color = apply_pbr_lighting(q);
+    o.color = main_pass_post_lighting_processing(q, o.color);
+    return o;
+}
 fn shade(vin: VertexOutput, front: bool, s: Surf) -> FragmentOutput {
     var q = pbr_input_from_standard_material(vin, front);
     q.material.base_color = vec4(max(s.base, vec3(0.0)), 1.0);
@@ -113,12 +146,7 @@ fn shade(vin: VertexOutput, front: bool, s: Surf) -> FragmentOutput {
     q.material.emissive = vec4(s.glow, 1.0);
     q.N = s.n;
     q.clearcoat_N = s.n;
-    q.diffuse_occlusion = min(q.diffuse_occlusion, vec3(s.occ));
-    q.specular_occlusion = min(q.specular_occlusion, s.occ);
-    var o: FragmentOutput;
-    o.color = apply_pbr_lighting(q);
-    o.color = main_pass_post_lighting_processing(q, o.color);
-    return o;
+    return finish(q, vin, world(), s.occ);
 }
 // 가로등이 도로변에 뿌리는 빛 (cd/m2 기준 반사 밝기의 근사)
 const SODIUM: vec3<f32> = vec3<f32>(1.0, 0.80, 0.56);

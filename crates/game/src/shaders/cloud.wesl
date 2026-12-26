@@ -8,8 +8,12 @@ fn dens(p: vec2<f32>, cover: f32) -> f32 {
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let eye = view.world_position; let V = normalize(vin.world_position.xyz - eye); var o: FragmentOutput;
+    if ext.x > 0.5 { // 거울 속 하늘 바탕
+        let e = exp(-max(V.y, 0.0) * 5.0); let l = dot(w.amb, vec3(0.33)); let up = dot(w.sun, vec3(0.33)) * 0.03 * (1.0 - w.cloud);
+        o.color = vec4(mix(mix(w.amb * vec3(0.55, 0.80, 1.20), vec3(l) * vec3(1.0, 1.02, 1.04) + up, e), night_sky(w, V.y), w.night) * view.exposure, 1.0); return o;
+    }
     // 밤하늘에 번지는 도시의 불빛
-    let glow = mix(vec3(0.085, 0.100, 0.165), vec3(0.80, 0.55, 0.37), exp(-max(V.y, 0.0) * 5.5)) * mix(1.0, 1.7, w.cloud); let va = w.night * 0.96 * smoothstep(-0.10, 0.0, V.y);
+    let glow = night_sky(w, V.y); let va = w.night * 0.96 * smoothstep(-0.10, 0.0, V.y);
     var a = 0.0; var c = vec3(0.0);
     let H = mix(2100.0, 1300.0, w.cloud); let up = H - eye.y; let t = up / V.y;
     if t > 0.0 && t < 90000.0 && abs(V.y) > 0.004 {

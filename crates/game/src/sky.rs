@@ -108,7 +108,7 @@ impl Plugin for SkyPlugin {
             .insert_resource(ClearColor(Color::BLACK))
             .add_systems(Startup, setup)
             .add_systems(PostStartup, curtains)
-            .add_systems(Update, (advance, light).chain())
+            .add_systems(Update, ((advance, light).chain(), lend_sky))
             .add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
     }
 }
@@ -155,6 +155,27 @@ pub fn view() -> impl Bundle {
     )
 }
 
+/// 거울용 카메라: 하늘과 노출은 같고 후처리는 하지 않는다.
+pub fn rear_view() -> impl Bundle {
+    (
+        Hdr,
+        Msaa::Off,
+        Exposure { ev100: 13.0 },
+        Tonemapping::None,
+        bevy::core_pipeline::tonemapping::DebandDither::Disabled,
+        AmbientLight { color: Color::srgb(1.0, 0.86, 0.68), brightness: 0.0, ..default() },
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, 5]),
+    )
+}
+/// 거울용 카메라에 주 카메라가 받은 하늘빛을 나눠 준다. 대기 계산을 두 번 하지 않아도 되고, 서로의 계산 결과를 덮어쓰지도 않는다.
+fn lend_sky(mut commands: Commands, main: Query<&EnvironmentMapLight, With<AtmosphereSettings>>, rear: Query<Entity, (With<Camera3d>, Without<AtmosphereSettings>, Without<EnvironmentMapLight>)>) {
+    if let Ok(m) = main.single() {
+        for e in &rear {
+            commands.entity(e).insert(m.clone());
+        }
+    }
+}
+
 fn advance(time: Res<Time>, mut c: ResMut<Climate>, mut st: ResMut<WorldState>) {
     let dt = time.delta_secs();
     c.clock += dt as f64;
@@ -180,7 +201,7 @@ fn advance(time: Res<Time>, mut c: ResMut<Climate>, mut st: ResMut<WorldState>) 
 }
 
 #[allow(clippy::type_complexity)]
-fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut media: ResMut<Assets<ScatteringMedium>>, mut sun: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Sun>>, mut cam: Query<(&mut Exposure, &mut AmbientLight, &mut AtmosphereEnvironmentMapLight)>) {
+fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut media: ResMut<Assets<ScatteringMedium>>, mut sun: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Sun>>, mut cam: Query<(&mut Exposure, &mut AmbientLight)>) {
     if (air.haze / c.now[0]).ln().abs() > 0.06 {
         air.haze = c.now[0];
         if let Some(mut m) = media.get_mut(&air.medium) {
@@ -202,7 +223,7 @@ fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut 
     }
     // 눈이 어둠에 적응하듯 해 높이에 맞춘 노출
     let s = d.y.asin().to_degrees();
-    let pts = [(-90.0, 3.0), (-10.0, 3.1), (-6.0, 5.4), (-2.0, 8.8), (2.0, 11.4), (10.0, 12.9), (30.0, 13.7), (90.0, 14.0)];
+    let pts = [(-90.0, 2.7), (-10.0, 2.8), (-6.0, 5.2), (-2.0, 8.8), (2.0, 11.4), (10.0, 12.9), (30.0, 13.7), (90.0, 14.0)];
     let mut ev = pts[7].1;
     for w in pts.windows(2) {
         if s >= w[0].0 && s <= w[1].0 {
@@ -216,18 +237,18 @@ fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut 
     let tau = Vec3::new(0.055, 0.115, 0.25) + Vec3::splat(0.004 * c.now[0]);
     let vis = smooth(-0.035, 0.02, d.y);
     st.sun = Vec3::new((-tau.x * mass).exp(), (-tau.y * mass).exp(), (-tau.z * mass).exp()) * 115_000.0 * vis + Vec3::new(0.34, 0.5, 1.0) * 1.2 * night;
-    let sky = ev.exp2() * (0.36 + 0.24 * cloud) * (1.0 - night) + 0.10 * night;
+    let sky = ev.exp2() * (0.36 + 0.50 * cloud) * (1.0 - night) + 0.10 * night;
     st.amb = Vec3::new(0.62, 0.76, 1.0).lerp(Vec3::new(0.90, 0.96, 1.0), cloud) * sky;
     st.cloud = c.now[1];
     let h = Vec2::new(d.x, d.z).normalize_or_zero() * (0.45 + 0.55 * (1.0 - el));
     let go = (c.clock % 200_000.0) as f32 * 9.0;
     st.drift = Vec4::new(-0.86 * go, -0.51 * go, h.x, h.y);
-    for (mut e, mut a, mut env) in &mut cam {
+    for (mut e, mut a) in &mut cam {
         e.ev100 = ev;
         // 하늘빛만으로는 그늘이 새파래서, 햇빛이 땅과 벽에 되비친 빛을 더한다
-        a.brightness = night * 1.5 + (1.0 - night) * (d.y.max(0.0) + 0.05) * 6800.0 * (1.0 + 0.25 * cloud);
-        a.color = if night > 0.5 { Color::srgb(1.0, 0.84, 0.66) } else { Color::srgb(1.0, 0.92 + 0.06 * cloud, 0.80 + 0.18 * cloud) };
-        env.intensity = 1.0;
+        let clear = (d.y.max(0.0) + 0.05) * 6800.0;
+        a.brightness = night * 2.0 + (1.0 - night) * (clear + (ev.exp2() - clear) * cloud);
+        a.color = if night > 0.5 { Color::srgb(0.90, 0.90, 1.0) } else { Color::srgb(1.0, 0.92 + 0.06 * cloud, 0.80 + 0.18 * cloud) };
     }
 }
 
@@ -254,6 +275,9 @@ fn curtains(mut commands: Commands, shared: Res<Shared>, mut meshes: ResMut<Asse
     let base = || StandardMaterial { alpha_mode: AlphaMode::Blend, unlit: true, double_sided: true, cull_mode: None, ..default() };
     let dome = Sphere::new(60_000.0).mesh().ico(5).unwrap();
     commands.spawn((Around::Cloud, Mesh3d(meshes.add(dome)), MeshMaterial3d(clouds.add(Mat { base: StandardMaterial { depth_bias: -1000.0, ..base() }, extension: Cloud::new(&shared, Vec4::ZERO) })), Transform::default(), NoFrustumCulling, NotShadowCaster, NotShadowReceiver));
+    // 거울에만 보이는 하늘 바탕
+    let dome = Sphere::new(2_400.0).mesh().ico(4).unwrap();
+    commands.spawn((Around::Cloud, Mesh3d(meshes.add(dome)), MeshMaterial3d(clouds.add(Mat { base: StandardMaterial { depth_bias: -2000.0, ..base() }, extension: Cloud::new(&shared, Vec4::X) })), Transform::default(), NoFrustumCulling, NotShadowCaster, NotShadowReceiver, bevy::camera::visibility::RenderLayers::layer(5)));
     let (mut p, mut n, mut uv, mut col, mut ix) = (vec![], vec![], vec![], vec![], vec![]);
     for r in [2.6f32, 4.4, 7.2, 11.5] {
         let b = p.len() as u32;

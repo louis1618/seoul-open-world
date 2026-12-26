@@ -1,6 +1,7 @@
 """자동차, 버스, 트럭, 비행기 모델. 앞=-z, 오른쪽=+x, 위=+y, 바닥 y=0에서 만들고 저장할 때 무게중심으로 옮긴다."""
 import sys, numpy as np
 from meshkit import *
+MIRROR = 26
 OUT = "/home/user/seoul-open-world/assets/models/vehicles.bin"
 Q_ = 1.0   # 세밀도: 멀리서 쓰는 모델은 낮춘다
 
@@ -95,18 +96,19 @@ def steering():
     for a in (0, np.pi): p.box((np.cos(a)*.115, .0, -.012), (.06, .017, .010), PLASTIC, .008)
     p.box((0, -.10, -.012), (.018, .075, .010), ALLOY, .008); p.box((0, 0, .003), (.02, .012, .002), ALLOY); return p
 
-def interior(p, cowl, belt, w, floor, roof_y, rear=True, seats=(0.18, 1.02), sport=False):
+def interior(p, cowl, belt, w, floor, roof_y, rear=True, seats=(0.18, 1.02), sport=False, edge=None):
     """대시보드, 바닥, 좌석, 가운데 콘솔. cowl: 앞유리 아래 (z,y)"""
     z0, y0 = cowl; zd = z0+.42; a = np.linspace(-1, 1, 25); prof = [(z0-.05, y0-.03), (z0+.10, y0-.005), (z0+.26, y0-.02), (zd-.03, y0-.055), (zd, y0-.10), (zd-.01, y0-.22), (zd-.06, y0-.32), (zd-.12, y0-.52), (zd-.14, floor+.02)]
-    P = np.array([[[w*q, y-.012*abs(q)**2, z+.05*q*q] for q in a] for z, y in prof]); p.grid(P, DARK, flip=True, smooth=35); n = np.cross(P[1, 0]-P[0, 0], P[0, 1]-P[0, 0])
-    p.box((-.37, y0-.045, zd-.10), (.17, .032, .10), DARK, .03)            # 계기판 덮개
-    q = np.array([[[-.37+s*.145, y0-.068-.10*t, zd+.008-.012*t] for s in (-1, 1)] for t in (0, 1)]); p.grid(q, SCREEN, uv=[[[0, 0], [1, 0]], [[0, 1], [1, 1]]], smooth=5)
+    P = np.array([[[w*q, y-.012*abs(q)**2, z+.05*q*q] for q in a] for z, y in prof]); zc, yc, zr, yr, xr = edge[:5]; p.grid(np.concatenate([[[[xr*1.04*q, yc+(yr-yc)*q*q-.003, zc+(zr-zc)*q*q-.025] for q in a]], P[:1]]), PLASTIC, smooth=35); p.grid(P[:5], DARK, smooth=35); p.grid(P[4:], DARK if sport else LIGHTIN, smooth=35); p.tube(P[4]+[0, -.004, .002], .0045, REDP if sport else ALLOY, 6)
+    # 핸들 위로 보이게 세운 화면 계기판
+    c, s_ = np.cos(.18), np.sin(.18); M = np.array([[1, 0, 0], [0, c, s_], [0, -s_, c]]); p.box((-.37, y0+.010, zd-.006), (.158, .060, .008), GLOSS, .007, M); p.box((-.37, y0+.074, zd-.004), (.166, .0045, .030), DARK, .004); p.box((-.37, y0-.030, zd-.050), (.13, .035, .045), DARK, .02)
+    q = np.array([[[-.37+s*.150, y0+.062-.104*t, zd-.0055+.019*t] for s in (-1, 1)] for t in (0, 1)]); p.grid(q, SCREEN, uv=[[[0, 0], [1, 0]], [[0, 1], [1, 1]]], smooth=5)
     q = np.array([[[s*.135, y0-.045-.135*t, zd+.014+.02*t] for s in (-1, 1)] for t in (0, 1)]); p.grid(q, SCREEN, uv=[[[2, 0], [3, 0]], [[2, 1], [3, 1]]], smooth=5); p.box((0, y0-.112, zd+.002), (.145, .076, .010), GLOSS, .006)
     for x in (-w+.12, -.18, .18, w-.12):
         p.box((x, y0-.125, zd+.0), (.055, .024, .008), GLOSS, .005)
         for k in range(3): p.box((x, y0-.139+k*.014, zd+.009), (.05, .0022, .002), ALLOY)
     p.box((0, floor+.20, z0+1.02), (.115, .17, .55), DARK, .04); p.box((0, floor+.385, z0+.86), (.032, .045, .032), GLOSS, .02); p.box((0, floor+.41, z0+1.30), (.10, .03, .20), LIGHTIN, .03)
-    P = np.array([[[-w, floor, z0-.1], [w, floor, z0-.1]], [[-w, floor, z0+3.0 if rear else z0+2.0], [w, floor, z0+3.0 if rear else z0+2.0]]]); p.grid(P, DARK)
+    P = np.array([[[-w-.07, floor, z0-.1], [w+.07, floor, z0-.1]], [[-w-.07, floor, z0+3.0 if rear else z0+2.0], [w+.07, floor, z0+3.0 if rear else z0+2.0]]]); p.grid(P, DARK)
     for x in (-.37, .37): seat(p, x, seats[0], floor-.02, DARK, .80 if sport else .97)
     if rear: p.box((0, floor+.28, seats[1]+.05), (w-.22, .085, .26), DARK, .06); c, s = np.cos(.36), np.sin(.36); p.box((0, floor+.62, seats[1]+.30), (w-.20, .30, .07), DARK, .06, np.array([[1, 0, 0], [0, c, -s], [0, s, c]]))
     p.box((0, roof_y-.10, z0+.62), (.115, .034, .012), GLOSS, .01); p.tube([(0, roof_y-.075, z0+.60), (0, roof_y-.02, z0+.52)], .008, PLASTIC)   # 거울
@@ -176,7 +178,7 @@ def common(p, b, spec):
     for poly, mat, off in spec["side"]:
         r = Part(); patch(r, lambda a, t: s_(b.u_at(a), t), [q[0] for q in poly], [q[1] for q in poly], mat, off, n=(8, 4)); p.add(r); p.add(r, mirror=True)
     for end, t, w in spec["plates"]:
-        c = b.face(end, 0., t); q = np.array([[c+[s*w, -h, end*.008] for s in (-1, 1)] for h in (.0, .11)]); p.grid(q, PLATE, flip=end < 0, uv=[[[0, 0], [1, 0]], [[0, 1], [1, 1]]] if end > 0 else [[[1, 0], [0, 0]], [[1, 1], [0, 1]]], smooth=5); p.box(c+[0, -.055, end*.0], (w+.01, .062, .006), PLASTIC)
+        c = b.face(end, 0., t); f_ = [b.face(end, 0., q) for q in np.linspace(0, 1, 60)]; c = c*[1, 1, 0]+[0, 0, end*max(end*f[2] for f in f_ if c[1]-.13 < f[1] < c[1]+.02)]; q = np.array([[c+[s*w, -h, end*.010] for s in (-1, 1)] for h in (.0, .11)]); p.grid(q, PLATE, flip=end < 0, uv=[[[0, 0], [1, 0]], [[0, 1], [1, 1]]] if end > 0 else [[[1, 0], [0, 0]], [[1, 1], [0, 1]]], smooth=5); p.box(c+[0, -.055, -end*.012], (w+.01, .062, .020), PLASTIC, .004)
     if "mirror" in spec:
         x, y, z = spec["mirror"]; r = Part(); r.box((x+.085, y, z), (.088, .058, .045), PAINT, .035); r.box((x-.005, y-.045, z), (.035, .014, .022), GLOSS, .01); r.grid(np.array([[[x+.012, y-.042, z+.0465], [x+.158, y-.042, z+.0465]], [[x+.012, y+.045, z+.0465], [x+.158, y+.045, z+.0465]]]), ALLOY, flip=True, smooth=5); r.box((x+.10, y-.02, z-.047), (.05, .006, .003), BR); p.add(r)
         l = Part(); l.add(r, mirror=True); l.m = [np.where(q == BR, BL, q) for q in l.m]; p.add(l)
@@ -194,7 +196,7 @@ def sedan(detail=1., opaque=False, taxi=False):
         side=[([(-2.02, .13), (-1.80, .10), (-1.84, .17), (-2.02, .25)], HEAD, .004), ([(1.90, .10), (2.07, .10), (2.07, .28), (1.96, .24)], TAIL, .004)], plates=[(-1, .60, .26), (1, .50, .26)], mirror=(.90, .985, -.62)))
     F = lambda a, t: b.top(b.f(a), t); ribbon(p, F, np.full(30, .04), np.linspace(-.93, .93, 30), PLASTIC); ribbon(p, F, np.full(30, 10.15), np.linspace(-.93, .93, 30), PLASTIC)
     for sg in (-1, 1): ribbon(p, F, np.linspace(.04, 2.92, 30), np.full(30, sg*.95), PLASTIC); ribbon(p, F, np.linspace(10.15, 11.95, 14), np.full(14, sg*.95), PLASTIC)
-    if not opaque: interior(p, (-.90, .93), .93, .80, .27, 1.40)
+    if not opaque: interior(p, (-.90, .93), .93, .80, .27, 1.40, edge=sedan_k[3])
     else: p.box((0, .62, .3), (.70, .28, 1.3), DARK)
     if taxi:
         p.box((0, 1.485, .32), (.31, .062, .115), SIGN, .035); p.box((0, 1.43, .32), (.27, .012, .09), PLASTIC)
@@ -220,7 +222,7 @@ def sport(detail=1., opaque=False):
         p.box((sg*.52, .985, 2.0), (.010, .07, .06), GLOSS, .004)
         for q in (.36, .47): i = len(p.t); p.lathe([(2.16, .040), (2.30, .040), (2.30, .034), (2.18, .034)], ALLOY, 20, axis=2, c=(sg*q, .31, -.02)); p.orient(i, np.array([sg*q, .31, 2.2]))
         for q in (.10, .24): p.box((sg*q, .20, 2.14), (.006, .06, .12), PLASTIC)
-    if not opaque: interior(p, (-.72, .805), .82, .82, .20, 1.17, rear=False, seats=(.28, 0), sport=True)
+    if not opaque: interior(p, (-.72, .805), .82, .82, .20, 1.17, rear=False, seats=(.28, 0), sport=True, edge=sport_k[3])
     else: p.box((0, .52, .3), (.70, .24, 1.0), DARK)
     return p, g
 
@@ -318,17 +320,17 @@ def surface(p, secs, mat, thick=.12, mats=None, camber=.02):
     for e in (0, -1): c = P[e].mean(0); s = 1 if e else -1; T = [[c, P[e, a], P[e, a+1]] for a in range(26)]; nx = np.cross(T[5][1]-T[5][0], T[5][2]-T[5][0]); ox = P[-1].mean(0)-P[0].mean(0); p.tris(T if (nx@ox)*s > 0 else [t[::-1] for t in T], mats[e] if mats else mat, smooth=10)
 def _flip(q):
     q.t = [t[:, ::-1] for t in q.t]; q.uv = [u[:, ::-1] for u in q.uv]; return q
-def fuse(p, secs, matf, n=28, e=2.4):
+def fuse(p, secs, matf, n=28, e=2.4, m=5):
     """동체: (z, 가운데 y, 반너비, 반높이 위, 반높이 아래)"""
-    f = PchipInterpolator(np.arange(len(secs)), np.array(secs, float)); u = np.linspace(0, len(secs)-1, (len(secs)-1)*5+1); K = f(u); th = np.linspace(0, 2*np.pi, n+1); cs, sn = np.cos(th), np.sin(th)
+    f = PchipInterpolator(np.arange(len(secs)), np.array(secs, float)); u = np.linspace(0, len(secs)-1, (len(secs)-1)*m+1); K = f(u); th = np.linspace(0, 2*np.pi, n+1); cs, sn = np.cos(th), np.sin(th)
     P = np.array([np.c_[k[2]*np.sign(sn)*np.abs(sn)**(2/e), k[1]+np.where(cs > 0, k[3], k[4])*np.sign(cs)*np.abs(cs)**(2/e), np.full(n+1, k[0])] for k in K]); C = (P[:-1, :-1]+P[1:, 1:])/2; M = matf(C[..., 2], C[..., 1], C[..., 0], (u[:-1]+u[1:])/2, th); return P, M
 def plane():
     """고정익 경비행기 '한새 172'(가상). 원점은 무게중심, 바닥은 y=-1.22"""
     p, g = Part(), Part(); secs = [(-2.02, -.22, .16, .16, .18), (-1.94, -.20, .36, .30, .32), (-1.45, -.18, .47, .37, .40), (-.98, -.16, .54, .42, .44), (-.90, -.15, .545, .44, .445), (-.42, -.12, .560, .78, .47), (-.10, -.10, .565, .84, .47), (.95, -.08, .550, .82, .46), (1.55, -.02, .44, .62, .42), (2.4, .06, .30, .36, .30), (3.8, .18, .15, .20, .17), (5.05, .30, .05, .10, .08)]
     def mf(z, y, x, u, th):
         m = np.full(z.shape, WHITE); m[(y < -.18) & (y > -.36)] = PAINT; m[y <= -.36] = PAINT2; m[(z < -1.90)] = PAINT
-        side = (np.abs(x) > .33) & (y > .05) & (y < .58); m[(z > -.78) & (z < .28) & side] = GLASS; m[(z > .38) & (z < 1.22) & side] = GLASS; m[(z > -.88) & (z < -.36) & (y > .27) & (np.abs(x) < .50)] = GLASS; m[(z > 1.30) & (z < 1.75) & (y > .22)] = GLASS; return m
-    P, M = fuse(p, secs, mf, 48, 2.6)
+        side = (np.abs(x) > .33) & (y > .05) & (y < .58); m[(z > -.78) & (z < .28) & side] = GLASS; m[(z > .38) & (z < 1.22) & side] = GLASS; m[(z > -.88) & (z < -.14) & (y > .27) & (np.abs(x) < .50)] = GLASS; m[(z > 1.30) & (z < 1.75) & (y > .22)] = GLASS; return m
+    P, M = fuse(p, secs, mf, 144, 2.6, 13)
     for mt in np.unique(M): (g if mt == GLASS else p).grid(P, int(mt), flip=False, keep=(M == mt), smooth=50)
     q = p.t[0]; n = np.cross(q[:, 1]-q[:, 0], q[:, 2]-q[:, 0]); bad = ((q.mean(1)-[0, 0, 0])*n*[1, 1, 0]).sum(1).sum() < 0
     if bad: p = _flip(p); g = _flip(g)
@@ -346,8 +348,23 @@ def plane():
     surface_v(p, [(.42, 4.0, 1.35), (.95, 4.30, 1.12), (1.72, 4.72, .72), (1.80, 4.86, .50)], [WHITE, PAINT, PAINT2]); p.box((0, 1.83, 5.05), (.02, .025, .04), TAIL, .01)
     p.tube([(0, -.50, -1.25), (0, -.98, -1.15)], [.045, .035], ALLOY, 8); q = Part(); surface(q, [(-.10, -1.02, -1.50, .72), (.0, -1.0, -1.56, .82), (.10, -1.02, -1.50, .72)], PAINT, .24, camber=0); p.add(q); p.add(wheel(.19, .11, 6), off=(0, -1.03, -1.15)); p.box((0, .95, .2), (.05, .03, .12), BRAKE, .02); p.tube([(.18, -.60, -1.35), (.18, -.72, -1.15)], .03, PLASTIC); p.box((0, -.42, -2.0), (.17, .10, .03), PLASTIC, .03)
     for s in (-1, 1): p.box((s*.22, -.12, -1.99), (.09, .055, .03), PLASTIC, .025); p.box((s*.36, -.36, -1.90), (.07, .05, .03), HEAD, .02)
+    # 창틀: 유리 경계를 따라 몸체 겉면에 띠를 두른다
+    f = PchipInterpolator(np.arange(len(secs)), np.array(secs, float)); uz = np.linspace(0, len(secs)-1, 600); kz = f(uz)
+    def wall(z, y=None, x=None):
+        """겉면의 점: 높이나 너비 하나를 주면 나머지를 구한다"""
+        k = [np.interp(z, kz[:, 0], kz[:, j]) for j in range(5)]
+        if x is None: h = k[3] if y > k[1] else k[4]; return np.array([k[2]*max(1-abs((y-k[1])/h)**2.6, 0)**(1/2.6), y, z])
+        return np.array([x, k[1]+k[3]*max(1-abs(x/k[2])**2.6, 0)**(1/2.6), z])
+    for s in (-1, 1):
+        flip = np.array([s, 1, 1.]); T = lambda pts, r=.009, m=LIGHTIN: p.tube(np.array(pts)*flip, r, m, 8)
+        edge_ = lambda z: wall(z, x=.50) if .5 < np.interp(z, kz[:, 0], kz[:, 2]) and wall(z, x=.50)[1] > .27 else wall(z, y=.27); T([edge_(z) for z in np.linspace(-.90, -.13, 30)], .012)
+        for z0, z1 in ((-.78, .28), (.38, 1.22)):
+            top = min(.58, wall(z0, x=.40)[1]); T([wall(z, y=.05) for z in np.linspace(z0, z1, 8)]); T([wall(z, y=min(.58, wall(z, x=.36)[1])) for z in np.linspace(max(z0, -.14), z1, 12)])
+            for z in (z0, z1): t_ = min(.58, wall(z, x=.36)[1]) if z > -.5 else .27; T([wall(z, y=y) for y in np.linspace(.05, t_, 10)])
+        T([wall(z, y=.22) for z in np.linspace(1.30, 1.75, 6)])
+    for z in (-.885, -.14, 1.30, 1.75): w_ = wall(z, y=.27 if z < 0 else .22)[0]; p.tube([wall(z, x=x) for x in np.linspace(-min(.50, w_), min(.50, w_), 21)], .014, PLASTIC, 8)
     # 조종석
-    zd = -.72; a = np.linspace(-1, 1, 13); Q = np.array([[[.50*q, y-.05*q*q, z] for q in a] for z, y in ((-1.0, .24), (zd-.05, .275), (zd, .25))]); p.grid(Q, DARK, flip=True); Q = np.array([[[.50*q, y-(.05*q*q if y > 0 else 0), zd+.02] for q in a] for y in (.25, -.22)]); p.grid(Q, DARK, flip=True); i = len(p.t)
+    zd = -.72; a = np.linspace(-1, 1, 13); Q = np.array([[[.50*q, y-.05*q*q, z] for q in a] for z, y in ((-1.10, .245), (-1.0, .25), (zd-.05, .275), (zd+.03, .252))]); p.grid(Q, DARK); Q = np.array([[[.50*q, y-(.05*q*q if y > 0 else 0), zd+.02] for q in a] for y in (.25, -.22)]); p.grid(Q, DARK); i = len(p.t)
     for r_ in range(2):
         for c_ in range(3): x, y = -.36+c_*.105, .155-r_*.105; k = r_*3+c_; q = np.array([[[x+s*.046, y-t*.092+.046, zd+.026] for s in (-1, 1)] for t in (0, 1)]); p.grid(q, SCREEN, uv=[[[10+k*2, 0], [11+k*2, 0]], [[10+k*2, 1], [11+k*2, 1]]], smooth=5); p.box((x, y, zd+.018), (.050, .050, .006), GLOSS, .004)
     q = np.array([[[.13+s*.12, .20-t*.17, zd+.026] for s in (-1, 1)] for t in (0, 1)]); p.grid(q, SCREEN, uv=[[[30, 0], [31, 0]], [[30, 1], [31, 1]]], smooth=5); p.box((.13, .115, zd+.016), (.13, .095, .008), GLOSS, .005)
@@ -441,13 +458,19 @@ def mat():
     p.box((.35, .07, -.15), (.17, .035, .17), WOOD, .01); p.box((-.05, .13, .2), (.13, .10, .09), PAINT2, .03)
     for x, z in ((.62, .1), (.52, .3), (.1, -.35)): p.lathe([(.03, .036), (.14, .040), (.145, 0)], [WHITE, REDP, WHITE][int(x*10) % 3], 12, 1, (x, 0, z))
     return p
+def mirrors(x, y, z, cowl_z, roof_y):
+    """거울 유리: 뒤를 비추는 화면을 좌우로 뒤집어 붙인다 (좌우 거울과 실내 거울)"""
+    p = Part()
+    def face(c, h, u, v): p.grid(np.array([[[c[0]+a*h[0], c[1]+b*h[1], c[2]] for a in (-1, 1)] for b in (1, -1)]), MIRROR, uv=[[[u[0], v[0]], [u[1], v[0]]], [[u[0], v[1]], [u[1], v[1]]]], smooth=5)
+    face((-x-.085, y+.0015, z+.0475), (.073, .0435), (.99, .70), (.24, .93)); face((x+.085, y+.0015, z+.0475), (.073, .0435), (.30, .01), (.24, .93))
+    face((0, roof_y-.10, cowl_z+.62+.0128), (.108, .028), (.64, .36), (.34, .63)); return p
 def lamp():
     """진입각 지시등 한 개: 색은 셰이더가 보는 각도로 정한다"""
     p = Part(); n = 16; th = np.linspace(0, 2*np.pi, n+1); P = np.array([np.c_[np.zeros(n+1), np.zeros(n+1), np.zeros(n+1)], np.c_[np.cos(th), np.sin(th), np.zeros(n+1)]]); p.grid(P, 25, smooth=5); p.grid(P, 25, flip=True, smooth=5); return p
 if __name__ == "__main__":
     out = {}; cg = dict(sedan=.54, sport=.45)
     for nm, fn, c in (("sedan", lambda: sedan(1.0), .54), ("sport", lambda: sport(1.0), .45), ("taxi", lambda: sedan(1.0, taxi=True), .54)):
-        p, g = fn(); out[nm] = p.bake((0, -c, 0)); out[nm+"_glass"] = g.bake((0, -c, 0))
+        p, g = fn(); out[nm] = p.bake((0, -c, 0)); out[nm+"_glass"] = g.bake((0, -c, 0)); out[nm+"_mirror"] = (mirrors(.90, .885, -.48, -.72, 1.17) if nm == "sport" else mirrors(.90, .985, -.62, -.90, 1.40)).bake((0, -c, 0))
     for nm, fn in (("t_sedan", lambda: sedan(.5, True)[0]), ("t_taxi", lambda: sedan(.5, True, True)[0]), ("t_sport", lambda: sport(.5, True)[0]), ("t_suv", suv), ("t_mini", mini), ("t_van", van), ("t_truck", truck), ("t_bus", bus), ("t_bike", bike)):
         p = fn()
         for ax, tr, r, w, n in {"t_sedan": [(1.42, .80, .335, .21, 5)], "t_taxi": [(1.42, .80, .335, .21, 5)], "t_sport": [(1.30, .83, .345, .24, 5)], "t_suv": [(1.35, .80, .365, .23, 5)], "t_mini": [(1.15, .70, .29, .17, 5)], "t_van": [(1.5, .84, .34, .21, 6)]}.get(nm, []):

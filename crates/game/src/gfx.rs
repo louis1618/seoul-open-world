@@ -11,6 +11,7 @@ use bevy::{
 use seoul_world::mesh::MeshBuf;
 use std::path::{Path, PathBuf};
 
+const H_LEAF_PRE: Handle<Shader> = uuid_handle!("5b1f4c02-6d0a-4a3e-9a51-0000000000f5");
 macro_rules! ext {
     ($n:ident, $h:ident, $id:literal, $file:literal, $prepass:literal) => {
         #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
@@ -32,6 +33,9 @@ macro_rules! ext {
             fn fragment_shader() -> ShaderRef {
                 $h.into()
             }
+            fn prepass_fragment_shader() -> ShaderRef {
+                if $h == H_LEAF { H_LEAF_PRE.into() } else { ShaderRef::Default }
+            }
             fn enable_prepass() -> bool {
                 $prepass
             }
@@ -41,11 +45,11 @@ macro_rules! ext {
                 Self { par: s.par.clone(), gcol: s.gcol.clone(), gnor: s.gnor.clone(), cover: s.cover.clone(), ext }
             }
             fn load(shaders: &mut Assets<Shader>) {
-                let src = concat!(include_str!("shaders/common.wesl"), include_str!(concat!("shaders/", $file)));
+                let src = concat!(include_str!("shaders/common.wesl"), include_str!("shaders/leaf_cut.wesl"), include_str!(concat!("shaders/", $file)));
                 // import 문은 모두 맨 앞에 있어야 한다
                 let (mut head, mut body, mut deep) = (String::new(), String::new(), false);
                 for l in src.lines() {
-                    let import = deep || l.starts_with("import ");
+                    let import = deep || l.starts_with("import ") || l.starts_with("@if(") && l.contains(" import ");
                     if import {
                         deep = !l.trim_end().ends_with(';');
                     }
@@ -86,6 +90,8 @@ pub struct Shared {
     pub cover: Handle<Image>,
     /// 자세한 타일이 올라온 곳 (먼 지형을 가리는 데 쓴다)
     pub loaded: Handle<Image>,
+    /// 잎이 달린 나무와 잎이 진 겨울나무
+    pub trees: [Handle<Image>; 2],
 }
 #[derive(Resource, Clone)]
 pub struct Mats {
@@ -150,7 +156,7 @@ impl Plugin for GfxPlugin {
                 MaterialPlugin::<Mat<Person>>::default(),
             ))
             .add_systems(PreStartup, setup)
-            .add_systems(PostUpdate, upload);
+            .add_systems(PostUpdate, (upload, shed));
         let mut sh = app.world_mut().resource_mut::<Assets<Shader>>();
         sh.insert(&H_SIGHT, Shader::from_wesl(include_str!("shaders/sight.wesl"), "seoul/sight.wesl")).unwrap();
         Facade::load(&mut sh);
@@ -158,6 +164,7 @@ impl Plugin for GfxPlugin {
         Ground::load(&mut sh);
         Water::load(&mut sh);
         Leaf::load(&mut sh);
+        sh.insert(&H_LEAF_PRE, Shader::from_wesl(concat!(include_str!("shaders/leaf_pre.wesl"), include_str!("shaders/leaf_cut.wesl")), "seoul/leaf_pre.wesl")).unwrap();
         Sign::load(&mut sh);
         Glow::load(&mut sh);
         Prop::load(&mut sh);
@@ -196,7 +203,9 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
     });
     let nx = (w.meta.nx - 1) as u32;
     let nz = (w.meta.nz - 1) as u32;
+    let trees = ["leaves.png", "twigs.png"].map(|n| images.add(picture(&dir.join(n), false)));
     let sh = Shared {
+        trees: trees.clone(),
         par: images.add(par),
         gcol: images.add(cols),
         gnor: images.add(nors),
@@ -204,7 +213,6 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
         loaded: images.add(cover_image(vec![0; ((w.meta.tx1 - w.meta.tx0) * (w.meta.tz1 - w.meta.tz0)) as usize], (w.meta.tx1 - w.meta.tx0) as u32, (w.meta.tz1 - w.meta.tz0) as u32)),
     };
     let signs = images.add(picture(&dir.join("signs.jpg"), true));
-    let leaves = images.add(picture(&dir.join("leaves.png"), false));
     let base = || StandardMaterial { perceptual_roughness: 0.9, ..default() };
     let o = Vec2::new(w.meta.tx0 as f32, w.meta.tz0 as f32) * 512.0;
     let (mut facade, mut road, mut water, mut leaf, mut sign, mut glow, mut prop, mut ground, mut far) = m;
@@ -215,7 +223,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
         facade: MeshMaterial3d(facade.add(Mat { base: base(), extension: Facade::new(&sh, Vec4::ZERO) })),
         road: MeshMaterial3d(road.add(Mat { base: base(), extension: Road::new(&sh, Vec4::ZERO) })),
         water: MeshMaterial3d(water.add(Mat { base: base(), extension: Water::new(&sh, Vec4::ZERO) })),
-        leaf: MeshMaterial3d(leaf.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, diffuse_transmission: 0.3, ..mask(leaves) }, extension: Leaf::new(&sh, Vec4::ZERO) })),
+        leaf: MeshMaterial3d(leaf.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, diffuse_transmission: 0.3, ..mask(trees[0].clone()) }, extension: Leaf::new(&sh, Vec4::ZERO) })),
         sign: MeshMaterial3d(sign.add(Mat { base: mask(signs), extension: Sign::new(&sh, Vec4::ZERO) })),
         glow: MeshMaterial3d(glow.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, ..base() }, extension: Glow::new(&sh, Vec4::ZERO) })),
         prop: MeshMaterial3d(prop.add(Mat { base: base(), extension: Prop::new(&sh, Vec4::ZERO) })),
@@ -223,6 +231,16 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
         far: MeshMaterial3d(far.add(Mat { base: base(), extension: FarGround { par: sh.par.clone(), gcol: sh.gcol.clone(), gnor: sh.gnor.clone(), cover: sh.loaded.clone(), ext: Vec4::new(o.x, o.y, 512.0, 2.0) } })),
     });
     commands.insert_resource(sh);
+}
+
+/// 겨울이 되면 넓은잎나무를 가지만 남은 그림으로 바꾼다. 그림자와 깊이 단계도 같은 그림을 쓴다.
+pub fn shed(st: Res<WorldState>, sh: Option<Res<Shared>>, mats: Option<Res<Mats>>, mut leaf: ResMut<Assets<Mat<Leaf>>>, mut was: Local<usize>) {
+    let (Some(sh), Some(mats)) = (sh, mats) else { return };
+    let now = (st.season > 2.5) as usize;
+    if now != *was && let Some(mut m) = leaf.get_mut(&mats.leaf.0) {
+        m.base.base_color_texture = Some(sh.trees[now].clone());
+        *was = now;
+    }
 }
 
 pub fn cover_image(data: Vec<u8>, w: u32, h: u32) -> Image {
@@ -240,6 +258,19 @@ pub fn mips(mut px: Vec<u8>, mut n: usize, mut h: usize, srgb: bool, mask: bool)
     let lut: Vec<f32> = (0..256).map(|i| if srgb { (i as f32 / 255.0).powf(2.2) } else { i as f32 / 255.0 }).collect();
     let mut out = px.clone();
     let mut levels = 1;
+    const CUT: f32 = 0.42 * 255.0;
+    // 세로로 넷으로 나눈 칸 하나에서 남는 화소의 비율
+    let cover = |p: &[u8], w: usize, c: usize, cut: f32| {
+        let (mut a, mut b) = (0, 0);
+        for row in p.chunks_exact(w * 4) {
+            for q in row[w * c..w * (c + 1)].chunks_exact(4) {
+                a += (q[3] as f32 >= cut) as usize;
+                b += 1;
+            }
+        }
+        a as f32 / b.max(1) as f32
+    };
+    let full: [f32; 4] = std::array::from_fn(|c| if mask { cover(&px, n, c, CUT) } else { 0.0 });
     while n > 1 || h > 1 {
         let (m, k) = ((n / 2).max(1), (h / 2).max(1));
         let mut q = vec![0u8; m * k * 4];
@@ -262,11 +293,24 @@ pub fn mips(mut px: Vec<u8>, mut n: usize, mut h: usize, srgb: bool, mask: bool)
                     let v = s[c] / wa;
                     q[j + c] = ((if srgb { v.powf(1.0 / 2.2) } else { v }) * 255.0 + 0.5) as u8;
                 }
-                // 잎처럼 잘라 내는 그림은 멀어져도 숱이 줄지 않게 불투명도를 조금 키운다
-                q[j + 3] = ((s[3] * 0.25 * if mask { 1.22 } else { 1.0 }).min(1.0) * 255.0) as u8;
+                q[j + 3] = (s[3] * 0.25 * 255.0 + 0.5) as u8;
             }
         }
+        let from = out.len();
         out.extend_from_slice(&q);
+        // 잎처럼 잘라 내는 그림은 멀어져도 숱이 그대로이게, 네 칸마다 남는 넓이를 원본과 맞춘다
+        if mask && m >= 8 {
+            for c in 0..4 {
+                let (mut lo, mut hi) = (0.5f32, 6.0f32);
+                for _ in 0..12 {
+                    let k = (lo + hi) * 0.5;
+                    if cover(&q, m, c, CUT / k) < full[c] { lo = k } else { hi = k }
+                }
+                for (_, a) in out[from..].iter_mut().enumerate().filter(|(i, _)| i % 4 == 3 && i / 4 % m * 4 / m == c) {
+                    *a = (*a as f32 * lo).min(255.0) as u8;
+                }
+            }
+        }
         (px, n, h) = (q, m, k);
         levels += 1;
     }
