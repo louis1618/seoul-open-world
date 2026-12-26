@@ -7,7 +7,7 @@ fn leaf_uv(uv: vec2<f32>, gp: vec2<f32>, time: f32, wind: f32) -> vec2<f32> {
 fn leaf_gone(alpha: f32, wp: vec3<f32>, eye: vec3<f32>, px: vec2<f32>) -> bool {
     let d = wp - eye; let l = max(length(d), 1e-3); let n = cross(dpdx(wp), dpdy(wp));
     let face = abs(dot(n, d)) / max(length(n) * l, 1e-12);
-    let keep = smoothstep(0.9, 3.0, l) * smoothstep(0.05, 0.24, face);
+    let keep = smoothstep(1.3, 4.4, l) * smoothstep(0.05, 0.24, face);
     let h = fract(52.9829189 * fract(dot(floor(px), vec2(0.06711056, 0.00583715))));
     return alpha < 0.42 || h > keep;
 }

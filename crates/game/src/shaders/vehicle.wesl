@@ -87,6 +87,14 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         case 20: { s.base = vec3(0.02); s.glow = vec3(0.65, 0.8, 1.0) * mix(500.0, 12.0, w.night); }
         case 22: { let c = abs(fract(vin.uv.x) - 0.5); let o = step(c, 0.20) * step(0.14, vin.uv.y) * step(vin.uv.y, 0.86); s.base = mix(vec3(0.78, 0.79, 0.80), vec3(0.02, 0.03, 0.04), o); s.rough = mix(0.35, 0.08, o); s.glow = vec3(1.0, 0.86, 0.62) * o * 16.0 * w.lamps; }
         case 23: { s.base = vec3(0.45, 0.02, 0.015); s.rough = 0.35; coat = 0.6; }
+        case 27: { // 여객기 동체 도색
+            let z = (vin.uv.x - 0.5) * 42.0; let y = (vin.uv.y - 0.5) * 8.0; let e = max(fwidth(y), 0.004); let ez = max(fwidth(z), 0.004); let wave = 1.4 * smoothstep(-12.0, 13.0, z) * smoothstep(-12.0, 13.0, z);
+            s.base = vec3(0.78, 0.79, 0.80); s.base = mix(s.base, second, 1.0 - smoothstep(-e, e, y + 0.78 - wave)); let tail = z - 9.2 - y * 1.7; s.base = mix(s.base, vec3(0.80), smoothstep(-ez, ez, tail + 0.55)); s.base = mix(s.base, paint, smoothstep(-ez, ez, tail));
+            s.rough = 0.35; coat = 0.6; let fr = smoothstep(-17.95, -17.95 + ez, z) * (1.0 - smoothstep(-16.75, -16.75 + ez, z)); let gl = fr * smoothstep(0.22, 0.22 + e, y - (z + 17.95) * 0.10) * (1.0 - smoothstep(0.86, 0.86 + e, y - (z + 17.95) * 0.12)) * smoothstep(0.02, 0.05, abs(fract((z + 17.95) / 0.42) - 0.5) * -1.0 + 0.5);
+            s.base = mix(s.base, vec3(0.008, 0.011, 0.013), gl); if gl > 0.5 { s.rough = 0.06; } let door = max(abs(abs(z + 14.6) - 0.42) - 0.0, 0.0); s.base *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.03 + ez, door)) * step(abs(y - 0.05), 0.95); }
+        case 25: { // 진입각 지시등: 낮게 보면 빨강, 높게 보면 하양
+            let to = view.world_position - wp; let e = degrees(atan2(to.y, max(length(to.xz), 1.0))); let k = f32(tag >> 24u);
+            s.base = vec3(0.05); s.glow = mix(vec3(1.0, 0.03, 0.02), vec3(1.0, 0.95, 0.85), smoothstep(-0.05, 0.05, e - (2.5 + k * 0.333))) * mix(60000.0, 900.0, w.night); }
         case 24: { s.base = vec3(0.36, 0.24, 0.13) * (0.8 + 0.4 * grime); s.rough = 0.8; }
         default: {}
     }

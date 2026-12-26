@@ -1,5 +1,5 @@
 //! 큰 지도와 길 찾기.
-use crate::{atlas, gfx::*, input::*, player::*, sky::*, stream::*, ui::*};
+use crate::{atlas, input::*, player::*, sky::*, stream::*, ui::*};
 use bevy::{asset::RenderAssetUsages, prelude::*, render::render_resource::{Extent3d, TextureDimension, TextureFormat}, tasks::{AsyncComputeTaskPool, Task, block_on, futures_lite::future}, window::{CursorOptions, PrimaryWindow}};
 use seoul_sim::{autopilot::AutoPilot, driver::Driver};
 use seoul_world::net::{Graph, Route, edge_tile, nearest, tile_edges};

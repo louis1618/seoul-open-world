@@ -64,6 +64,8 @@ pub struct Player {
     wait: f32,
     pub pilot: Option<AutoPilot>,
     pub driver: Option<Driver>,
+    /// 자리를 옮긴 뒤 자동 주행을 이어 갈지
+    resume: bool,
     pub route: Option<Route>,
     pub route_s: f32,
     pub flaps: f32,
@@ -231,7 +233,7 @@ pub fn new_player(world: &std::sync::Arc<seoul_world::World>) -> Player {
     car.assist = Assist::Easy;
     Player {
         mode: Mode::Walk, walker: Walker::new(DVec3::ZERO, 0.0), car, kind: 0, car_here: false, plane: Plane::new(DVec3::ZERO, 0.0), plane_here: false, who: 0, first: false, assist: Assist::Easy, sit: false, lights: None, blink: 0, horn: false, shake: 0.0, cues: vec![], veil: 1.0, go: None, wait: 0.0,
-        pilot: None, driver: None, route: None, route_s: 0.0, flaps: 0.0, throttle: 0.0, near: None, inside: 0.0, safe: vec![], safe_t: 0.0, gait: Gait::default(), step_t: 0.0, steer: 0.0, air_time: 0.0, ghost: true,
+        pilot: None, driver: None, resume: false, route: None, route_s: 0.0, flaps: 0.0, throttle: 0.0, near: None, inside: 0.0, safe: vec![], safe_t: 0.0, gait: Gait::default(), step_t: 0.0, steer: 0.0, air_time: 0.0, ghost: true,
     }
 }
 
@@ -336,16 +338,28 @@ fn on_foot(w: &seoul_world::World, col: &mut Colliders, x: f32, z: f32) -> Vec3 
 
 /// 도착해서 처음 보는 장면이 벽이 아니도록, 근처에서 앞이 트인 자리와 방향을 고른다.
 fn vantage(w: &seoul_world::World, col: &mut Colliders, x: f32, z: f32, want: Option<f32>) -> (Vec3, f32) {
-    const REACH: f32 = 75.0;
+    for reach in [75.0, 170.0, 330.0] {
+        if let Some(v) = look_out(w, col, x, z, want, reach) {
+            return v;
+        }
+    }
+    (on_foot(w, col, x, z), want.unwrap_or(0.0))
+}
+fn look_out(w: &seoul_world::World, col: &mut Colliders, x: f32, z: f32, want: Option<f32>, reach: f32) -> Option<(Vec3, f32)> {
     for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-        col.ensure(x + a * REACH, z + b * REACH);
+        col.ensure(x + a * reach, z + b * reach);
     }
     let open = |q: Vec3, yaw: f32, far: f32| -> f32 {
         let (s, c) = yaw.sin_cos();
-        let mut d = 1.5;
+        let (mut d, mut wood) = (1.5, 0);
         while d < far {
             let (px, pz) = (q.x + s * d, q.z - c * d);
             if col.solid(px, q.y + 1.9 + d * 0.02, pz) || w.height(px, pz) > q.y + 2.0 + d * 0.04 {
+                break;
+            }
+            // 숲은 두 걸음 안쪽부터 시야를 막는다
+            wood += (col.cover(px, pz) & 31 == 2 && w.height(px, pz) + 9.0 > q.y + 1.9) as i32;
+            if wood > 3 {
                 break;
             }
             d += 1.5 + d * 0.06;
@@ -355,7 +369,7 @@ fn vantage(w: &seoul_world::World, col: &mut Colliders, x: f32, z: f32, want: Op
     let mut best: Option<(f32, Vec3, f32)> = None;
     for i in 0..220 {
         // 가운데부터 고르게 퍼지는 나선
-        let r = REACH * (i as f32 / 220.0).sqrt();
+        let r = reach * (i as f32 / 220.0).sqrt();
         let (s, c) = (i as f32 * 2.399_963).sin_cos();
         let (px, pz) = (x + c * r, z + s * r);
         if col.cover(px, pz) & (32 | 128) != 0 {
@@ -376,16 +390,13 @@ fn vantage(w: &seoul_world::World, col: &mut Colliders, x: f32, z: f32, want: Op
             let back = if at(16) < 5.0 { 40.0 } else { 0.0 };
             let turn = want.map_or(0.0, |y| (1.0 - (yaw - y).cos()) * 45.0);
             let walk = if g.surface == Surface::Walk { 10.0 } else { 0.0 };
-            let v = front + side + walk - back - turn - r * 0.35;
+            let v = front + side + walk - back - turn - r * 26.0 / reach;
             if best.is_none_or(|b| v > b.0) {
                 best = Some((v, q, yaw));
             }
         }
     }
-    match best {
-        Some((_, q, yaw)) => (q, yaw),
-        None => (on_foot(w, col, x, z), want.unwrap_or(0.0)),
-    }
+    best.map(|b| (b.1, b.2))
 }
 
 /// 어둠 속에서 자리를 옮긴다: 걸음을 멈추게 하는 로딩 화면 대신 짧은 암전.
@@ -482,6 +493,9 @@ fn travel(time: Res<Time<Real>>, map: Res<Map>, tiles: Res<Tiles>, mut st: ResMu
         town.reset();
         st.ready = false;
         p.driver = None;
+    }
+    if std::mem::take(&mut p.resume) && p.mode == Mode::Car && let Some(r) = &p.route {
+        p.driver = Some(Driver::start(r, p.car.pos.as_vec3()));
     }
     let q = p.pos();
     col.0.ensure(q.x as f32, q.z as f32);
@@ -610,6 +624,11 @@ fn drive(time: Res<Time>, c: Res<Ctl>, map: Res<Map>, tiles: Res<Tiles>, mut col
                     p.driver = None;
                 } else {
                     i = d.control(dt, &p.car, r, &things, clim.clock, grip);
+                    // 길이 막혀 못 가면 잠깐 어두워졌다가 조금 앞에서 이어 간다
+                    if let (Some(q), true) = (d.rescue, p.go.is_none()) {
+                        p.go = Some(Go::Place { x: q[0] as f64, z: q[1] as f64, yaw: Some(q[2]), mode: Mode::Car });
+                        p.resume = true;
+                    }
                 }
             }
             p.car.assist = p.assist;

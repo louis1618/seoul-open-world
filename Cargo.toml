@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/seoul-world", "crates/seoul-sim", "crates/game"]
+members = ["crates/seoul-world", "crates/seoul-sim", "crates/seoul-sound", "crates/game"]
 
 [workspace.package]
 version = "0.1.0"
@@ -25,3 +25,5 @@ lto = "thin"
 codegen-units = 4
 debug = false
 strip = true
+[profile.dev.package.seoul-sound]
+opt-level = 3

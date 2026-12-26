@@ -1,7 +1,7 @@
 """자동차, 버스, 트럭, 비행기 모델. 앞=-z, 오른쪽=+x, 위=+y, 바닥 y=0에서 만들고 저장할 때 무게중심으로 옮긴다."""
 import sys, numpy as np
 from meshkit import *
-MIRROR = 26
+MIRROR = 26; LIVERY = 27
 OUT = "/home/user/seoul-open-world/assets/models/vehicles.bin"
 Q_ = 1.0   # 세밀도: 멀리서 쓰는 모델은 낮춘다
 
@@ -387,9 +387,9 @@ def prop():
 def airliner():
     """공항에 서 있는 가상 항공사 여객기 (길이 39 m)"""
     p = Part(); R = 1.98; secs = [(-19.0, -.55, .05, .05, .05), (-18.5, -.45, .62, .62, .55), (-17.2, -.20, 1.32, 1.35, 1.25), (-15.2, 0, 1.86, 1.90, 1.85), (-13.0, 0, R, R, R), (0, 0, R, R, R), (8.5, 0, R, R, R), (12.5, .35, 1.65, 1.68, 1.75), (16.5, .95, .90, 1.0, 1.05), (19.6, 1.45, .22, .35, .30)]
-    def mf(z, y, x, u, th): m = np.full(z.shape, WHITE); m[(y < -.75) & (z < 14)] = PAINT2; m[(z > 9.5+y*1.6)] = PAINT; m[(z < -17.0) & (z > -17.9) & (y > .15) & (y < 1.0)] = DGLASS; return m
-    P, M = fuse(p, secs, mf, 40, 2.0)
-    for mt in np.unique(M): p.grid(P, int(mt), keep=(M == mt), smooth=50)
+    # 도색 경계는 면을 따라 계단지지 않게 셰이더가 그린다 (UV = 앞뒤, 높이)
+    P, M = fuse(p, secs, lambda z, y, x, u, th: np.full(z.shape, LIVERY), 40, 2.0)
+    p.grid(P, LIVERY, uv=np.stack([P[..., 2]/42+.5, P[..., 1]/8+.5], -1), smooth=50)
     t = np.concatenate(p.t); 
     if ((t.mean(1))*np.cross(t[:, 1]-t[:, 0], t[:, 2]-t[:, 0])*[1, 1, 0]).sum() < 0: _flip(p)
     for s in (-1, 1):

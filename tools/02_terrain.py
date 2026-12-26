@@ -34,7 +34,7 @@ h = urban*(1-wf)+natural*wf; log("bare earth")
 # --- 물 ---
 wa, wg = load("water", "geometry is not null and class not in ('stream','swimming_pool','wastewater','salt_pond')", "subtype,class,names.primary nm")
 box = shapely.box(X0-200, Z0-200, X1+200, Z1+200)
-polys, levels = [], []
+polys, levels, still = [], [], []
 def sample(g):
     q = rasterize([(flip([g])[0], 1)], out_shape=h.shape, transform=tr, dtype=np.uint8, all_touched=True) if g.area > 4e6 else None
     if q is not None: return raw[q > 0]
@@ -47,20 +47,20 @@ for g, i in zip(*parts):
     if g.geom_type != "Polygon" or g.area < 1500 or shapely.minimum_rotated_rectangle(g).area == 0: continue
     if g.area/(g.length/2) < 9: continue
     lv = 0.0 if cls[i] in ("ocean", "strait") else float(np.percentile(sample(g), 12))
-    polys.append(g); levels.append(lv)
+    polys.append(g); levels.append(lv); still.append(cls[i] not in ('river', 'canal', 'stream', 'drain', 'ditch') and g.area/shapely.minimum_rotated_rectangle(g).area > .25)
 polys = np.array(polys, object); levels = np.array(levels)
-o = np.argsort(-shapely.area(polys)); polys, levels = polys[o], levels[o]
+o = np.argsort(-shapely.area(polys)); polys, levels, still = polys[o], levels[o], np.array(still)[o]
 log("water polys", len(polys), [(round(p.area/1e6, 1), round(l, 1), [round(v/1000, 1) for v in p.bounds]) for p, l in zip(polys[:14], levels[:14])])
 np.save(OUT+"raw.npy", raw); np.save(OUT+"bare.npy", h)
 import pickle; pickle.dump((polys, levels), open(OUT+"water.pkl", "wb"))
 # --- 수면 높이장과 물가 맞춤 ---
 from scipy.spatial import cKDTree
-lvl = np.full(h.shape, np.nan, np.float32)
+lvl = np.full(h.shape, np.nan, np.float32); hill = np.zeros(h.shape, bool)
 low = nd.gaussian_filter(nd.minimum_filter(raw, 5), 3)
 flat = []
 for k, (p, l) in enumerate(zip(polys, levels)):
     x0, z0, x1, z1 = p.bounds
-    s = sample(p); sloped = (np.percentile(s, 88)-np.percentile(s, 12) > 5) and p.area < 6e6 and l > 3
+    s = sample(p); sloped = (np.percentile(s, 88)-np.percentile(s, 12) > 5) and p.area < 6e6 and l > 3 and not still[k]
     if x1 < -10600 and l < 9 and p.area > 1.5e6: l = min(l, 1.5)
     levels[k] = l; flat.append(not sloped)
     i0, i1, j0, j1 = max(int((x0-X0)//CELL)-4, 0), min(int((x1-X0)//CELL)+6, NX), max(int((z0-Z0)//CELL)-4, 0), min(int((z1-Z0)//CELL)+6, NZ)
@@ -68,6 +68,7 @@ for k, (p, l) in enumerate(zip(polys, levels)):
     q = rasterize([(flip([p])[0], 1)], out_shape=(j1-j0, i1-i0), transform=from_origin(X0+i0*CELL-8, -(Z0+j0*CELL-8), CELL, CELL), dtype=np.uint8, all_touched=True) > 0
     q = nd.binary_dilation(q, iterations=3)
     sub = lvl[j0:j1, i0:i1]; v = low[j0:j1, i0:i1] if sloped else np.full(sub.shape, l, np.float32)
+    if sloped: hill[j0:j1, i0:i1] |= q & np.isnan(sub)
     sub[q & np.isnan(sub)] = v[q & np.isnan(sub)]
 wmask = rasterize([(g, 1) for g in flip(polys)], out_shape=h.shape, transform=tr, dtype=np.uint8) > 0
 pts = np.concatenate([shapely.get_coordinates(shapely.segmentize(p.boundary, 5)) for p in polys])
@@ -75,7 +76,7 @@ near = nd.binary_dilation(wmask, iterations=4) & ~nd.binary_erosion(wmask, itera
 jj, ii = np.nonzero(near); d = cKDTree(pts).query(np.column_stack([X0+ii*CELL, Z0+jj*CELL]), workers=-1)[0]
 sd = np.where(wmask, -99., 99.).astype(np.float32); sd[jj, ii] = np.where(wmask[jj, ii], -d, d)
 L = np.nan_to_num(lvl, nan=-50)
-h = np.where(wmask, L-np.clip(-sd*0.22, 0.25, 5), h)
+h = np.where(wmask, L-np.clip(-sd*0.22, 0.25, np.where(hill, 0.4, 5)), h)
 land = ~wmask & (sd < 60)
 h = np.where(land, np.maximum(h, L+np.clip(sd*0.22, 0.25, 2.6)), h)
 h = np.where(~wmask, np.maximum(h, 0.8), h)
@@ -90,7 +91,7 @@ for p, bl in zones:
     q = rasterize([(flip([p])[0], 1)], out_shape=(j1-j0, i1-i0), transform=from_origin(X0+i0*CELL-8, -(Z0+j0*CELL-8), CELL, CELL), dtype=np.uint8) > 0
     sub = h[j0:j1, i0:i1]; wm = wmask[j0:j1, i0:i1]; lv = float(np.median(sub[q & ~wm])); k = np.clip(1-nd.distance_transform_edt(~q)*CELL/bl, 0, 1); k = k*k*(3-2*k)*(~wm)
     sub[:] = sub*(1-k)+lv*k; log("flat", round(lv, 2), q.sum())
-np.save(OUT+"height.npy", h); np.save(OUT+"level.npy", lvl); np.save(OUT+"wmask.npy", wmask); np.save(OUT+"forest.npy", wf.astype(np.float32))
+np.save(OUT+"height0.npy", h); np.save(OUT+"height.npy", h); np.save(OUT+"level.npy", lvl); np.save(OUT+"wmask.npy", wmask); np.save(OUT+"forest.npy", wf.astype(np.float32))
 pickle.dump((polys, levels, flat), open(OUT+"water.pkl", "wb"))
 log("shore", len(pts), "sloped", len(flat)-sum(flat), h.min(), h.max())
 # --- 확인용 음영도 ---

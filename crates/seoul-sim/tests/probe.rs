@@ -49,3 +49,44 @@ fn probe() {
         }
     }
 }
+/// 한 점을 둘러싼 자료를 모두 적는다: `AT=x,z`
+#[test]
+#[ignore]
+fn point() {
+    let w = Arc::new(World::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world"))).unwrap());
+    let v: Vec<f32> = std::env::var("AT").unwrap().split(',').map(|v| v.parse().unwrap()).collect();
+    let mut col = Colliders::new(w.clone());
+    col.ensure(v[0], v[1]);
+    println!("땅 {} 지표 {} 바닥 {:?} 밀어냄 {:?}", w.height(v[0], v[1]), col.cover(v[0], v[1]), col.ground(v[0], v[1], w.height(v[0], v[1]) + 0.6), col.push_out(v[0], v[1], w.height(v[0], v[1]) + 0.3, 1.8, 1.0));
+    let (tx, tz) = ((v[0] / TILE).floor() as i32, (v[1] / TILE).floor() as i32);
+    for z in tz - 1..=tz + 1 {
+        for x in tx - 1..=tx + 1 {
+            let Some(t) = w.tile(x, z) else { continue };
+            let p = [v[0] - x as f32 * TILE, v[1] - z as f32 * TILE];
+            for b in t.buildings.iter().filter(|b| seoul_world::util::inside(&b.pts, p)) {
+                println!("건물 종류 {} 층 {} 높이 {} 바닥 {} 낮은 땅 {} 뜸 {} 꼭짓점 {}", b.kind, b.floors, b.height, b.base, b.low, b.lift, b.pts.len());
+            }
+            for q in t.waters.iter() {
+                let d = q.poly.rings.iter().flatten().map(|a| (a[0] - p[0]).hypot(a[1] - p[1])).fold(f32::MAX, f32::min);
+                if d < 200.0 { println!("물 높이 {} 비탈 {} 고리 {} 가까운 꼭짓점 {d:.0}", q.level, q.sloped, q.poly.rings.len()); }
+            }
+        }
+    }
+}
+/// 둘레 60 m 안의 건물 윤곽을 적는다
+#[test]
+#[ignore]
+fn outlines() {
+    let w = Arc::new(World::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world"))).unwrap());
+    let v: Vec<f32> = std::env::var("AT").unwrap().split(',').map(|v| v.parse().unwrap()).collect();
+    let (tx, tz) = ((v[0] / TILE).floor() as i32, (v[1] / TILE).floor() as i32);
+    for z in tz - 1..=tz + 1 {
+        for x in tx - 1..=tx + 1 {
+            let Some(t) = w.tile(x, z) else { continue };
+            for b in &t.buildings {
+                let q: Vec<_> = b.pts.iter().map(|p| [(p[0] + x as f32 * TILE - v[0]).round(), (p[1] + z as f32 * TILE - v[1]).round()]).collect();
+                if q.iter().any(|p| p[0].hypot(p[1]) < 45.0) { println!("윤곽 {} {} {:?}", b.kind, b.height, q); }
+            }
+        }
+    }
+}

@@ -5,7 +5,7 @@ from collections import Counter
 from common import *
 t0 = time.time()
 def log(*a): print(f"[{time.time()-t0:5.1f}s]", *a, flush=True)
-H = np.load(OUT+"height.npy"); WM = np.load(OUT+"wmask.npy"); LV = np.nan_to_num(np.load(OUT+"level.npy"), nan=0)
+H = np.load(OUT+"height0.npy"); WM = np.load(OUT+"wmask.npy"); LV = np.nan_to_num(np.load(OUT+"level.npy"), nan=0)
 def samp(a, x, z, order=1): return nd.map_coordinates(a, [(np.asarray(z)-Z0)/CELL, (np.asarray(x)-X0)/CELL], order=order, mode="nearest")
 # 등급: 0 고속 1 도시고속(trunk) 2 primary 3 secondary 4 tertiary 5 일반 6 골목 7 진입로 8 철도 9 보행
 CLS = {"motorway": 0, "trunk": 1, "primary": 2, "secondary": 3, "tertiary": 4, "unclassified": 5, "residential": 6, "living_street": 6, "service": 7, "footway": 9, "pedestrian": 9, "cycleway": 9, "path": 9}
@@ -89,34 +89,83 @@ for i in range(len(g)):
         E.append(dict(k=k, a=n1, b=n2, x=x, z=z, lev=lev, typ=typ, ow=int(ow != 0), nl=nl, link=link, nm=a["nm"][i], sub=c))
 log("edges", len(E), "nodes", len(NXY))
 # --- 꼭짓점 그래프 ---
-NN = len(NXY); off = NN; xs = [np.array([p[0] for p in NXY])]; zs = [np.array([p[1] for p in NXY])]
-nlev = np.full(NN, 99, int); nmax = np.zeros(NN, int); ntyp = np.full(NN, 9, int)
-rows, cols, w, levs, typs = [], [], [], [], []
-for e in E:
-    m = len(e["x"])-2; idx = np.r_[e["a"], np.arange(off, off+m), e["b"]]; off += m; e["idx"] = idx
-    xs.append(e["x"][1:-1]); zs.append(e["z"][1:-1]); levs.append(e["lev"][1:-1]); typs.append(e["typ"][1:-1])
-    for n, q in ((e["a"], 0), (e["b"], -1)):
-        nlev[n] = min(nlev[n], e["lev"][q]); nmax[n] = max(nmax[n], e["lev"][q]); ntyp[n] = min(ntyp[n], e["typ"][q])
-    d = np.hypot(np.diff(e["x"]), np.diff(e["z"])); rows.append(idx[:-1]); cols.append(idx[1:]); w.append(np.maximum(d, 0.2))
-X = np.concatenate(xs); Z = np.concatenate(zs); N = len(X)
-lev = np.concatenate([np.where(nlev == 99, 0, nlev)]+levs).astype(int); typ = np.concatenate([np.where(ntyp == 9, 0, ntyp)]+typs).astype(int)
-r, c, w = map(np.concatenate, (rows, cols, w))
-A = sp.coo_matrix((np.r_[w, w], (np.r_[r, c], np.r_[c, r])), shape=(N, N)).tocsr()
-hg = samp(H, X, Z); over = samp(WM.astype(np.float32), X, Z) > 0.5; wl = samp(LV, X, Z, 0)
-width = nd.maximum_filter(nd.uniform_filter(WM.astype(np.float32), 9), 5); bigw = samp(width, X, Z) > 0.75
-typ[over & (typ == 0)] = 1
-B = typ == 1; T = typ == 2; G = ~B & ~T
-z = hg+0.0
+def bury(L_, lab_):
+    """도심 땅속 깊이 지나는 긴 지하도로는 지상 길과 겹치므로 빼고, 그리로만 이어지던 진입로도 갈림길까지 걷어 낸다"""
+    ln_ = Counter(); lo = Counter()
+    for e in E:
+        v = lab_[e["idx"]]; m = (v[1:] >= 0) & (v[1:] == v[:-1])
+        if m.any(): c_ = v[1:][m][0]; ln_[c_] += np.hypot(np.diff(e["x"]), np.diff(e["z"]))[m].sum(); lo[c_] = min(lo[c_], e["lev"].min())
+    bad = {c_ for c_ in ln_ if ln_[c_] > 700 and lo[c_] <= -3 and not L_[c_]}
+    dead = {i for i, e in enumerate(E) if set(lab_[e["idx"]].tolist()) & bad}; at_ = {}
+    for i, e in enumerate(E):
+        if e["k"] <= 7:
+            for n in (e["a"], e["b"]): at_.setdefault(n, set()).add(i)
+    q = [n for i in dead for n in (E[i]["a"], E[i]["b"])]; far = 0
+    while q:
+        n = q.pop(); v = at_.get(n, set())-dead
+        if len(v) != 1: continue
+        i, = v
+        if E[i]["k"] > 5: continue
+        dead.add(i); far += 1; q += [E[i]["a"], E[i]["b"]]
+    log("뺀 지하도로", len(bad), "간선", len(dead), "그중 진입로", far, Counter(E[i]["nm"] for i in dead).most_common(8)); return dead
+def embank(H):
+    """물가를 따라가는 도로 밑 땅을 돋운다: 16 m 격자가 물 쪽으로 꺼지면서 노면이 패는 것을 막는다"""
+    from scipy.spatial import cKDTree
+    shore = samp(nd.distance_transform_edt(~WM).astype(np.float32)*CELL, X, Z) < 40
+    kd = np.full(N, 9); hw_ = np.zeros(N)
+    for e in E:
+        if e["k"] <= 7:
+            n = e["nl"] or (2 if e["ow"] else 4) if e["k"] <= 4 else 2; v = e["idx"]
+            kd[v] = np.minimum(kd[v], e["k"]); hw_[v] = np.maximum(hw_[v], n*1.75+1)
+    use_ = shore & G & (kd <= 7); u = np.nonzero(use_)[0]
+    kv_ = np.concatenate([np.full(len(e["idx"])-1, e["k"]) for e in E]); ok = use_[r] & use_[c] & (kv_ <= 7); a_, b_ = r[ok], c[ok]
+    # 길을 따라 넓혔다 좁힌다: 비탈은 그대로 두고 짧게 패인 곳만 메워진다
+    fill = hg.copy()
+    for op_, n_ in ((np.maximum, 6), (np.minimum, 6)):
+        for _ in range(n_): q = fill.copy(); op_.at(q, a_, fill[b_]); op_.at(q, b_, fill[a_]); fill = q
+    fill = np.where(use_, np.clip(fill, hg, hg+4), hg)
+    P_, Q_, W_ = [], [], []
+    for e in E:
+        v = e["idx"]
+        if e["k"] > 7 or not use_[v].any(): continue
+        a_, b_ = v[:-1], v[1:]; q = use_[a_] & use_[b_]
+        for t in np.linspace(0, 1, 5): P_.append(np.column_stack([X[a_[q]]*(1-t)+X[b_[q]]*t, Z[a_[q]]*(1-t)+Z[b_[q]]*t])); Q_.append(fill[a_[q]]*(1-t)+fill[b_[q]]*t); W_.append(hw_[a_[q]])
+    P_, Q_, W_ = np.concatenate(P_), np.concatenate(Q_), np.concatenate(W_)
+    near_ = np.zeros(H.shape, bool); near_[np.clip(np.round((P_[:, 1]-Z0)/CELL).astype(int), 0, NZ-1), np.clip(np.round((P_[:, 0]-X0)/CELL).astype(int), 0, NX-1)] = True
+    jj, ii = np.nonzero(nd.binary_dilation(near_, iterations=4)); d, k_ = cKDTree(P_).query(np.column_stack([X0+ii*CELL, Z0+jj*CELL]), k=6, workers=-1)
+    o_ = d-W_[k_]; b = o_.argmin(1); n_ = np.arange(len(b)); t = np.clip(1-np.maximum(o_[n_, b]-13, 0)/14, 0, 1); want_ = H[jj, ii]+np.clip(Q_[k_[n_, b]]-H[jj, ii], 0, 6)*t   # 가장 가까운 길의 높이만 따른다
+    up_ = np.maximum(H[jj, ii], want_); log("돋운 땅", (up_-H[jj, ii] > .3).sum(), "가장 크게", (up_-H[jj, ii]).max().round(1)); H = H.copy(); H[jj, ii] = up_; return H
 def laplace(free, fixed_z):
     f = np.nonzero(free)[0]; 
     W = A.copy(); W.data = 1/W.data
     Lp = sp.diags(np.asarray(W.sum(1)).ravel())-W
     M = Lp[f][:, f]+sp.diags(np.full(len(f), 1e-7)); rhs = -Lp[f][:, ~free] @ fixed_z[~free]+1e-7*fixed_z[f]
     out = fixed_z.copy(); out[f] = sl.spsolve(M.tocsc(), rhs); return out
-base = laplace(~G, hg); log("vertices", N, "bridge", B.sum(), "tunnel", T.sum())
-# 얕은 지하차도는 지상으로 처리하고 산을 뚫는 터널만 남긴다
-deep = hg-base; ncomp, lab = cg.connected_components(A[T][:, T], directed=False)
-mx = np.full(ncomp, -9.); np.maximum.at(mx, lab, deep[T]); realT = np.zeros(N, bool); realT[np.nonzero(T)[0]] = mx[lab] > 9
+for turn in range(2):
+    NN = len(NXY); off = NN; xs = [np.array([p[0] for p in NXY])]; zs = [np.array([p[1] for p in NXY])]
+    nlev = np.full(NN, 99, int); nmax = np.zeros(NN, int); ntyp = np.full(NN, 9, int)
+    rows, cols, w, levs, typs = [], [], [], [], []
+    for e in E:
+        m = len(e["x"])-2; idx = np.r_[e["a"], np.arange(off, off+m), e["b"]]; off += m; e["idx"] = idx
+        xs.append(e["x"][1:-1]); zs.append(e["z"][1:-1]); levs.append(e["lev"][1:-1]); typs.append(e["typ"][1:-1])
+        for n, q in ((e["a"], 0), (e["b"], -1)):
+            nlev[n] = min(nlev[n], e["lev"][q]); nmax[n] = max(nmax[n], e["lev"][q]); ntyp[n] = min(ntyp[n], e["typ"][q])
+        d = np.hypot(np.diff(e["x"]), np.diff(e["z"])); rows.append(idx[:-1]); cols.append(idx[1:]); w.append(np.maximum(d, 0.2))
+    X = np.concatenate(xs); Z = np.concatenate(zs); N = len(X)
+    lev = np.concatenate([np.where(nlev == 99, 0, nlev)]+levs).astype(int); typ = np.concatenate([np.where(ntyp == 9, 0, ntyp)]+typs).astype(int)
+    r, c, w = map(np.concatenate, (rows, cols, w))
+    A = sp.coo_matrix((np.r_[w, w], (np.r_[r, c], np.r_[c, r])), shape=(N, N)).tocsr()
+    hg = samp(H, X, Z); over = samp(WM.astype(np.float32), X, Z) > 0.5; wl = samp(LV, X, Z, 0)
+    width = nd.maximum_filter(nd.uniform_filter(WM.astype(np.float32), 9), 5); bigw = samp(width, X, Z) > 0.75
+    typ[over & (typ == 0)] = 1
+    B = typ == 1; T = typ == 2; G = ~B & ~T
+    if turn: H = embank(H); np.save(OUT+"height.npy", H); hg = samp(H, X, Z)
+    z = hg+0.0
+    base = laplace(~G, hg); log("vertices", N, "bridge", B.sum(), "tunnel", T.sum())
+    # 얕은 지하차도는 지상으로 처리하고 산을 뚫는 터널만 남긴다
+    deep = hg-base; ncomp, lab = cg.connected_components(A[T][:, T], directed=False)
+    mx = np.full(ncomp, -9.); np.maximum.at(mx, lab, deep[T]); realT = np.zeros(N, bool); realT[np.nonzero(T)[0]] = mx[lab] > 9
+    if turn == 0: la = np.full(N, -1); la[np.nonzero(T)[0]] = lab; gone = bury(mx > 9, la); E = [e for i, e in enumerate(E) if i not in gone]
 G |= T & ~realT; T = realT; log("real tunnel verts", T.sum())
 z = hg.copy(); z[T] = base[T]; z[B] = base[B]
 des = np.where(over, np.maximum(wl+np.where(bigw, 12.5, 4.5), hg), hg+6.5*np.maximum(lev, 1)); des = np.where(B, des, z)
@@ -131,22 +180,28 @@ elv = np.array([max(e["lev"].max(), 1 if (e["typ"] == 1).any() else 0) for e in 
 up = np.nonzero(elv > 0)[0]; qi, qj = tree.query(np.array(geo, object)[up], predicate="intersects"); qi = up[qi]
 sh = np.array([len({E[p]["a"], E[p]["b"]} & {E[q]["a"], E[q]["b"]}) > 0 for p, q in zip(qi, qj)])
 ok = ~sh & (qi != qj) & (elv[qi] > elv[qj]) & (kk[qj] <= 8); qi, qj = qi[ok], qj[ok]
-pt = shapely.intersection(np.array(geo, object)[qi], np.array(geo, object)[qj]); req = np.full(N, -1e4)
+pt = shapely.intersection(np.array(geo, object)[qi], np.array(geo, object)[qj]); req = np.full(N, -1e4); ncr = 0
 for p, q, u in zip(qi, qj, pt):
     if u.is_empty: continue
-    cx, cy = u.centroid.x, u.centroid.y; e = E[p]; ix = e["idx"]
-    d = np.hypot(e["x"]-cx, e["z"]-cy); 
-    for v in ix[d < 16]: req[v] = max(req[v], float(samp(H, [cx], [cy])[0])+5.9*max(elv[p]-min(elv[q], 1)*0, 1)+(0.7 if E[q]["k"] == 8 else 0))
-log("crossings", len(qi))
-def spread(src, off_, grade):
-    """min_u(off_u + grade*dist)"""
-    big = A.copy(); big.data = big.data*grade; o = off_[src]; m0 = o.min()-1
+    # 한 길에 다리와 굴이 섞여 있으므로 엇갈리는 그 자리의 층과 종류를 본다
+    cx, cy = u.centroid.x, u.centroid.y; e = E[p]; f = E[q]; ix = e["idx"]
+    d = np.hypot(e["x"]-cx, e["z"]-cy); vp = ix[d.argmin()]; vq = f["idx"][np.hypot(f["x"]-cx, f["z"]-cy).argmin()]
+    if typ[vp] == 2 or typ[vp] == 0 and lev[vp] <= 0 or typ[vq] == 1 and lev[vq] >= max(lev[vp], 1): continue
+    n_ = min(max(lev[vp], 1), 3 if E[p]["k"] <= 1 else 2); up_ = 4.9 if e["k"] >= 6 else 5.9; ncr += 1
+    for v in ix[(d < 16) & (typ[ix] != 2)]: req[v] = max(req[v], float(samp(H, [cx], [cy])[0])+up_+5.9*(n_-1)*(typ[vq] == 1)+(0.7 if f["k"] == 8 else 0))
+log("crossings", len(qi), ncr)
+# 작은 길일수록 가파른 오르막으로 짧게 다리에 닿는다: 옆 골목까지 들어 올리지 않게
+GR = np.array([.045, .05, .06, .07, .09, .11, .16, .20, .03, .45]); kv = np.concatenate([np.full(len(e["idx"])-1, e["k"]) for e in E]); gv = GR[kv]
+AG = sp.coo_matrix((np.r_[w*gv, w*gv], (np.r_[r, c], np.r_[c, r])), shape=(N, N)).tocsr()
+def spread(src, off_):
+    """min_u(off_u + 등급별 기울기*거리)"""
+    big = AG; o = off_[src]; m0 = o.min()-1
     M = sp.bmat([[big, None], [sp.coo_matrix((o-m0, (np.zeros(len(o), int), src)), shape=(1, N)), sp.csr_matrix((1, 1))]]).tocsr()
     return cg.dijkstra(M, directed=True, indices=N)[:N]+m0
-U = spread(np.nonzero(G)[0], z, 0.065); Lw = -spread(np.nonzero(req > -1e3)[0], -req, 0.06)
+U = spread(np.nonzero(G)[0], z); Lw = -spread(np.nonzero(req > -1e3)[0], -req)
 z[B] = np.maximum(base, np.minimum(des, U))[B]
 z = np.where(T, z, np.maximum(z, Lw)); mov = B | (z > hg+0.05); mov &= ~T
-P = A.copy(); P.data = 1/np.maximum(P.data, 2); D = 1/np.asarray(P.sum(1)).ravel()
+P = A.copy(); P.data = 1/np.maximum(P.data, 2); D = 1/np.maximum(np.asarray(P.sum(1)).ravel(), 1e-9)
 floor = np.maximum(req, np.where(over, wl+3.0, hg))
 for it in range(60):
     q = D*(P @ z); z = np.where(mov, np.maximum(0.35*z+0.65*q, floor), z)
@@ -169,7 +224,7 @@ for a_, b_ in zip(pa, pb):
     k_ = ~end & (dist < hw[i]+hw[j]-.3) & (np.abs(zz-z[vv]) < 3.4)
     w = 1.2*np.clip((hw[i]+hw[j]-dist[k_])/2.0, .2, 1); R_ += [vv[k_], vv[k_]]; C_ += [g0[k_], g1[k_]]; W_ += [w*(1-tt[k_]), w*tt[k_]]
 R_, C_, W_ = map(np.concatenate, (R_, C_, W_)); S_ = sp.coo_matrix((W_, (R_, C_)), shape=(N, N)).tocsr(); S_ = S_+S_.T; log("deck springs", len(R_))
-P2 = P+S_; D2 = 1/np.asarray(P2.sum(1)).ravel()
+P2 = P+S_; D2 = 1/np.maximum(np.asarray(P2.sum(1)).ravel(), 1e-9)
 for it in range(400):
     q = D2*(P2 @ z); z = np.where(mov, np.maximum(0.3*z+0.7*q, floor), z)
 # 굴은 양쪽 입구의 최종 높이를 잇는다 (고가에서 바로 굴로 들어가는 곳의 낙차 방지)
