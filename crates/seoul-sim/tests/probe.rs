@@ -139,3 +139,31 @@ fn hanok() {
         }
     }
 }
+
+/// 차로를 막는 것이 무엇인지 본다: `AT=x,z;x,z`
+#[test]
+#[ignore]
+fn walls() {
+    let w = Arc::new(World::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world"))).unwrap());
+    for q in std::env::var("AT").unwrap().split(';') {
+        let v: Vec<f32> = q.split(',').map(|v| v.parse().unwrap()).collect();
+        println!("== {q} 땅 {:.1}", w.height(v[0], v[1]));
+        let (tx, tz) = ((v[0] / TILE).floor() as i32, (v[1] / TILE).floor() as i32);
+        let t = w.tile(tx, tz).unwrap();
+        let p = [v[0] - t.origin()[0], v[1] - t.origin()[1]];
+        for b in &t.buildings {
+            let d = (0..b.pts.len()).map(|i| { let (c, _) = seoul_world::util::closest(b.pts[i], b.pts[(i + 1) % b.pts.len()], p); (c[0] - p[0]).hypot(c[1] - p[1]) }).fold(f32::MAX, f32::min);
+            if d < 5.0 || seoul_world::util::inside(&b.pts, p) {
+                println!("  건물 종류 {} 층 {} 높이 {:.1} 바닥 {:.1} 낮은 땅 {:.1} 띄움 {:.1} 이름 {} 거리 {d:.1} 점 {}", b.kind, b.floors, b.height, b.base, b.low, b.lift, w.name(b.label), b.pts.len());
+            }
+        }
+        for (_, e) in tile_edges(&w, &t) {
+            for q in e.pts.windows(2) {
+                let (c, u) = seoul_world::util::closest([q[0][0], q[0][2]], [q[1][0], q[1][2]], [v[0], v[1]]);
+                if (c[0] - v[0]).hypot(c[1] - v[1]) < e.half {
+                    println!("  길 k{} {} 폭 {:.1} 높이 {:.1} 다리 {} 굴 {}", e.k, w.name(e.name), e.half * 2.0, q[0][1] + (q[1][1] - q[0][1]) * u, e.bridge, e.tunnel);
+                }
+            }
+        }
+    }
+}

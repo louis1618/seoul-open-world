@@ -21,7 +21,8 @@ const GREEN: [f32; 4] = [0.05, 0.30, 0.16, 0.2];
 /// 신호 주기(초)와 교차로별 시작 시각. 교통 계산과 화면이 함께 쓴다.
 pub const CYCLE: f32 = 64.0;
 pub fn signal_phase(node: u32) -> f32 {
-    (node.wrapping_mul(2_654_435_761) >> 24) as f32 / 256.0
+    // 위쪽 자리가 교차로 묶음 번호다: 한 교차로의 여러 점은 같은 신호로 움직인다
+    ((node >> 6).wrapping_mul(2_654_435_761) >> 24) as f32 / 256.0
 }
 /// 0 빨강 1 노랑 2 초록
 pub fn signal_state(node: u32, axis: u32, time: f64) -> u8 {

@@ -8,6 +8,8 @@ pub struct Driver {
     /// 지금까지 온 거리 (lane 번호)
     at: usize,
     pub wait: f32,
+    /// 지나가는 차들 때문에 못 끼어들고 기다린 시간
+    hold: f32,
     back: f32,
     /// 막힌 것을 비켜 가려고 옆으로 옮긴 거리와 남은 시간
     shift: (f32, f32),
@@ -70,6 +72,10 @@ impl Driver {
         let mut stuck = false;
         let mut block = 0.0f32;
         self.why = ("제한", want);
+        let mut yield_ = f32::MAX;
+        // 오래 기다렸으면 조금씩 머리를 내민다
+        let push = ((self.hold - 4.0) / 6.0).clamp(0.0, 1.0);
+        let mut flow = false;
         let half = car.spec.half_len;
         let mut last = if near > 0 { p(near) - p(near - 1) } else { p(near + 1) - p(near) };
         for k in near + 1..l.len() {
@@ -89,9 +95,10 @@ impl Driver {
                 for o in things {
                     let q = Vec2::new(o.pos.x, o.pos.z) - a;
                     let al = q.dot(f);
-                    if (o.pos.y - car.pos.y as f32).abs() < 3.5 && al > -0.5 && al < n + 0.5 && q.perp_dot(f).abs() < car.spec.half_wid + o.radius + 0.25 {
+                    if (o.pos.y - car.pos.y as f32).abs() < 3.5 && al > -0.5 && al < n + 0.5 && q.perp_dot(f).abs() < car.spec.half_wid + o.radius + 0.25 - 0.2 * push {
                         let ov = Vec2::new(o.vel.x, o.vel.z).dot(f).max(0.0);
-                        let gap = s + al - half - o.radius - 2.6;
+                        let gap = s + al - half - o.radius - 2.6 + 1.7 * push;
+                        flow |= gap < 4.0 && o.vel.length() > 1.5;
                         if gap > -6.0 {
                             if gap < 1.2 && ov < 0.5 {
                                 stuck = true;
@@ -101,6 +108,27 @@ impl Driver {
                             want = want.min((ov * ov + 2.0 * brake * 0.75 * gap.max(0.0)).sqrt().min(ov + gap.max(0.0) * 0.8));
                             if want < was {
                                 self.why = ("앞차", want);
+                            }
+                        }
+                    }
+                    // 몇 초 뒤의 자리: 끼어드는 차는 앞차로 보고, 가로질러 오는 차에는 길을 내준다
+                    let ov = Vec2::new(o.vel.x, o.vel.z);
+                    let sp = ov.length();
+                    if sp > 1.5 && s + n < 34.0 && (o.pos.y - car.pos.y as f32).abs() < 3.5 {
+                        let t = (s + n) / v.max(3.5);
+                        let hit = (Vec2::new(o.pos.x, o.pos.z) + ov * t).distance(b) < car.spec.half_wid + o.radius + 0.5 - 0.8 * push;
+                        let same = ov.dot(f) / sp;
+                        if hit && same < 0.6 {
+                            let line = s + n - half - o.radius - 2.2;
+                            if line > -0.5 {
+                                yield_ = yield_.min(line.max(0.0));
+                                flow = true;
+                            }
+                        } else if hit && (Vec2::new(o.pos.x, o.pos.z) - me).dot(f) > 0.5 && t < 1.6 {
+                            let was = want;
+                            want = want.min((sp * same - 0.8).max(1.0));
+                            if want < was {
+                                self.why = ("끼어듦", want);
                             }
                         }
                     }
@@ -126,12 +154,17 @@ impl Driver {
                 }
             }
         }
+        self.hold = if flow && v < 1.5 { self.hold + dt } else { (self.hold - dt * 1.5).max(0.0) };
+        if yield_ < f32::MAX {
+            self.why = ("양보", yield_);
+            want = want.min((2.0 * brake * 0.8 * (yield_ - 0.3).max(0.0)).sqrt());
+        }
         if stop < f32::MAX {
             self.why = ("멈춤", stop);
             want = want.min((2.0 * brake * 0.72 * (stop - 0.6).max(0.0)).sqrt());
         }
         // 끼어서 꼼짝 못 하면 잠깐 뒤로 뺀다
-        self.wait = if v.abs() < 0.3 && (want > 2.0 || (stuck && stop == f32::MAX)) { self.wait + dt } else { (self.wait - dt * 2.0).max(0.0) };
+        self.wait = if v.abs() < 0.3 && (want > 2.0 || (stuck && stop == f32::MAX && yield_ == f32::MAX)) { self.wait + dt } else { (self.wait - dt * 2.0).max(0.0) };
         if self.wait > if stuck { 6.0 } else { 3.0 } {
             let f = car.forward();
             let free = !things.iter().any(|o| {

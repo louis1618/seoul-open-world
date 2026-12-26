@@ -51,15 +51,18 @@ pub struct Climate {
     pub snow: f32,
     /// 해 높이의 사인값
     pub sun: f32,
-    pub ev: f32,
     pub clock: f64,
 }
 impl Default for Climate {
     fn default() -> Self {
-        Climate { hour: 16.6, flow: 30.0, season: 2, weather: Weather::Clear, now: Weather::Clear.target(), wet: 0.0, snow: 0.0, sun: 0.5, ev: 13.0, clock: 0.0 }
+        Climate { hour: 16.6, flow: 30.0, season: 2, weather: Weather::Clear, now: Weather::Clear.target(), wet: 0.0, snow: 0.0, sun: 0.5, clock: 0.0 }
     }
 }
 impl Climate {
+    /// 구름까지 셈한 해 높이(사인): 흐린 저녁에는 불이 일찍 켜진다
+    fn gloom(&self) -> f32 {
+        self.sun - 0.045 * ((self.now[1] - 0.35) / 0.65).clamp(0.0, 1.0)
+    }
     /// 날씨가 바뀌는 과정을 건너뛰고 바로 적용한다.
     pub fn settle(&mut self) {
         self.now = self.weather.target();
@@ -190,8 +193,8 @@ fn advance(time: Res<Time>, mut c: ResMut<Climate>, mut st: ResMut<WorldState>) 
     c.sun = c.sun_dir().y;
     st.time = (c.clock % 3600.0) as f32;
     st.hour = c.hour;
-    st.night = night_of(c.sun);
-    st.lamps = ((0.05 - c.sun) / 0.05).clamp(0.0, 1.0);
+    st.night = night_of(c.gloom());
+    st.lamps = ((0.05 - c.gloom()) / 0.05).clamp(0.0, 1.0);
     st.wet = c.wet;
     st.snow = c.snow;
     st.rain = c.now[2];
@@ -210,7 +213,7 @@ fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut 
     }
     let d = c.sun_dir();
     let cloud = ((c.now[1] - 0.35) / 0.65).clamp(0.0, 1.0);
-    let night = night_of(c.sun);
+    let night = night_of(c.gloom());
     for (mut l, mut t, mut disk) in &mut sun {
         // 해가 완전히 진 뒤에는 달이 같은 자리를 이어받는다
         let moon = d.y < -0.16;
@@ -225,12 +228,16 @@ fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut 
     let s = d.y.asin().to_degrees();
     let pts = [(-90.0, 2.7), (-10.0, 2.8), (-6.0, 5.2), (-2.0, 8.8), (2.0, 11.4), (10.0, 12.9), (30.0, 13.7), (90.0, 14.0)];
     let mut ev = pts[7].1;
+    // 흐린 날은 해가 낮을 때 그만큼 먼저 어두워진다
+    let low = s - 5.5 * cloud * smooth(7.0, -2.0, s);
     for w in pts.windows(2) {
-        if s >= w[0].0 && s <= w[1].0 {
-            ev = w[0].1 + (w[1].1 - w[0].1) * (s - w[0].0) / (w[1].0 - w[0].0);
+        if low >= w[0].0 && low <= w[1].0 {
+            ev = w[0].1 + (w[1].1 - w[0].1) * (low - w[0].0) / (w[1].0 - w[0].0);
         }
     }
     ev -= cloud * (1.0 - night) * 1.9;
+    // 건물 사이 그늘에서는 눈이 조금 더 열린다
+    let ev = ev - 0.35 * st.town * (1.0 - night) * (1.0 - cloud);
     // 구름이 받는 빛
     let el = (d.y + 0.03).max(0.0);
     let mass = 1.0 / (el + 0.15 * (el.asin().to_degrees() + 3.885).powf(-1.253));
@@ -247,7 +254,7 @@ fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut 
     for (mut e, mut a) in &mut cam {
         e.ev100 = ev;
         // 하늘빛만으로는 그늘이 새파래서, 햇빛이 땅과 벽에 되비친 빛을 더한다
-        let clear = (d.y.max(0.0) + 0.05) * 9200.0;
+        let clear = (d.y.max(0.0) + 0.05) * 12800.0;
         a.brightness = night * 2.0 + (1.0 - night) * (clear + (ev.exp2() * 1.75 - clear) * cloud);
         a.color = if night > 0.5 { Color::srgb(0.90, 0.90, 1.0) } else { Color::srgb(1.0, 0.92 + 0.06 * cloud, 0.80 + 0.18 * cloud) };
     }

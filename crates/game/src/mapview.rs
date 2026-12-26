@@ -109,6 +109,7 @@ fn setup(mut commands: Commands, map: Res<Map>, mut nav: ResMut<Nav>, assets: Re
                 c.spawn((Mark::Row(i), RowUi(100 + i), Node { height: Val::Px(46.0), align_items: AlignItems::Center, ..default() }, txt(s, 1, 25.0, "", WHITE)));
             }
         });
+        c.spawn((ZIndex(6), Node { right: Val::Px(24.0), bottom: Val::Px(14.0), ..abs.clone() }, txt(s, 0, 14.0, "© OpenStreetMap 기여자", Color::srgba(1.0, 1.0, 1.0, 0.6))));
         c.spawn((ZIndex(6), Node { left: Val::Px(0.0), bottom: Val::Px(30.0), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..abs.clone() })).with_child((Mark::Foot, txt(s, 0, 20.0, "", Color::srgba(1.0, 1.0, 1.0, 0.85))));
     });
     v.labels = labels;

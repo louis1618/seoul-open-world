@@ -124,10 +124,10 @@ fn sky_at(w: World, d: vec3<f32>, r: f32) -> vec3<f32> {
     let c = mix(mix(day, night_sky(w, d.y) * mix(0.35, 1.0, smoothstep(-0.05, 0.12, d.y)), w.night), dusk(w, d) * mix(0.35, 1.0, smoothstep(-0.05, 0.12, d.y)) / view.exposure, dusk_part(w) * w.night);
     // 거리에서는 매끈한 면에 둘레의 건물 줄과 불 켜진 창, 간판이 비친다
     let k = w.town * (1.0 - smoothstep(0.22, 0.55, r)); if k < 0.01 { return c; }
-    let a = atan2(d.x, d.z) * 5.5; let id = floor(a); let h = hash2(vec2(id, 3.0)); let top = 0.26 + 0.42 * h.x; let soft = 0.02 + r * 0.5;
+    let a = atan2(d.x, d.z) * 5.5; let id = floor(a); let sharp = 1.0 - smoothstep(0.24, 0.32, r); let h = mix(vec2(0.45), hash2(vec2(id, 3.0)), sharp); let top = 0.26 + 0.42 * h.x; let soft = 0.02 + r * 0.5;
     // 불빛은 물결에 세로로 길게 번진다
     let u = a * 3.0 + h.y * 5.0; let win = hash2(vec2(floor(u), 11.0)); let beam = smoothstep(0.5, 0.08, abs(fract(u) - 0.5)); let tone = mix(vec3(1.0, 0.86, 0.66), select(vec3(1.0, 0.35, 0.28), vec3(0.45, 0.85, 1.0), win.y > 0.5), step(0.62, fract(win.x * 7.0)) * 0.7);
-    let shine = beam * step(0.42, win.x) * (exp(-max(d.y, 0.0) * mix(2.6, 8.0, win.y)) * 17.0 + 0.4);
+    let shine = mix(0.16, beam * step(0.42, win.x), sharp) * (exp(-max(d.y, 0.0) * mix(2.6, 8.0, win.y)) * 17.0 + 0.4);
     let wall = w.amb * (0.12 + 0.16 * h.y) * (1.0 - w.night) + vec3(0.16, 0.14, 0.13) * w.night + tone * w.lamps * shine * smoothstep(0.45, 0.1, r);
     return mix(c, wall, smoothstep(top + soft, top - soft, d.y) * k);
 }

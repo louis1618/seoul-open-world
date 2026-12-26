@@ -13,6 +13,7 @@ mod shot;
 mod sky;
 mod stream;
 mod town;
+mod trouble;
 mod ui;
 
 use bevy::{log::LogPlugin, math::DVec3, prelude::*, window::WindowResolution};
@@ -20,6 +21,7 @@ use seoul_world::{World, collide::Colliders};
 use std::sync::Arc;
 
 fn main() {
+    trouble::watch();
     let args: Vec<String> = std::env::args().collect();
     let dir = gfx::assets_dir();
     let world = Arc::new(World::load(&dir.join("world")).unwrap_or_else(|e| panic!("지도 자료를 읽을 수 없습니다: {e}")));
@@ -47,7 +49,7 @@ fn main() {
         DefaultPlugins
             .set(WindowPlugin { primary_window: Some(Window { title: "서울 오픈월드".into(), resolution, ..default() }), ..default() })
             .set(AssetPlugin { file_path: dir.to_string_lossy().into_owned(), ..default() })
-            .set(bevy::render::RenderPlugin { synchronous_pipeline_compilation: shots.is_some(), ..default() })
+            .set(bevy::render::RenderPlugin { synchronous_pipeline_compilation: shots.is_some(), render_creation: bevy::render::settings::RenderCreation::Automatic(Box::new(bevy::render::settings::WgpuSettings { backends: trouble::backends(), ..default() })), ..default() })
             .set(bevy::app::TaskPoolPlugin { task_pool_options: pools })
             .set(LogPlugin { filter: "warn,seoul=info,wgpu_hal=error,naga=warn".into(), ..default() }),
     );

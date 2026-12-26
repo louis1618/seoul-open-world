@@ -256,6 +256,10 @@ impl Colliders {
     }
     /// 원통(반지름 r, y~y+h)이 건물에 파고든 만큼 밀어낼 벡터. 부딪히지 않으면 None.
     pub fn push_out(&self, x: f32, z: f32, y: f32, h: f32, r: f32) -> Option<V2> {
+        // 굴 속에서는 위에 선 건물에 부딪히지 않는다
+        if y + h < self.world.height(x, z) - 1.2 {
+            return None;
+        }
         let mut best: Option<V2> = None;
         self.each(x, z, |c, p| {
             let mut seen = [u16::MAX; 8];

@@ -51,7 +51,7 @@ sig = cKDTree(pc[pt == 2])
 def outdir(e, end):
     a, b = (0, 1) if end == 0 else (-1, -2); v = np.array([e["x"][b]-e["x"][a], e["z"][b]-e["z"][a]]); return v/max(np.hypot(*v), 1e-6)
 BUS = ('강남대로','양화로','신촌로','천호대로','도봉로','미아로','동소문로','통일로','의주로','수색로','성산로','경인로','시흥대로','동작대로','송파대로','한강대로','공항대로','종로','망우로','왕산로','헌릉로')
-axis = np.zeros((len(E), 2), bool)
+axis = np.zeros((len(E), 2), bool); LIT = {}; cross = cKDTree(pc[pt == 3])
 trim = np.zeros((len(E), 2)); sg = np.zeros((len(E), 2), bool)
 for n, L in inc.items():
     if len(L) < 2: continue
@@ -65,9 +65,38 @@ for n, L in inc.items():
             if c < -0.9: continue
             t = max(t, min(E[j]["w"]/2/max(np.sqrt(1-min(c*c, 0.99)), 0.35)+2.5, 45))
         trim[i, q] = t
-    if sum(major) >= 3 and sig.query(nodes[n])[0] < 32:
-        ref = ds[int(np.argmax([E[i]['w']-E[i]['k']*.01 for i, _ in L]))]
-        for (i, q), dv in zip(L, ds): sg[i, q] = True; axis[i, q] = abs(float(dv@ref)) < 0.7
+    if sum(major) < 3: continue
+    if sig.query(nodes[n])[0] < 32: LIT[n] = True; continue
+    # 원본에 신호등 표시가 빠진 곳: 큰길끼리 만나면 신호가 있다고 본다
+    big = [(E[i], d) for (i, _), d in zip(L, ds) if E[i]["k"] in (2, 3, 4) and not E[i]["link"] and not E[i]["tun"].any()]
+    if len(big) < 3: continue
+    ref = big[int(np.argmax([e["w"] for e, _ in big]))][1]; mn = [e for e, d in big if abs(d@ref) >= .7]; sd = [e for e, d in big if abs(d@ref) < .7]
+    if mn and sd and min(e["k"] for e in mn) <= 3 and max(e["w"] for e in sd) >= 6 and (max(e["w"] for e in sd) >= 9 or cross.query(nodes[n])[0] < 40): LIT[n] = False
+# 중앙분리대가 있는 큰길은 한 교차로가 여러 점으로 나뉜다. 가까이 이어진 점들을 묶어 한 신호로 움직인다
+par = {n: n for n in LIT}
+def root(n):
+    while par[n] != n: par[n] = par[par[n]]; n = par[n]
+    return n
+ln = np.array([np.hypot(np.diff(e["x"]), np.diff(e["z"])).sum() for e in E]); short = [i for i, e in enumerate(E) if e["k"] <= 5 and ln[i] < 58 and e["a"] in LIT and e["b"] in LIT and e["a"] != e["b"]]
+for i in sorted(short, key=lambda i: ln[i]):
+    a, b = root(E[i]["a"]), root(E[i]["b"])
+    if a != b and np.hypot(*(nodes[a]-nodes[b])) < 75: par[a] = b
+ids = np.array(list(LIT)); kd = cKDTree(nodes[ids])
+for a, b in kd.query_pairs(20): par[root(ids[a])] = root(ids[b])
+grp = {}
+for n in LIT: grp.setdefault(root(n), []).append(n)
+order = sorted(grp.values(), key=lambda g: (-any(LIT[n] for n in g), -len(g))); taken = []; tree = None; NID = np.arange(len(nodes), dtype=np.int64)+len(order); keepg = []
+for g in order:
+    c = nodes[g].mean(0)
+    if not any(LIT[n] for n in g) and len(taken) and np.hypot(*(np.array(taken)-c).T).min() < 85: continue
+    taken.append(c); keepg.append(g)
+NID <<= 6
+for c, g in enumerate(keepg):
+    assert len(g) < 64; mine = set(g); arms = [(i, q) for n in g for i, q in inc[n] if not (E[i]["a"] in mine and E[i]["b"] in mine and ln[i] < 75)]
+    ref = outdir(*(lambda k: (E[k[0]], k[1]))(max(arms, key=lambda k: E[k[0]]["w"]*(1+.8*bool(E[k[0]]["ow"]))-E[k[0]]["k"]*.01-9*bool(E[k[0]]["link"]))))
+    for i, q in arms: sg[i, q] = True; axis[i, q] = abs(float(outdir(E[i], q)@ref)) < 0.7
+    for m, n in enumerate(g): NID[n] = c << 6 | m
+log("신호 교차로", len(keepg), "원본 표시", sum(any(LIT[n] for n in g) for g in keepg), "묶인 점", sum(len(g) for g in keepg))
 log("junctions")
 # --- 지역 구분 ---
 la, lg = load("land_use", "true", f"class,{KO}"); lcls = np.array(la["class"], object)
@@ -160,7 +189,7 @@ def open_air(e):
     g = samp(H, e["x"], e["z"]); return ~(np.isfinite(e["y"]) & (np.nan_to_num(e["y"]) < g-5.4))   # 깊은 굴이 아닌 곳
 Q_, QG_ = [], []
 for i, e in enumerate(E):
-    if e["k"] > 6: continue
+    if e["k"] > 7: continue
     o = open_air(e) if e["tun"].any() else np.ones(len(e["x"]), bool); q = np.nonzero(o)[0]
     for run in np.split(q, np.nonzero(np.diff(q) > 1)[0]+1):
         if len(run) > 1: Q_.append(i); QG_.append(shapely.linestrings(np.column_stack([e["x"][run], e["z"][run]])))
@@ -174,6 +203,8 @@ for i, c in enumerate(rec):
     for j in hits.get(i, []):
         e = E[Q_[j]]; x0, z0 = c[0][:, 0].mean(), c[0][:, 1].mean(); k = np.hypot(e["x"]-x0, e["z"]-z0).argmin(); g = float(samp(H, [x0], [z0])[0]); y = float(e["y"][k]) if np.isfinite(e["y"][k]) else g
         if y-.8 > g+c[3] or y+4.2 < g+c[4]: continue
+        # 진입로는 건물로 들어가는 길이 많다: 모서리만 스칠 때만 다듬는다
+        if e["k"] == 7 and RP[i].intersection(QB[j]).area > RP[i].area*.15: continue
         js.append(j)
     if not js: out_.append(c); continue
     left = shapely.make_valid(RP[i].difference(shapely.union_all(QB[js]))); a0, a1 = RP[i].area, left.area
@@ -217,6 +248,14 @@ RB = shapely.buffer(eg, ew/2, quad_segs=3, cap_style="round"); RT = shapely.STRt
 rwp = np.array([shapely.linestrings([q["a"], q["b"]]).buffer(q["w"]/2+4, cap_style="flat") for q in RW])
 wpoly, wlev, wflat = pickle.load(open(OUT+"water.pkl", "rb")); wpoly = np.array([p.difference(RWC) if p.intersects(RWC) else p for p in wpoly], object); WT = shapely.STRtree(wpoly)
 print("활주로와 만나는 지상 도로:", [(E[i]["k"], E[i]["nm"], round(shapely.length(shapely.intersection(eg[i], RWC)))) for i in RT.query(RWC, predicate="intersects") if E[i]["k"] != 10 and not up[i]][:40])
+# 땅 이름은 동네 이름만 남긴다 (통·반, 광장, 쉼터는 지도를 어지럽힌다)
+def tidy(p):
+    out = []
+    for a in p:
+        if a[1] == "동" and not re.search(r"^[가-힣][가-힣0-9·]*(동|가|읍|면|리|로)$", a[0]): continue
+        if any(b[0] == a[0] and b[1] == a[1] and np.hypot(b[2]-a[2], b[3]-a[3]) < 1500 for b in out): continue
+        out.append(a)
+    return out
 # 이름
 names = [""]; nid = {"": 0}
 def nameid(s):
@@ -286,7 +325,7 @@ def row(tz):
         EE = GE.get((tx, tz), []); b.append(struct.pack("<I", len(EE)))
         for i in EE:
             e = E[i]; m = len(e["x"]); y = np.where(np.isfinite(e["y"]), np.clip(np.round(np.nan_to_num(e["y"])*32), -32000, 32000), -32768).astype("<i2")
-            b.append(struct.pack("<BBBHHIIBBH", e["k"], e["n"] | 128*bool(e["k"] in (2, 3) and e["n"] >= (4 if e["ow"] else 6) and e["nm"] in BUS), e["ow"] | 2*bool(e["link"]) | 4*bool(e["br"].any()) | 8*bool(e["tun"].any()) | 16*bool(sg[i, 0]) | 32*bool(sg[i, 1]) | 64*bool(axis[i, 0]) | 128*bool(axis[i, 1]), int(e["w"]*32), e["ni"], e["a"], e["b"], int(trim[i, 0]*4), int(trim[i, 1]*4), m))
+            b.append(struct.pack("<BBBHHIIBBH", e["k"], e["n"] | 128*bool(e["k"] in (2, 3) and e["n"] >= (4 if e["ow"] else 6) and e["nm"] in BUS), e["ow"] | 2*bool(e["link"]) | 4*bool(e["br"].any()) | 8*bool(e["tun"].any()) | 16*bool(sg[i, 0]) | 32*bool(sg[i, 1]) | 64*bool(axis[i, 0]) | 128*bool(axis[i, 1]), int(e["w"]*32), e["ni"], NID[e["a"]], NID[e["b"]], int(trim[i, 0]*4), int(trim[i, 1]*4), m))
             b.append(np.column_stack([q16(e["x"], ox, 16), q16(e["z"], oz, 16), y]).astype("<i2").tobytes()); b.append((e["br"].astype(np.uint8) | 2*e["tun"].astype(np.uint8)).tobytes())
         b.append(struct.pack("<H", len(side)))
         for p in side: b.append(polyb(p, ox, oz))
@@ -318,6 +357,6 @@ if __name__ == "__main__":
     st = {}
     for n, c, (x, z) in zip(pa["nm"], pa["class"], pc):
         if c == "subway_station" and n and inb(x, z): st.setdefault(n, [n, "역", round(x), round(z)])
-    json.dump(dict(tile=TILE, tx0=TX0, tx1=TX1, tz0=TZ0, tz1=TZ1, cell=CELL, nx=NX, nz=NZ, far_n=far.shape[0], far_cell=256, lat0=LAT0, lon0=LON0, landmarks=marks, places=pl+list(st.values()),
+    json.dump(dict(tile=TILE, tx0=TX0, tx1=TX1, tz0=TZ0, tz1=TZ1, cell=CELL, nx=NX, nz=NZ, far_n=far.shape[0], far_cell=256, lat0=LAT0, lon0=LON0, landmarks=marks, places=tidy(pl+list(st.values())),
         runways=[dict(airport=q["ap"], ref=q["ref"], a=[round(float(v), 2) for v in q["a"]], b=[round(float(v), 2) for v in q["b"]], w=q["w"], y=round(float(np.median(samp(H, np.linspace(q["a"][0], q["b"][0], 40), np.linspace(q["a"][1], q["b"][1], 40)))), 2)) for q in RW], names=names), open(DST+"world.json", "w"), ensure_ascii=False, separators=(",", ":"))
     log("written", {f: round(os.path.getsize(DST+f)/1e6, 2) for f in sorted(os.listdir(DST))})

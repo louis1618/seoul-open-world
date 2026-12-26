@@ -61,7 +61,7 @@ fn style(kind: i32, s: f32, s2: f32) -> Style {
 }
 
 // 창 안쪽 방: 시선이 방 상자의 어느 면에 닿는지로 깊이를 만든다
-struct Room { col: vec3<f32>, light: f32 };
+struct Room { col: vec3<f32>, light: f32, at: vec3<f32>, face: i32 };
 fn room(p: vec2<f32>, size: vec2<f32>, d: vec3<f32>, depth: f32, r: vec2<f32>, office: bool) -> Room {
     let tx = select(p.x / max(-d.x, 1e-4), (size.x - p.x) / max(d.x, 1e-4), d.x > 0.0);
     let ty = select(p.y / max(-d.y, 1e-4), (size.y - p.y) / max(d.y, 1e-4), d.y > 0.0);
@@ -69,7 +69,7 @@ fn room(p: vec2<f32>, size: vec2<f32>, d: vec3<f32>, depth: f32, r: vec2<f32>, o
     let t = min(min(tx, ty), tz);
     let h = vec3(p, 0.0) + d * t;
     let wallc = mix(vec3(0.74, 0.70, 0.62), vec3(0.60, 0.66, 0.70), r.x);
-    var o: Room;
+    var o: Room; o.at = h; o.face = select(select(1, 2, t == ty), 0, t == tz);
     o.light = 1.0 - 0.45 * h.z / depth;
     if t == tz {
         o.col = wallc * 0.8;
@@ -137,14 +137,26 @@ fn hanok(vin: VertexOutput, front: bool, w: World, N: vec3<f32>, part: i32, p: v
     } else { s.base = wood * 1.2; s.glow = s.base * street_glow(w, 5.0) * 0.5; }
     return shade(vin, front, weather(s, w, vec2(u, v), up, 0.0, N));
 }
+// 점포 안: 벽을 따라 늘어선 진열장과 물건, 가운데 진열대, 밝은 바닥
+fn shelves(rm: Room, size: vec2<f32>, cc: vec2<f32>, r: vec2<f32>, fw: f32) -> vec3<f32> {
+    let h = rm.at; let y = h.y; if rm.face == 2 { if y > 1.0 { return rm.col; } let g = fract(h.xz / 0.6); return mix(vec3(0.56, 0.54, 0.50), vec3(0.62, 0.45, 0.28), step(0.5, r.x)) * (1.0 - 0.18 * max(step(g.x, 0.03), step(g.y, 0.03))); }
+    let a = select(h.x, h.z + 20.0 * step(size.x * 0.5, h.x), rm.face == 1); let wallc = mix(vec3(0.80, 0.77, 0.70), mix(vec3(0.62, 0.70, 0.72), vec3(0.72, 0.56, 0.44), r.x), step(0.4, r.y));
+    let unit = floor(a / 1.2); let has = step(0.22, hash1(vec2(unit, cc.x + 3.0))); if y > 2.05 || has < 0.5 { return wallc * (1.0 - 0.35 * step(abs(y - 2.05), 0.03) * has); }
+    let row = floor(y / 0.38); let fy = fract(y / 0.38); let wide = 0.09 + 0.16 * hash1(vec2(row + unit * 7.0, cc.x)); let col = floor(a / wide); let k = vec2(col + cc.x * 13.0, row + unit * 5.0);
+    let tall = 0.45 + 0.42 * hash1(k + 2.0); let on = step(fy, tall) * step(0.12, hash1(k + 9.0)) * step(0.06, fract(a / wide)); let hue = vec3(hash1(k), hash1(k * 1.3 + 1.0), hash1(k * 1.7 + 5.0));
+    let thing = mix(vec3(dot(hue, vec3(0.33))), hue, 0.72) * mix(vec3(0.62, 0.50, 0.38), vec3(0.66, 0.64, 0.60), hash1(k + 4.0)) * (0.55 + 0.75 * hash1(k + 6.0)); let back = wallc * (0.42 + 0.35 * fy);
+    let one = mix(back, clamp(thing, vec3(0.02), vec3(0.9)), on); let board = step(0.93, fy); let fine = 1.0 - smoothstep(0.05, 0.16, fw);
+    return mix(vec3(0.42, 0.39, 0.35), mix(one, vec3(0.78, 0.76, 0.72), board), fine);
+}
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world();
     let code = i32(round(vin.color.r * 255.0));
     let raw = code / 8; let part = code % 8;
     let special = raw >= 14 && raw <= 16; let kind = select(raw, 4, special);
-    let seed = vin.color.g; let s2 = fract(seed * 7.13 + 0.31);
-    let H = vin.color.b * 510.0; let L = vin.color.a * 127.5;
+    // 삼각형 안에서 값이 흔들리면 무늬가 갈라진다: 처음 넣은 값으로 되돌린다
+    let seed = round(vin.color.g * 255.0) / 255.0; let s2 = fract(seed * 7.13 + 0.31);
+    let H = round(vin.color.b * 255.0) * 2.0; let L = round(vin.color.a * 255.0) * 0.5;
     let N = normalize(vin.world_normal);
     let wp = vin.world_position.xyz; let gp = wp.xz + w.origin;
     let u = vin.uv.x; let v = vin.uv.y;
@@ -168,10 +180,11 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if raw == 17 { // 휘어진 알루미늄 판
         let q = vec2(u / 2.4, v / 1.5); let e = fwidth(q); let c = floor(q); let h = hash1(c);
         let seam = clamp(band(q.x, 0.0, 0.025, e.x) + band(q.y, 0.0, 0.035, e.y), 0.0, 1.0);
-        let holes = step(0.62, hash1(floor(c / vec2(5.0, 3.0)) + 3.0)); let g = fract(q * vec2(16.0, 10.0)) - 0.5;
+        let flow = fbm(vec2(u / 46.0 + v / 60.0, v / 17.0 - u / 90.0)); let holes = smoothstep(0.50, 0.60, flow + (h - 0.5) * 0.10); let g = fract(q * vec2(16.0, 10.0)) - 0.5;
         let dot_ = (1.0 - smoothstep(0.26, 0.34, length(g))) * holes * (1.0 - smoothstep(0.1, 0.5, max(e.x * 16.0, e.y * 10.0)));
         s = surf(vec3(0.60, 0.61, 0.62) * (0.90 + 0.16 * h) * (1.0 - 0.65 * seam) * (1.0 - 0.7 * dot_), 0.36 + 0.1 * h, N); s.metal = 0.75;
-        s.glow = vec3(0.86, 0.93, 1.0) * w.lamps * (holes * mix(0.22, dot_, 0.8) * 60.0 + 5.0 * exp(-wp.y / 60.0));
+        let far_ = smoothstep(0.1, 0.5, max(e.x * 16.0, e.y * 10.0)); let on = 0.12 + 0.88 * smoothstep(0.1, 1.0, hash1(c + 11.0));
+        s.glow = vec3(0.90, 0.95, 1.0) * w.lamps * (holes * on * mix(dot_ * 90.0, 13.0, far_) * 0.8 * (1.0 - seam) + (1.0 - 0.6 * seam) * (0.35 + 9.0 * exp(-max(v, 0.0) / 9.0) * (0.55 + 0.45 * sin(u / 7.0))));
         return shade(vin, front, weather(s, w, gp, N.y, -0.4, N));
     }
     if raw == 18 || raw == 19 { // 다듬은 돌
@@ -287,9 +300,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let d = normalize(vec3(dot(V, T), V.y, max(-dot(V, N), 0.02)));
         let rm = room(pos, size, d, select(4.2, 6.5, store || office), r, office || store);
         inside_ = rm.col; il = rm.light;
-        if store { // 진열대 색감
-            inside_ *= mix(vec3(1.0), 0.45 + 1.1 * vec3(hash1(floor(vec2(pos.x * 3.0, pos.y * 2.0) + cc)), hash1(floor(vec2(pos.x * 3.0, pos.y * 2.0) + cc * 1.3)), hash1(floor(vec2(pos.x * 3.0, pos.y * 2.0) + cc * 1.9))), 0.45);
-        }
+        if store { inside_ = shelves(rm, size, cc, r, max(fu, fv)); }
     }
     // 커튼·블라인드
     let cy = fract(y); let cover_ = step(r3, curtain * 1.6) * step(mix(0.15, 0.75, r.y), cy);
@@ -303,7 +314,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 유리는 판마다 아주 조금 기울어 반사가 자연스럽게 갈라진다
     let tilt = (hash2(cc * 2.3 + 4.0) - 0.5) * select(0.012, 0.022, kind == 4) * (1.0 - far);
     s.n = normalize(mix(s.n, normalize(N + T * tilt.x + vec3(0.0, tilt.y, 0.0)), win));
-    let lum = select(select(30.0, 34.0, office), 62.0, store) * mix(0.55, 1.3, r.y);
+    // 가까이에서는 방 안이 보이도록 눈부심을 줄이고, 멀리서는 불빛 한 점으로 또렷하게
+    let lum = select(select(mix(12.0, 30.0, far), mix(13.0, 34.0, far), office), mix(17.0, 62.0, far), store) * mix(0.6, 1.25, r.y);
     s.glow = see * tone * il * lum * on * win + wall * (1.0 - win) * street_glow(w, v) * (1.0 - bottom);
     // 고층 사옥 상부 경관 조명
     if (kind == 4 || kind == 10) && H > 90.0 { s.glow += vec3(0.75, 0.88, 1.0) * stripe(v, H - 1.4, H - 0.5, fv) * 95.0 * w.night * step(0.45, seed); }

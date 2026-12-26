@@ -63,8 +63,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     var rough_ = 0.88; var flat_n = 1.0; var glint = 0.0;
     if near > 0.0 && m >= 3 && m <= 7 {
         // 덧씌운 자리: 네모나게 새로 깔린 검은 아스팔트와 이음매
-        let q = vec2(x / 3.1 + 11.0, y / 9.0); let id = floor(q) + floor(gp / 512.0); let h = hash2(id); let f = (fract(q) - 0.5) * vec2(3.1, 9.0); let r = vec2(0.45 + 0.9 * h.x, 0.7 + 3.0 * h.y);
-        if hash1(id + 7.0) > 0.70 { let d = max(abs(f.x) - r.x, abs(f.y) - r.y); let fw = max(fx, fy); let inn = smoothstep(fw, -fw, d) * near; c = mix(c, c * (0.62 + 0.25 * h.y), inn); c *= 1.0 - 0.45 * smoothstep(0.03 + fw, 0.0, abs(d)) * near; }
+        let q = vec2(x / 3.1 + 11.0, y / 9.0); let id = floor(q) + floor(gp / 512.0); let h = hash2(id); let f = (fract(q) - 0.5) * vec2(3.1, 9.0); let r = vec2(0.35 + 0.65 * h.x, 0.6 + 2.2 * h.y);
+        if hash1(id + 7.0) > 0.74 { let d = max(abs(f.x) - r.x, abs(f.y) - r.y); let fw = max(fx, fy); let inn = smoothstep(fw, -fw, d) * near; c = mix(c, c * (0.76 + 0.18 * h.y), inn); c *= 1.0 - 0.28 * smoothstep(0.03 + fw, 0.0, abs(d)) * near; }
         // 실금
         let wq = gp * 0.55 + (vec2(vnoise(gp * 1.3), vnoise(gp * 1.3 + 9.0)) - 0.5) * 0.9; let cr = abs(vnoise(wq) - 0.5); let where_ = smoothstep(0.52, 0.66, fbm(gp * 0.09 + 5.0));
         c *= 1.0 - 0.55 * where_ * smoothstep(0.012 + fx * 0.5, 0.0, cr) * near;

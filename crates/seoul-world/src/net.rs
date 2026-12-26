@@ -445,6 +445,11 @@ impl Route {
                 (-(q[0] - p[0]) * d[1] + (q[1] - p[2]) * d[0]).clamp(-e.half + 1.3, e.half - 1.3)
             });
             turned = bend.abs();
+            // 교차로 안의 짧은 토막은 건너뛴다: 앞뒤 길을 바로 이은 선이 더 자연스럽다
+            if e.len - t0 - t1 < 3.0 && !lane.is_empty() && k_ + 1 < path.len() {
+                turned = 9.0;
+                continue;
+            }
             for i in 0..=k {
                 let s = lerp(a, b, i as f32 / k as f32);
                 let (p, d) = e.along(*fwd, s);

@@ -36,7 +36,6 @@ pub enum Cue {
     Step(f32, u8),
 }
 pub const CARS: [&str; 3] = ["sedan", "sport", "taxi"];
-pub const CAR_NAMES: [&str; 3] = ["승용차", "스포츠카", "택시"];
 pub fn spec(i: usize) -> CarSpec {
     [CarSpec::sedan, CarSpec::sport, CarSpec::taxi][i]()
 }
@@ -208,7 +207,6 @@ struct Glassy;
 struct RearCam;
 #[derive(Resource)]
 struct Mine {
-    body: Entity,
     umbrella: Entity,
     car: Entity,
     plane: Entity,
@@ -280,7 +278,7 @@ fn setup(mut commands: Commands, models: Res<Models>, glow: Res<crate::gfx::Mats
             c.spawn((Mesh3d(meshes.add(crate::gfx::to_mesh(m).unwrap())), glow.beacon.clone(), Transform::default(), bevy::light::NotShadowCaster));
         })
         .id();
-    commands.insert_resource(Mine { body, umbrella, car, plane, kind: 0, mirror });
+    commands.insert_resource(Mine { umbrella, car, plane, kind: 0, mirror });
 }
 #[derive(Component)]
 pub struct Me;
@@ -902,9 +900,9 @@ fn camera(time: Res<Time>, real: Res<Time<Real>>, c: Res<Ctl>, col: Res<Col>, mu
             let track = if sp > 6.0 && v.dot(f) > 0.0 { seoul_sim::heading(v) } else { head };
             let goal = wrap(head + wrap(track - head) * 0.35);
             cam.chase = wrap(cam.chase + wrap(goal - cam.chase) * (1.0 - (-dt * if car { 5.5 } else { 3.2 }).exp()));
-            let (dist, up, fov) = if car { (6.0 + (sp * 0.050).min(2.6), 0.98, 58.0 + (sp * 0.32).min(17.0)) } else { (11.5 + (sp * 0.03).min(2.5), 1.9, 60.0 + (sp * 0.10).min(9.0)) };
+            let (dist, up, fov) = if car { (6.7 + (sp * 0.050).min(2.6), 0.74, 57.0 + (sp * 0.32).min(17.0)) } else { (11.5 + (sp * 0.03).min(2.5), 1.9, 60.0 + (sp * 0.10).min(9.0)) };
             let tip = if car { f.y.asin() * 0.75 } else { f.y.clamp(-0.9, 0.9).asin() * 0.8 };
-            let lift = if car { -0.15 } else { -0.13 };
+            let lift = if car { -0.17 } else { -0.13 };
             let rot = Quat::from_euler(EulerRot::YXZ, -(cam.chase + cam.yaw), (tip + lift + cam.pitch).clamp(-1.35, 1.2), 0.0);
             let pivot = pos + DVec3::Y * up;
             let want = (dist - cam.wide * 1.5).clamp(3.5, 22.0);

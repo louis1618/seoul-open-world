@@ -18,6 +18,8 @@ fn vertex(vin: Vertex) -> VertexOutput {
     else if k == 6 { r = 2.0; px = 2.4; pow_ = 34.0; keep = 0.5; pull = 0.10; col = vec3(0.92, 0.96, 1.0); on = max(w.night, 0.35) * smoothstep(0.06, 0.0, abs(fract(w.time * 1.1) - v.color.g * 0.62)); }
     else if k == 7 { r = 0.45; px = 1.15; pow_ = 5.0; keep = 0.16; pull = 0.08; on = w.night; }
     else if k == 8 { r = 2.6; px = 2.6; pow_ = 40.0; keep = 0.6; on = max(w.night, 0.22); }
+    // 내 비행기에 달린 등은 눈앞에서 화면을 덮지 않게
+    if k == 3 || k == 4 { let s = mix(0.22, 1.0, smoothstep(14.0, 110.0, d)); r *= s; pow_ *= mix(0.45, 1.0, s); }
     if n.y < 0.9 { on *= smoothstep(0.02, 0.25, dot(n, L)); }
     let unit = 2.0 * d / (view.clip_from_view[1][1] * view.viewport.w); let R = max(r, unit * px); let small = clamp(r * r / (R * R), keep, 1.0);
     // 대기에 묻히는 거리

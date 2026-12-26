@@ -17,14 +17,11 @@ pub mod bone {
     pub const NECK: usize = 4;
     pub const HEAD: usize = 5;
     pub const L_ARM: usize = 7;
-    pub const L_HAND: usize = 9;
     pub const R_CLAV: usize = 10;
     pub const R_ARM: usize = 11;
     pub const R_HAND: usize = 13;
     pub const L_THIGH: usize = 14;
-    pub const L_FOOT: usize = 16;
     pub const R_THIGH: usize = 18;
-    pub const R_FOOT: usize = 20;
 }
 
 #[derive(Deserialize)]
@@ -47,7 +44,6 @@ struct WhoHead {
     name: String,
     female: serde_json::Value,
     hip: f32,
-    height: f32,
     offs: Vec<[f32; 3]>,
     ibm: serde_json::Value,
     parts: HashMap<String, [usize; 3]>,
@@ -99,10 +95,8 @@ impl Pose {
 }
 
 pub struct Avatar {
-    pub name: String,
     pub female: bool,
     hip: f32,
-    pub height: f32,
     offs: [Vec3; N],
     ibm: Handle<SkinnedMeshInverseBindposes>,
     lod: [Handle<Mesh>; 3],
@@ -225,9 +219,6 @@ fn dress(mut commands: Commands, people: Res<People>, mut q: Query<(Entity, &mut
             }
             continue;
         }
-        for m in b.meshes.drain(..) {
-            commands.entity(m).despawn();
-        }
         let a = &people.who[b.who];
         let w = b.wear;
         let mut list = vec![];
@@ -241,7 +232,16 @@ fn dress(mut commands: Commands, people: Res<People>, mut q: Query<(Entity, &mut
         if w.mask && !w.headless && w.lod < 2 {
             list.push(a.mask.clone());
         }
-        for m in list {
+        // 있던 것은 모양만 바꿔 끼운다: 새로 만들면 첫 프레임에 그늘 계산이 비어 까맣게 깜빡인다
+        while b.meshes.len() > list.len() {
+            let m = b.meshes.pop().unwrap();
+            commands.entity(m).despawn();
+        }
+        for (i, m) in list.into_iter().enumerate() {
+            if let Some(id) = b.meshes.get(i) {
+                commands.entity(*id).insert((Mesh3d(m), a.mat.clone(), MeshTag::new(w.tag), SkinnedMesh { inverse_bindposes: a.ibm.clone(), joints: b.joints.clone() }));
+                continue;
+            }
             let id = commands.spawn((Mesh3d(m), a.mat.clone(), MeshTag::new(w.tag), SkinnedMesh { inverse_bindposes: a.ibm.clone(), joints: b.joints.clone() }, ChildOf(e), Transform::default())).id();
             b.meshes.push(id);
         }
@@ -348,10 +348,8 @@ fn load(mut commands: Commands, shared: Res<Shared>, mut meshes: ResMut<Assets<M
                 extension: Person::new(&shared, Vec4::ZERO),
             });
             Avatar {
-                name: w.name.clone(),
                 female: w.female.as_bool().unwrap_or_else(|| w.female.as_i64() == Some(1)),
                 hip: w.hip,
-                height: w.height,
                 offs: std::array::from_fn(|i| w.offs[i].into()),
                 ibm: binds.add(SkinnedMeshInverseBindposes::from(ibm.chunks_exact(16).map(Mat4::from_cols_slice).collect::<Vec<_>>())),
                 lod: [t(), t(), t()],

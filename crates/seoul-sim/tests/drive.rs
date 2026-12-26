@@ -60,7 +60,7 @@ fn trip(name: &str, a: (f64, f64), b: (f64, f64), spec: CarSpec, grip: f32, cars
                 }
             }
         }
-        let me = [Blocker { pos, vel: car.vel, radius: 1.1 }];
+        let me = [-1.0f32, 0.0, 1.0].map(|k| Blocker { pos: pos + car.forward() * (car.spec.half_len - car.spec.half_wid) * k, vel: car.vel, radius: car.spec.half_wid });
         tr.step(dt, &net, &Scene { time: t as f64, eye: pos, look: car.forward(), grip, hour: 14.0, blockers: &me });
         let (mut things, mut obs) = (vec![], vec![]);
         for c in tr.list.iter().filter(|c| (c.pos - pos).length() < 90.0) {
@@ -110,7 +110,7 @@ fn trip(name: &str, a: (f64, f64), b: (f64, f64), spec: CarSpec, grip: f32, cars
     assert!(pr >= least.min(r.length() - 30.0), "너무 느림: {pr}");
     assert!(saved <= 1, "너무 자주 막힘");
     assert!(far < t * 0.03 + 2.0, "길에서 벗어남");
-    assert!(bump <= 6, "너무 자주 부딪힘");
+    assert!(bump <= 4, "너무 자주 부딪힘");
 }
 #[test]
 fn yeouido_to_mapo() {

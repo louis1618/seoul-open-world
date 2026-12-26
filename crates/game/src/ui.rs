@@ -102,7 +102,7 @@ pub const WHITE: Color = Color::WHITE;
 
 /// 화면 밝기 조절을 함께 받는 색.
 #[derive(Component, Clone, Copy)]
-pub struct Ink(pub Color, pub bool);
+pub struct Ink(pub Color);
 #[derive(Component)]
 struct MenuRoot;
 #[derive(Component)]
@@ -147,7 +147,7 @@ enum Hud {
 
 pub fn txt(skin: &Skin, w: u8, size: f32, s: impl Into<String>, c: Color) -> impl Bundle {
     let font = [&skin.body, &skin.semi, &skin.bold][w as usize].clone();
-    (Text::new(s), TextFont { font, font_size: FontSize::Px(size), ..default() }, TextColor(c), TextShadow { offset: Vec2::new(0.0, (size * 0.03).max(1.0)), color: Color::srgba(0.0, 0.0, 0.0, 0.55) }, Ink(c, false))
+    (Text::new(s), TextFont { font, font_size: FontSize::Px(size), ..default() }, TextColor(c), TextShadow { offset: Vec2::new(0.0, (size * 0.03).max(1.0)), color: Color::srgba(0.0, 0.0, 0.0, 0.55) }, Ink(c))
 }
 /// 누를 단추 그림
 fn cap(c: &mut ChildSpawnerCommands, skin: &Skin, s: &str, k: impl Bundle) {
@@ -267,7 +267,7 @@ fn hud_tree(commands: &mut Commands, s: &Skin) {
     let line = |b: f32| Node { width: Val::Percent(100.0), bottom: Val::Px(b), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..abs.clone() };
     commands.spawn((Hud::Root, GlobalZIndex(5), Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..abs.clone() }, Visibility::Hidden)).with_children(|c| {
         // 운전: 속도와 다음 방향
-        c.spawn((Hud::Drive, Node { column_gap: Val::Px(34.0), ..line(38.0) })).with_children(|c| {
+        c.spawn((Hud::Drive, Node { column_gap: Val::Px(34.0), ..line(22.0) })).with_children(|c| {
             c.spawn((Hud::Turn, Node { column_gap: Val::Px(12.0), align_items: AlignItems::Center, ..default() })).with_children(|c| {
                 c.spawn((Hud::TurnIcon, ImageNode::new(s.ahead.clone()), Node { width: Val::Px(54.0), height: Val::Px(54.0), ..default() }));
                 c.spawn(Node { align_items: AlignItems::FlexStart, ..col(0.0) }).with_children(|c| {
@@ -275,10 +275,10 @@ fn hud_tree(commands: &mut Commands, s: &Skin) {
                     c.spawn((Hud::TurnName, txt(s, 0, 19.0, "", Color::srgba(1.0, 1.0, 1.0, 0.85))));
                 });
             });
-            c.spawn((Hud::Meter, Node { column_gap: Val::Px(8.0), align_items: AlignItems::Baseline, ..default() })).with_children(|c| {
+            c.spawn((Hud::Meter, Node { column_gap: Val::Px(8.0), align_items: AlignItems::FlexEnd, ..default() })).with_children(|c| {
                 c.spawn((Hud::Speed, txt(s, 2, 70.0, "0", WHITE)));
-                c.spawn((Plain, txt(s, 1, 21.0, "km/h", Color::srgba(1.0, 1.0, 1.0, 0.8))));
-                c.spawn((Hud::Gear, txt(s, 1, 24.0, "", AMBER)));
+                c.spawn((Plain, Node { margin: UiRect::bottom(Val::Px(12.0)), ..default() }, txt(s, 1, 21.0, "km/h", Color::srgba(1.0, 1.0, 1.0, 0.8))));
+                c.spawn((Hud::Gear, Node { margin: UiRect::bottom(Val::Px(11.0)), ..default() }, txt(s, 1, 24.0, "", AMBER)));
             });
         });
         // 비행: 속도, 고도, 방향
@@ -860,6 +860,9 @@ fn menu(mut commands: Commands, mut ui: ResMut<Ui>, skin: Res<Skin>, save: Res<S
                     Screen::Settings => "쉬움은 차선·자세·착륙까지 도와주고, 리얼은 모든 도움을 끕니다".into(),
                     _ => String::new(),
                 };
+                if title {
+                    b.spawn((Node { position_type: PositionType::Absolute, right: Val::Px(36.0), bottom: Val::Px(26.0), ..default() }, txt(s, 0, 15.0, "지도 자료 © OpenStreetMap 기여자", Color::srgba(1.0, 1.0, 1.0, 0.5))));
+                }
                 b.spawn((Node { margin: UiRect::top(Val::Px(30.0)), ..default() }, txt(s, 0, 20.0, foot, Color::srgba(1.0, 1.0, 1.0, 0.62))));
             });
         }
