@@ -119,13 +119,15 @@ fn clear(c: &Ctx, p: V2, r: f32) -> bool {
 
 /// kind 0 넓은잎 1 벚나무 2 은행 3 소나무
 fn tree(c: &Ctx, m: &mut PropMesh, p: V2, h: f32, kind: u8, rng: &mut Rng, detail: bool) {
+    // 숲 속 나무는 가로등 빛을 받지 않는다
+    let wild = if c.cover(p) & 31 == 2 { 0.3 } else { 0.0 };
     let y = c.y(p) - 0.15;
     let pine = kind == 3;
     let r = h * if pine { 0.24 } else { rng.range(0.30, 0.40) };
     let cy = y + h * if pine { 0.58 } else { 0.62 };
     let seed = rng.f();
     // 색 r=수종/4 g=밝기 b=위쪽 정도 a=난수
-    let tint = |up: f32, s: f32| [(kind as f32 + 0.5) / 4.0, 0.55 + 0.45 * s, up, seed];
+    let tint = |up: f32, s: f32| [(kind as f32 + 0.35 + wild) / 4.0, 0.55 + 0.45 * s, up, seed];
     if detail {
         let k = [0.17, 0.13, 0.10, 0.0];
         let tr = (h * 0.018).clamp(0.07, 0.2);
@@ -239,6 +241,47 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
     }
 }
 
+/// 멀리서 점으로만 보일 가로등 자리. 등급이 높을수록 성글게 고른다.
+pub fn lamp_points(w: &World, t: &TileData, lod: u8) -> Vec<V3> {
+    let step = if lod < 2 { 32.0 } else { 64.0 };
+    let top = if lod < 2 { 5 } else { 4 };
+    along(w, t, step, step * 0.35, |e| (1..=top).contains(&e.k) && e.width > 5.2, |e, i| {
+        let side = if e.oneway() || i % 2 == 0 { 1.0 } else { -1.0 };
+        (side * (e.width * 0.5 - 1.3), if e.k <= 3 { 9.7 } else { 7.2 })
+    })
+}
+/// 유도로 양옆의 푸른 등.
+pub fn taxi_points(w: &World, t: &TileData, step: f32) -> Vec<V3> {
+    let mut v = along(w, t, step, 0.0, |e| e.k == 10, |e, _| (e.width * 0.5 + 0.6, 0.35));
+    v.extend(along(w, t, step, 0.0, |e| e.k == 10, |e, _| (-e.width * 0.5 - 0.6, 0.35)));
+    // 활주로나 다른 유도로 위에는 두지 않는다
+    v.retain(|p| w.runway_at(t.origin()[0] + p[0], t.origin()[1] + p[2]).is_none() && [(0.0, 3.0), (3.0, 0.0), (0.0, -3.0), (-3.0, 0.0)].iter().filter(|q| t.cover_at((p[0] + q.0).clamp(0.0, 511.9), (p[2] + q.1).clamp(0.0, 511.9)) & 32 != 0).count() < 3);
+    v
+}
+fn along(w: &World, t: &TileData, step: f32, first: f32, pick: impl Fn(&Edge) -> bool, side: impl Fn(&Edge, usize) -> (f32, f32)) -> Vec<V3> {
+    let c = Ctx { w, t, o: t.origin() };
+    let mut out = vec![];
+    for e in t.edges.iter().filter(|e| pick(e)) {
+        let rb = ribbon(w, c.o, e, 12.0);
+        let (mut s, mut i, mut k) = (first, 1, 0);
+        while i < rb.len() {
+            let (a, b) = (rb[i - 1], rb[i]);
+            if s > b.s {
+                i += 1;
+                continue;
+            }
+            let u = ((s - a.s) / (b.s - a.s).max(1e-3)).clamp(0.0, 1.0);
+            let (off, up) = side(e, k);
+            let q = add(add(a.p, mul(sub(b.p, a.p), u)), mul(right(norm(sub(b.p, a.p))), off));
+            if c.inside(q) && (a.vf | b.vf) & 2 == 0 {
+                out.push([q[0], lerp(a.y, b.y, u) + up, q[1]]);
+            }
+            s += step;
+            k += 1;
+        }
+    }
+    out
+}
 fn lamp(m: &mut PropMesh, p: V3, inward: V2, h: f32) {
     let t = [p[0], p[1] + h, p[2]];
     m.solid.tube([p[0], p[1] - 0.4, p[2]], t, 0.09, 0.055, 6, GREY, false);

@@ -1,12 +1,16 @@
 """공항 주기장: 탑승구마다 가상 항공사 여객기를 세울 자리를 고른다 → assets/world/stands.json"""
-import json, numpy as np, shapely
+import json, pickle, numpy as np, shapely
 from common import *
 from runways import runways
 _, gate = load("infrastructure", "class='airport_gate'", "class"); g = shapely.get_coordinates(shapely.centroid(gate))
 _, apron = load("infrastructure", "class='apron'", "class"); ap = shapely.union_all(shapely.make_valid(apron))
 bat, b = load("building", "coalesce(is_underground,false)=false", "class"); b = shapely.make_valid(b)
 AIR = [shapely.box(-47000, 2500, -38000, 13000), shapely.box(-12500, -6500, -8000, 500)]
-b = b[[any(a.intersects(q) for a in AIR) for q in b]]; T = shapely.STRtree(b); rw = [shapely.linestrings([q["a"], q["b"]]) for q in runways()]
+b = b[[any(a.intersects(q) for a in AIR) for q in b]]
+# 공중에 뜬 통로(탑승교)도 건물처럼 피한다
+E = pickle.load(open("/home/user/geo-work/roads.pkl", "rb"))["E"]
+deck = [shapely.linestrings(np.c_[e["x"], e["z"]]).buffer(e["w"]/2+1) for e in E if len(e["x"]) > 1 and e["k"] not in (8, 10) and (np.isfinite(e["y"]) | e["br"]).any() and any(a.contains(shapely.points(e["x"][0], e["z"][0])) for a in AIR)]
+print("공중 통로", len(deck)); b = np.r_[b, np.array(deck, object)]; T = shapely.STRtree(b); rw = [shapely.linestrings([q["a"], q["b"]]) for q in runways()]
 out = []
 def fits(c, d):
     r = np.array([-d[1], d[0]]); body = shapely.linestrings([c+d*18, c-d*19]).buffer(2.6); wing = shapely.linestrings([c+r*17.6-d*2, c-r*17.6-d*2]).buffer(4)

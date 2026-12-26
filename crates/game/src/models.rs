@@ -29,11 +29,13 @@ pub struct Look {
     pub right: bool,
     pub sign: bool,
     pub blue: bool,
+    /// 영업용 노란 번호판
+    pub cab: bool,
     pub id: u8,
 }
 impl Look {
     pub fn tag(self) -> u32 {
-        self.paint as u32 | (self.low as u32) << 16 | (self.brake as u32) << 17 | (self.left as u32) << 18 | (self.right as u32) << 19 | (self.sign as u32) << 21 | (self.blue as u32) << 23 | (self.id as u32) << 24
+        self.paint as u32 | (self.low as u32) << 16 | (self.brake as u32) << 17 | (self.left as u32) << 18 | (self.right as u32) << 19 | (self.sign as u32) << 21 | (self.cab as u32) << 22 | (self.blue as u32) << 23 | (self.id as u32) << 24
     }
 }
 /// 화면 색(0~255)을 16비트로. 셰이더에서 제곱해 선형으로 되돌린다.
@@ -76,7 +78,8 @@ pub fn split(v: &[f32]) -> V8 {
     o
 }
 
-pub fn load(mut commands: Commands, shared: Res<Shared>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<Mat<Vehicle>>>) {
+pub fn load(mut commands: Commands, shared: Res<Shared>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<Mat<Vehicle>>>, mut images: ResMut<Assets<Image>>) {
+    let plate = Some(images.add(crate::gfx::picture(&crate::gfx::assets_dir().join("textures/plate.png"), true)));
     let (h, b) = pack("models/vehicles.bin");
     let mut parts = HashMap::new();
     for (k, v) in h.as_object().unwrap() {
@@ -96,7 +99,7 @@ pub fn load(mut commands: Commands, shared: Res<Shared>, mut meshes: ResMut<Asse
         }
         parts.insert(k.clone(), meshes.add(small(mesh)));
     }
-    let body = mats.add(Mat { base: StandardMaterial { clearcoat: 1.0, ..default() }, extension: Vehicle::new(&shared, Vec4::ZERO) });
+    let body = mats.add(Mat { base: StandardMaterial { clearcoat: 1.0, base_color_texture: plate, ..default() }, extension: Vehicle::new(&shared, Vec4::ZERO) });
     let glass = mats.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, clearcoat: 0.5, ..default() }, extension: Vehicle::new(&shared, Vec4::X) });
     commands.insert_resource(Models { parts, body: MeshMaterial3d(body), glass: MeshMaterial3d(glass) });
 }

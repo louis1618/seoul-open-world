@@ -213,22 +213,23 @@ fn icon(images: &mut Assets<Image>, f: impl Fn(&mut tiny_skia::PathBuilder), str
 }
 
 /// 동네 고르기: 이름, 한 줄, 위도, 경도, 바라볼 방향
-pub const PLACES: [(&str, &str, f64, f64, f32); 15] = [
-    ("여의도 한강공원", "잔디와 강바람", 37.52905, 126.93205, 20.0),
-    ("광화문광장", "북악산을 마주 보는 큰길", 37.57165, 126.97685, 0.0),
-    ("북촌", "언덕 위 골목", 37.58230, 126.98360, 160.0),
-    ("명동", "불 켜진 거리", 37.56370, 126.98500, 200.0),
-    ("남산", "서울이 다 보이는 자리", 37.55140, 126.98810, 200.0),
-    ("동대문 DDP", "밤늦게까지 깨어 있는 곳", 37.56640, 127.00800, 70.0),
-    ("홍대", "저녁마다 붐비는 골목", 37.55480, 126.92320, 330.0),
-    ("이태원", "언덕과 골목", 37.53450, 126.99430, 90.0),
-    ("반포 한강공원", "잠수교와 세빛섬", 37.51080, 126.99560, 330.0),
-    ("성수", "붉은 벽돌 거리", 37.54450, 127.05600, 90.0),
-    ("잠실", "하늘을 찌르는 탑", 37.50930, 127.09930, 35.0),
-    ("강남역", "넓은 길과 빌딩 숲", 37.49860, 127.02760, 20.0),
-    ("코엑스", "영동대로", 37.50960, 127.06280, 340.0),
-    ("김포공항", "비행기를 타는 곳", 37.55900, 126.80300, 230.0),
-    ("인천공항", "바다 위의 활주로", 37.44750, 126.45050, 200.0),
+/// 이름, 한 줄 소개, 위도, 경도, 바라볼 방향, 고개를 든 각도(정해 둔 자리에 그대로 설 때)
+pub const PLACES: [(&str, &str, f64, f64, f32, Option<f32>); 15] = [
+    ("여의도 한강공원", "잔디와 강바람", 37.52905, 126.93205, 20.0, None),
+    ("광화문광장", "북악산을 마주 보는 큰길", 37.57165, 126.97685, 0.0, None),
+    ("북촌", "기와지붕이 이어지는 길", 37.58306, 126.98736, -90.0, Some(2.0)),
+    ("명동", "불 켜진 거리", 37.56370, 126.98500, 200.0, None),
+    ("남산", "서울이 다 보이는 자리", 37.55140, 126.98810, 200.0, None),
+    ("동대문 DDP", "밤늦게까지 깨어 있는 곳", 37.56640, 127.00800, 70.0, None),
+    ("홍대", "저녁마다 붐비는 골목", 37.55480, 126.92320, 330.0, None),
+    ("이태원", "언덕과 골목", 37.53450, 126.99430, 90.0, None),
+    ("반포 한강공원", "잠수교와 세빛섬", 37.51080, 126.99560, 330.0, None),
+    ("성수", "붉은 벽돌 골목", 37.54460, 127.05038, 131.0, Some(3.0)),
+    ("잠실", "하늘을 찌르는 탑", 37.50767, 127.09805, 37.0, Some(12.0)),
+    ("강남역", "넓은 길과 빌딩 숲", 37.49860, 127.02760, 20.0, None),
+    ("코엑스", "영동대로", 37.50960, 127.06280, 340.0, None),
+    ("김포공항", "비행기를 타는 곳", 37.55900, 126.80300, 230.0, None),
+    ("인천공항", "바다 위의 활주로", 37.45642, 126.44799, 300.0, Some(2.0)),
 ];
 pub const RIDES: [&str; 5] = ["걷기", "승용차", "스포츠카", "택시", "경비행기"];
 
@@ -373,7 +374,7 @@ pub fn clock(h: f32) -> String {
     format!("{} {}:{:02}", if m < 720 { "오전" } else { "오후" }, (m / 60 + 11) % 12 + 1, m % 60)
 }
 /// 입을 사람들: 자료의 차례를 고르기 좋게 옮긴다
-pub const LOOKS: [(usize, &str); 14] = [(0, "여성 1"), (1, "여성 2"), (2, "여성 3"), (3, "여성 4"), (4, "여성 5"), (5, "여성 6"), (6, "여성 7"), (7, "남성 1"), (8, "남성 2"), (9, "남성 3"), (10, "남성 4"), (11, "남성 5"), (12, "남성 6"), (13, "남성 7")];
+pub const LOOKS: [(usize, &str); 14] = [(0, "분홍 셔츠"), (1, "갈색 점퍼"), (2, "회색 티셔츠"), (3, "검은 후드티"), (4, "남색 블라우스"), (5, "검은 바지 정장"), (6, "갈색 치마 정장"), (7, "줄무늬 반팔"), (8, "낚시 조끼"), (9, "하늘색 셔츠"), (10, "청재킷"), (11, "남색 티셔츠"), (12, "넥타이 정장"), (13, "검은 조끼")];
 
 fn rows(s: Screen, save: &Save, p: &Player, c: &Climate) -> Vec<Row> {
     let on = |b: bool| if b { "켬" } else { "끔" };
@@ -551,14 +552,14 @@ fn control(time: Res<Time<Real>>, mut c: ResMut<Ctl>, mut ui: ResMut<Ui>, mut p:
                 let go = match l.mode {
                     Mode::Plane if high => Go::Air { pos: DVec3::new(l.x, l.y, l.z), yaw: l.yaw },
                     Mode::Plane => runway_near(w, l.x as f32, l.z as f32),
+                    Mode::Walk => Go::Stand { x: l.x, z: l.z, yaw: l.yaw, pitch: -0.06 },
                     m => Go::Place { x: l.x, z: l.z, yaw: Some(l.yaw), mode: m },
                 };
                 begin(ui, &mut p, go);
             }
         }
         Id::Walk => {
-            let q = spot(0);
-            begin(ui, &mut p, Go::Place { x: q[0] as f64, z: q[1] as f64, yaw: Some(PLACES[0].4.to_radians()), mode: Mode::Walk });
+            begin(ui, &mut p, visit(0, w, Mode::Walk));
         }
         Id::Car => {
             let q = w.from_latlon(37.52450, 126.92600);
@@ -591,10 +592,10 @@ fn control(time: Res<Time<Real>>, mut c: ResMut<Ctl>, mut ui: ResMut<Ui>, mut p:
             exit.write(AppExit::Success);
         }
         Id::Place(i) => {
-            let (q, yaw) = (spot(i), PLACES[i].4.to_radians());
+            let q = spot(i);
             let go = match p.mode {
                 Mode::Plane if i >= 13 => runway_near(w, q[0], q[1]),
-                m => Go::Place { x: q[0] as f64, z: q[1] as f64, yaw: Some(yaw), mode: m },
+                m => visit(i, w, m),
             };
             nav.clear();
             (p.route, p.driver, p.pilot) = (None, None, None);
@@ -631,6 +632,15 @@ pub fn runway_near(w: &seoul_world::World, x: f32, z: f32) -> Go {
     Go::Runway(r.clone(), rev)
 }
 /// 그 자리에서 탈것을 바꾼다.
+/// 이름난 동네로 가는 길.
+pub fn visit(i: usize, w: &seoul_world::World, mode: Mode) -> Go {
+    let (a, q) = (PLACES[i], w.from_latlon(PLACES[i].2, PLACES[i].3));
+    let (x, z, yaw) = (q[0] as f64, q[1] as f64, a.4.to_radians());
+    match (mode, a.5) {
+        (Mode::Walk, Some(p)) => Go::Stand { x, z, yaw, pitch: p.to_radians() },
+        _ => Go::Place { x, z, yaw: Some(yaw), mode },
+    }
+}
 fn ride(i: usize, p: &mut Player, w: &seoul_world::World) {
     let q = p.pos();
     let yaw = p.yaw();
@@ -647,7 +657,7 @@ fn ride(i: usize, p: &mut Player, w: &seoul_world::World) {
         }
         p.go = Some(Go::Place { x: q.x, z: q.z, yaw: Some(yaw), mode: Mode::Car });
     } else if i == 0 && p.mode != Mode::Walk {
-        p.go = Some(Go::Place { x: q.x, z: q.z, yaw: Some(yaw), mode: Mode::Walk });
+        p.go = Some(Go::Stand { x: q.x, z: q.z, yaw, pitch: -0.06 });
     } else if i == 4 && p.mode != Mode::Plane {
         p.go = Some(match w.runway_at(q.x as f32, q.z as f32) {
             Some(_) => runway_near(w, q.x as f32, q.z as f32),
@@ -713,6 +723,7 @@ const VIEWS: [(f64, f64, f32, f32, f32, f32); 4] = [
 ];
 fn scenery(time: Res<Time<Real>>, map: Res<Map>, mut ui: ResMut<Ui>, mut cam: ResMut<CamState>, mut eye: ResMut<Eye>, st: Res<Stream>, mut p: ResMut<Player>, mut col: ResMut<Col>) {
     p.ghost = ui.screen == Screen::Title;
+    cam.dress = ui.screen == Screen::Who;
     if ui.screen != Screen::Title {
         return;
     }
@@ -838,8 +849,8 @@ fn menu(mut commands: Commands, mut ui: ResMut<Ui>, skin: Res<Skin>, save: Res<S
                         b.spawn((RowBar(i), Node { width: Val::Px(5.0), height: Val::Px(28.0), margin: UiRect::right(Val::Px(18.0)), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(Color::NONE)));
                         b.spawn((RowText(i), Node { width: Val::Px(if r.value.is_some() { 330.0 } else { 340.0 }), ..default() }, txt(s, 1, if line > 50.0 { 33.0 } else { 28.0 }, r.label.clone(), WHITE)));
                         if let Some(v) = &r.value {
-                            b.spawn((RowText(i), txt(s, 0, 22.0, "‹", WHITE)));
-                            b.spawn((RowText(i), Node { width: Val::Px(220.0), ..default() }, TextLayout::new(Justify::Center, LineBreak::NoWrap), txt(s, 1, if line > 50.0 { 28.0 } else { 25.0 }, v.clone(), WHITE)));
+                            b.spawn((RowText(i), Node { width: Val::Px(16.0), ..default() }, txt(s, 0, 22.0, "‹", WHITE)));
+                            b.spawn(Node { width: Val::Px(250.0), justify_content: JustifyContent::Center, ..default() }).with_child((RowText(i), TextLayout::new(Justify::Center, LineBreak::NoWrap), txt(s, 1, if line > 50.0 { 28.0 } else { 25.0 }, v.clone(), WHITE)));
                             b.spawn((RowText(i), txt(s, 0, 22.0, "›", WHITE)));
                         }
                     });

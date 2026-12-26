@@ -19,7 +19,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if bark { c = vec3(0.13, 0.10, 0.08); }
     let N0 = normalize(vin.world_normal); let N = normalize(N0 * vec3(1.0, 0.8, 1.0) + vec3(0.0, 0.35, 0.0));
     var s = surf(c, 0.62, N); s.refl = 0.3; s.occ = mix(0.6, 1.0, up);
-    s.glow = c * street_glow(w, 4.0) * 0.9;
+    s.glow = c * street_glow(w, 4.0) * select(0.9, 0.04, fract(vin.color.r * 4.0) > 0.5);
     s = weather(s, w, gp, up * 0.75, -1.0, N);
     var q = pbr_input_from_standard_material(vin, front);
     q.material.base_color = vec4(s.base, 1.0); q.material.perceptual_roughness = s.rough; q.material.metallic = 0.0; q.material.reflectance = vec3(0.3);

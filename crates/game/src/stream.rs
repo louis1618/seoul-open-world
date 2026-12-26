@@ -58,6 +58,7 @@ struct Built {
     solid: Option<Mesh>,
     leaf: Option<Mesh>,
     glow: Option<Mesh>,
+    beacon: Option<Mesh>,
     cover: Option<Vec<u8>>,
     lamps: Vec<[f32; 3]>,
     tile: Option<Arc<TileData>>,
@@ -156,11 +157,12 @@ fn ground_mesh(w: &World, tx: i32, tz: i32, n: usize) -> MeshBuf {
 fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
     let t = w.tile(tx, tz).unwrap();
     let ground = to_mesh(ground_mesh(w, tx, tz, [32, 32, 16, 8][lod as usize]));
-    let mut b = Built { ground, walls: None, signs: None, road: None, water: None, solid: None, leaf: None, glow: None, cover: None, lamps: vec![], tile: None, collider: None, edges: vec![] };
+    let mut b = Built { ground, walls: None, signs: None, road: None, water: None, solid: None, leaf: None, glow: None, beacon: None, cover: None, lamps: vec![], tile: None, collider: None, edges: vec![] };
     if lod == 3 {
         b.walls = to_mesh(city::build_far(&t, 24.0));
         let r = roads::build(w, &t, 2);
         b.water = to_mesh(r.water);
+        b.beacon = to_mesh(crate::beacon::tile(w, &t, lod, &[]));
         return b;
     }
     let c = city::build(&t, lod == 0);
@@ -177,6 +179,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         b.lamps = p.lamps;
         b.cover = Some(t.cover.clone());
     }
+    b.beacon = to_mesh(crate::beacon::tile(w, &t, lod, &b.lamps));
     if lod == 0 {
         b.collider = Some(Arc::new(TileCollider::new(w, &t)));
         b.edges = tile_edges(w, &t);
@@ -309,6 +312,9 @@ fn stream(
             }
             if let Some(m) = b.glow {
                 c.spawn((Mesh3d(meshes.add(m)), mats.glow.clone(), NotShadowCaster));
+            }
+            if let Some(m) = b.beacon {
+                c.spawn((Mesh3d(meshes.add(m)), mats.beacon.clone(), NotShadowCaster));
             }
         });
         if let Some(old) = s.entity.replace(root) {

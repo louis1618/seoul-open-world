@@ -111,15 +111,15 @@ mbr = shapely.oriented_envelope(bg)
 def near_ll(lat, lon, rad):
     x, z = ll(lon, lat); return np.hypot(ct[:, 0]-x, ct[:, 1]-z) < rad
 hanok = (near_ll(37.5825, 126.9855, 420) | near_ll(37.5742, 126.9897, 130) | near_ll(37.5800, 126.9700, 260)) & (area < 260) & (flr <= 2) & ~maj
-palace = near_ll(37.5790, 126.9770, 330) | near_ll(37.5800, 126.9920, 420) | near_ll(37.5747, 126.9941, 260) | near_ll(37.5655, 126.9750, 150)
-palace &= (d3 > 25) & (flr <= 3)
+palace = near_ll(37.5790, 126.9770, 330) | near_ll(37.5805, 126.9936, 340) | near_ll(37.5747, 126.9941, 260) | near_ll(37.5655, 126.9750, 150)
+palace &= (d3 > 25) & ((flr <= 3) | ((fl <= 0) & (ht <= 0)))
 kind = np.select([np.isin(cl, ["greenhouse"]), np.isin(cl, ["roof", "carport"]), hanok | palace | np.isin(cl, ["temple", "shrine"]), apt & (flr > 34), apt & (flr >= 6), apt, cl == "industrial",
     np.isin(cl, ["school", "university", "public", "hospital", "kindergarten", "government", "civic", "college", "library"]), np.isin(cl, ["church", "cathedral", "chapel", "religious"]), cl == "house",
     np.isin(cl, ["office"]) | (flr >= 16), flr >= 8, np.isin(cl, ["retail", "commercial"]), cl == "residential"],
     [11, 12, 9, 10, 3, 1, 6, 7, 8, np.where(flr > 2, 1, 2), np.where((flr >= 12) & (r2 < .62), 4, 5), np.where(r2 < .22, 4, 5), 0, np.where(flr > 2, 1, 2)],
     np.where(maj | (mid & (r2 < .75)), 0, np.where((flr <= 2) & (area < 190), 2, np.where((area < 520) & (r2 < .86), 1, 0))))
-kind = np.where((cl == "") & (area > 1400) & (flr < 5) & ~maj, 6, kind); kind = np.where(near_ll(37.5445, 127.0560, 900) & (cl == "") & (flr <= 5) & (r2 < .5), 1, kind)
-label = np.array([int(m.group()) if (m := re.search(r"\d{1,4}", n)) and a else 0 for n, a in zip(nm, apt)]); label = np.where(apt & (label == 0), 101+(r*14).astype(int), label)
+kind = np.where((cl == "") & (area > 1400) & (flr < 5) & ~maj & (kind != 9), 6, kind); kind = np.where(near_ll(37.5445, 127.0560, 900) & (cl == "") & (flr <= 5) & (r2 < .5), 1, kind)
+hh = np.where(hanok & (kind == 9), 2.9, np.where(kind == 9, np.where((area > 350) & (np.array([min(np.hypot(*(q[1]-q[0])), np.hypot(*(q[2]-q[1]))) if len(q := shapely.get_coordinates(m)) > 3 else 0 for m in mbr]) > 11), 6.0, 4.0), hh)); label = np.array([int(m.group()) if (m := re.search(r"\d{1,4}", n)) and a else 0 for n, a in zip(nm, apt)]); label = np.where(apt & (label == 0), 101+(r*14).astype(int), label)
 # --- 랜드마크: (번호, 위도, 경도, 지울 반경, 이름) ---
 LM = [(1, 37.51985, 126.94025, 0, "63빌딩"), (2, 37.53185, 126.91420, 0, "국회의사당"), (3, 0, 0, 0, "파크원 타워1"), (4, 0, 0, 0, "NH금융타워(타워2)"), (6, 37.55127, 126.98822, 45, "N서울타워"), (7, 37.51255, 127.10255, 52, "롯데월드타워"),
       (8, 0, 0, 0, "동대문디자인플라자"), (9, 0, 0, 0, "근정전"), (10, 0, 0, 0, "광화문"), (11, 0, 0, 0, "숭례문"), (12, 0, 0, 0, "흥인지문"), (14, 37.56825, 126.89725, 120, "서울월드컵경기장"), (15, 37.51585, 127.07285, 135, "잠실종합운동장 주경기장")]

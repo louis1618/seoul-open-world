@@ -139,7 +139,7 @@ pub fn run(mut commands: Commands, mut s: ResMut<Shots>, map: Res<Map>, mut c: R
                         Some(Go::Air { pos: DVec3::new(x, y, z), yaw: yaw.to_radians() })
                     }
                     "runway" => Some(runway_near(&map.0, x as f32, z as f32)),
-                    _ => go(Mode::Walk),
+                    _ => q.place.map(|i| visit(i, &map.0, Mode::Walk)).or(go(Mode::Walk)),
                 };
                 st.ready = false;
             }

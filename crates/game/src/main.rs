@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod atlas;
 mod audio;
+mod beacon;
 mod gfx;
 mod input;
 mod mapview;
@@ -59,7 +60,7 @@ fn main() {
         .insert_resource(player::new_player(&world))
         .insert_resource(stream::Col(Colliders::new(world)))
         .insert_resource(stream::Eye { pos: DVec3::new(0.0, 60.0, 0.0), vel: Vec3::ZERO })
-        .add_plugins((gfx::GfxPlugin, models::ModelsPlugin, people::PeoplePlugin, sky::SkyPlugin, stream::StreamPlugin, input::InputPlugin, player::PlayerPlugin, town::TownPlugin, ui::UiPlugin, mapview::MapPlugin, save::SavePlugin, audio::SoundPlugin));
+        .add_plugins((gfx::GfxPlugin, models::ModelsPlugin, people::PeoplePlugin, sky::SkyPlugin, stream::StreamPlugin, input::InputPlugin, player::PlayerPlugin, town::TownPlugin, ui::UiPlugin, mapview::MapPlugin, save::SavePlugin, audio::SoundPlugin, beacon::BeaconPlugin));
     if let Some(s) = shots {
         app.insert_resource(s).add_systems(Startup, shot::setup).add_systems(PreUpdate, shot::run.after(bevy::input::InputSystems).before(input::read)).add_systems(Update, shot::aim.after(player::Drive).after(ui::Steering));
     }

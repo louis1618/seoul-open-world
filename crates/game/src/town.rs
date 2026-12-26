@@ -83,7 +83,7 @@ impl Plugin for TownPlugin {
         app.insert_resource(Town { amount: 1.0, ..default() })
             .add_systems(Startup, setup)
             .add_systems(Update, (live, jets).after(crate::player::Drive))
-            .add_systems(PostUpdate, (show_cars, show_folk, airport, parks, street_lights).after(Placing).before(crate::people::Dressing));
+            .add_systems(PostUpdate, (canyon, show_cars, show_folk, airport, parks, street_lights).after(Placing).before(crate::people::Dressing));
     }
 }
 
@@ -91,7 +91,8 @@ impl Plugin for TownPlugin {
 pub const LINES: [(&str, u16, bool); 5] = [("한빛항공", rgb(18, 96, 168), false), ("누리에어", rgb(214, 66, 48), false), ("가온항공", rgb(20, 128, 116), true), ("해솔에어", rgb(236, 148, 28), false), ("미르항공", rgb(86, 58, 142), true)];
 const PARKS: [(f64, f64); 9] = [(37.5287, 126.9330), (37.5260, 126.9395), (37.5098, 126.9945), (37.5292, 127.0695), (37.5553, 126.8935), (37.5172, 126.9690), (37.5222, 127.0120), (37.5175, 127.0830), (37.5428, 127.0050)];
 
-fn setup(mut commands: Commands, map: Res<Map>, models: Res<Models>, mut town: ResMut<Town>) {
+fn setup(mut commands: Commands, map: Res<Map>, models: Res<Models>, mats: Res<crate::gfx::Mats>, mut meshes: ResMut<Assets<Mesh>>, mut town: ResMut<Town>) {
+    let lights = meshes.add(crate::gfx::to_mesh(crate::beacon::craft(Vec3::new(17.15, 5.6, 7.0), Vec3::new(0.0, 5.0, 19.7), Vec3::new(0.0, 5.9, 0.0), Vec3::new(0.0, 1.9, -14.0))).unwrap());
     let w = &map.0;
     let list: Vec<[f32; 3]> = std::fs::read_to_string(assets_dir().join("world/stands.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     town.stands = list.iter().enumerate().map(|(i, s)| Stand { pos: Vec3::new(s[0], w.height(s[0], s[1]), s[1]), yaw: s[2].to_radians(), livery: (i * 7 + i / 5) % LINES.len(), shown: None }).collect();
@@ -117,7 +118,7 @@ fn setup(mut commands: Commands, map: Res<Map>, models: Res<Models>, mut town: R
     // 하늘길의 여객기: 김포와 인천에 한 대씩
     for (k, i) in [(0usize, 5usize), (1, 2)] {
         let l = LINES[(k * 3 + 1) % LINES.len()];
-        let e = commands.spawn((Mesh3d(models.get("airliner")), models.body.clone(), MeshTag::new(Look { paint: l.1, blue: l.2, low: true, id: 9, ..default() }.tag()), Transform::default(), Visibility::Hidden)).id();
+        let e = commands.spawn((Mesh3d(models.get("airliner")), models.body.clone(), MeshTag::new(Look { paint: l.1, blue: l.2, low: true, id: 9, ..default() }.tag()), Transform::default(), Visibility::Hidden)).with_child((Mesh3d(lights.clone()), mats.beacon.clone(), Transform::default(), NotShadowCaster)).id();
         town.jets.push(Jet { e, pos: DVec3::ZERO, vel: Vec3::ZERO, plan: (i, false, k == 1), t: 0.0, wait: 6.0 + 25.0 * k as f32, live: false });
     }
 }
@@ -312,7 +313,7 @@ fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
         let r = (c.look >> 8 & 63) as f32 / 63.0;
         let on = if last.1 > r * 2.5 { lit } else { !lit };
         let hazard = c.blink == 2;
-        let look = Look { paint: paint(c), low: on, brake: c.brake, left: c.blink == -1 || hazard, right: c.blink == 1 || hazard, sign: c.kind == Kind::Taxi && c.look % 3 != 0, blue: c.look & 1 == 1, id: (c.look >> 12) as u8 };
+        let look = Look { paint: paint(c), low: on, brake: c.brake, left: c.blink == -1 || hazard, right: c.blink == 1 || hazard, sign: c.kind == Kind::Taxi && c.look % 3 != 0, blue: c.look & 1 == 1, cab: matches!(c.kind, Kind::Taxi | Kind::Bus), id: (c.look >> 12) as u8 };
         let tag = look.tag();
         let base = Transform::from_translation(o.local(c.pos.as_dvec3())).with_rotation(Quat::from_rotation_y(-c.yaw) * Quat::from_rotation_x(c.pitch));
         let v = cars.entry(c.id).or_insert_with(|| {
@@ -473,6 +474,23 @@ fn show_folk(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
     }
 }
 
+/// 보는 자리가 건물에 얼마나 둘러싸였나: 젖은 길과 차체에 비칠 거리 풍경을 정한다.
+fn canyon(time: Res<Time>, map: Res<Map>, col: Res<Col>, cam: Res<CamState>, mut st: ResMut<WorldState>, mut goal: Local<f32>, mut wait: Local<f32>) {
+    *wait -= time.delta_secs();
+    if *wait <= 0.0 {
+        *wait = 0.35;
+        let e = cam.pos.as_vec3();
+        let n = (0..16).filter(|i| {
+            let (s, c) = (*i as f32 * 0.3927).sin_cos();
+            [9.0f32, 16.0, 24.0, 34.0, 46.0, 60.0].iter().any(|r| col.0.cover(e.x + c * r, e.z + s * r) & 128 != 0)
+        });
+        let up = e.y - map.0.height(e.x, e.z);
+        *goal = (n.count() as f32 / 11.0).min(1.0) * (1.0 - ((up - 12.0) / 30.0).clamp(0.0, 1.0));
+    }
+    let k = 1.0 - (-time.delta_secs() * 2.5).exp();
+    st.town += (*goal - st.town) * k;
+}
+
 /// 공항: 가까이 갔을 때만 여객기와 지상 장비를 세운다.
 fn airport(mut commands: Commands, map: Res<Map>, cam: Res<CamState>, models: Res<Models>, mut town: ResMut<Town>, mut papi: Query<(&Papi, &WorldPos, &mut Transform)>) {
     let eye = cam.pos.as_vec3();
@@ -524,7 +542,7 @@ fn airport(mut commands: Commands, map: Res<Map>, cam: Res<CamState>, models: Re
     }
     for j in &town.jets {
         if j.live && (j.pos.as_vec3() - eye).length() < 200.0 {
-            town.solid.push((j.pos.as_vec3(), 4.0));
+            town.solid.push((j.pos.as_vec3() + Vec3::Y * 3.5, 4.0));
         }
     }
     // 멀리서도 점으로 보이게 거리에 맞춰 키운다
@@ -534,7 +552,7 @@ fn airport(mut commands: Commands, map: Res<Map>, cam: Res<CamState>, models: Re
     }
 }
 /// 여객기 원점의 땅에서의 높이.
-pub const AIRLINER_H: f32 = 3.55;
+pub const AIRLINER_H: f32 = 0.0;
 
 /// 하늘길: 활주로에 내려앉거나 떠오르는 여객기.
 fn jets(time: Res<Time>, map: Res<Map>, o: Res<Origin>, cam: Res<CamState>, p: Res<Player>, mut town: ResMut<Town>, mut q: Query<(&mut Transform, &mut Visibility)>) {

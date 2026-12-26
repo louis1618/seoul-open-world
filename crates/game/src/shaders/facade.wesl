@@ -49,10 +49,6 @@ fn style(kind: i32, s: f32, s2: f32) -> Style {
             t.wall = pick(vec3(0.42, 0.22, 0.16), vec3(0.64, 0.61, 0.56), vec3(0.50, 0.30, 0.22), vec3(0.58, 0.55, 0.50), s);
             t.layer = 6; t.scale = 0.55; t.fh = 6.5; t.cw = 3.4; t.x0 = 0.34; t.x1 = 0.66; t.y0 = 0.16; t.y1 = 0.84; t.lit = 0.4;
         }
-        case 9: { // 한옥
-            t.wall = vec3(0.72, 0.68, 0.60); t.fh = 4.0; t.cw = 2.5; t.x0 = 0.14; t.x1 = 0.86; t.y0 = 0.16; t.y1 = 0.66; t.pane = 4.0; t.lit = 0.5;
-            t.glass = vec3(0.50, 0.44, 0.34);
-        }
         case 10: { // 주상복합
             t.wall = pick(vec3(0.50, 0.50, 0.49), vec3(0.62, 0.60, 0.56), vec3(0.30, 0.31, 0.33), vec3(0.44, 0.40, 0.36), s);
             t.glass = vec3(0.028, 0.045, 0.055); t.fh = 3.1; t.cw = 3.6; t.x0 = 0.06; t.x1 = 0.94; t.y0 = 0.10; t.y1 = 0.94; t.pane = 2.0; t.lit = 0.5; t.curtain = 0.35;
@@ -91,6 +87,56 @@ fn room(p: vec2<f32>, size: vec2<f32>, d: vec3<f32>, depth: f32, r: vec2<f32>, o
     return o;
 }
 
+// 한옥: 띠살창과 회벽, 사괴석, 기와와 서까래
+fn lattice(p: vec2<f32>, size: vec2<f32>, f: vec2<f32>) -> f32 {
+    let q = p * size; let a = 1.0 - smoothstep(0.05, 0.16, f.x); let v = band(q.x / 0.105, 0.0, 0.17, f.x / 0.105);
+    let g = min(abs(p.y - 0.5), min(abs(p.y - 0.12), abs(p.y - 0.88))) * size.y; let h = band(q.y / 0.075, 0.0, 0.2, f.y / 0.075) * step(g, 0.15);
+    let rim = max(step(min(q.x, size.x - q.x), 0.055), step(min(q.y, size.y - q.y), 0.06)); let leaf = stripe(abs(q.x - size.x * 0.5), 0.0, 0.035, f.x);
+    return max(mix(0.28, max(v, h), a), max(rim, leaf));
+}
+fn hanok(vin: VertexOutput, front: bool, w: World, N: vec3<f32>, part: i32, p: vec2<f32>, f: vec2<f32>, L: f32, H: f32, seed: f32) -> FragmentOutput {
+    let u = p.x; let v = p.y; let wp = vin.world_position.xyz; let gp = wp.xz + w.origin; var s = surf(vec3(0.5), 0.8, N); let palace = H > 3.65; let n1 = fbm(vec2(u * 0.9 + seed * 50.0, v * 1.3)); var up = N.y; var glow = vec3(0.0);
+    let wood = select(vec3(0.145, 0.080, 0.045), vec3(0.30, 0.060, 0.035), palace) * (0.75 + 0.5 * fbm(vec2(u * 14.0, v * 2.0)));
+    if part <= 1 {
+        let n = max(round(L / select(2.45, 3.2, palace)), 1.0); let bw = L / n; let bx = (u + L * 0.5) / bw; let k = floor(bx); let x = fract(bx); let top = H - 0.04; let r = hash1(vec2(k + seed * 311.0, L));
+        var c = vec3(0.70, 0.675, 0.615) * (0.86 + 0.2 * n1); s.rough = 0.88;
+        let lo = select(0.86, 0.34, r > 0.70 || palace); let hi = select(2.25, top - 1.0, palace); let small = r < 0.36 && !palace;
+        let x0 = select(0.10, 0.27, small); let y0 = select(lo, 1.62, small); let wx = band(bx, x0, 1.0 - x0, f.x / bw); let wn = wx * stripe(v, y0, hi, f.y);
+        // 사괴석 담: 네모난 돌과 흰 줄눈
+        if small { let row = floor(v / 0.23); let q = vec2(u / 0.25 + 0.5 * (row % 2.0), v / 0.23); let j = clamp(band(q.x, 0.0, 0.11, f.x / 0.25) + band(q.y, 0.0, 0.12, f.y / 0.23), 0.0, 1.0); let st = vec3(0.36, 0.345, 0.32) * (0.72 + 0.5 * hash1(vec2(floor(q.x), row + seed * 77.0)));
+            c = mix(c, mix(st, vec3(0.62, 0.60, 0.56), j), stripe(v, -5.0, 1.42, f.y)); }
+        if wn > 0.0 { let sz = vec2(bw * (1.0 - 2.0 * x0), hi - y0); let q = vec2((x - x0) / (1.0 - 2.0 * x0), (v - y0) / (hi - y0)); let g = lattice(q, sz, f); let frame = select(vec3(0.17, 0.095, 0.052), vec3(0.045, 0.150, 0.115), palace);
+            c = mix(c, mix(vec3(0.64, 0.585, 0.48) * (0.92 + 0.12 * n1), frame, g), wn); glow = vec3(1.0, 0.70, 0.38) * 9.0 * (1.0 - g) * wn * w.night * step(hash1(vec2(k * 3.0 + 1.0, seed * 91.0)), 0.55); }
+        // 기둥, 인방, 도리
+        let post = clamp(band(bx, 0.0, 0.085 / bw, f.x / bw) + band(bx, 1.0 - 0.085 / bw, 1.0, f.x / bw), 0.0, 1.0); let beam = max(stripe(v, hi, hi + 0.16, f.y), max(stripe(v, top - 0.24, top + 0.4, f.y), stripe(v, y0 - 0.09, y0, f.y) * wx));
+        c = mix(c, wood, max(post, beam) * stripe(v, 0.22, 99.0, f.y));
+        if palace { // 단청
+            let d = stripe(v, top - 0.62, top + 0.4, f.y); let m = fract(u / 0.9); let y = (v - top + 0.62) / 0.62; let ring = length(vec2((m - 0.5) * 0.9, (y - 0.45) * 0.62));
+            var t = mix(vec3(0.050, 0.200, 0.150), vec3(0.050, 0.105, 0.260), step(0.5, fract(u / 1.8))); t = mix(t, vec3(0.62, 0.22, 0.10), step(ring, 0.17)); t = mix(t, vec3(0.70, 0.66, 0.56), step(abs(ring - 0.18), 0.016)); t = mix(t, vec3(0.45, 0.10, 0.05), step(0.90, y) + step(y, 0.08));
+            c = mix(c, mix(t, vec3(0.13, 0.16, 0.15), smoothstep(0.08, 0.3, f.x)), d); }
+        // 기단: 다듬은 긴 돌
+        let row = floor(v / 0.30); let q = vec2(u / 1.1 + 0.37 * row, v / 0.30); let jj = clamp(band(q.x, 0.0, 0.02, f.x / 1.1) + band(q.y, 0.0, 0.07, f.y / 0.30), 0.0, 1.0);
+        c = mix(c, vec3(0.40, 0.385, 0.355) * (0.78 + 0.4 * hash1(vec2(floor(q.x), row))) * (1.0 - 0.5 * jj), stripe(v, -20.0, 0.26, f.y));
+        s.base = c; s.occ = mix(1.0, 0.45, smoothstep(top - 1.3, top, v)) * mix(0.75, 1.0, smoothstep(0.0, 0.6, v)); s.glow = s.base * street_glow(w, v) * 0.8 + glow;
+    } else if part == 2 { // 합각: 전돌에 흰 줄눈, 가운데 꽃담 무늬
+        let row = floor(v / 0.085); let q = vec2(u / 0.26 + 0.5 * (row % 2.0), v / 0.085); let j = clamp(band(q.x, 0.0, 0.07, f.x / 0.26) + band(q.y, 0.0, 0.18, f.y / 0.085), 0.0, 1.0); let r = length(vec2(u, v - 0.42));
+        s.base = mix(select(vec3(0.17, 0.165, 0.16), vec3(0.34, 0.12, 0.075), palace) * (0.8 + 0.35 * hash1(vec2(floor(q.x), row))), vec3(0.60, 0.58, 0.53), max(j * 0.75, step(abs(r - 0.20), 0.022))); s.occ = 0.7; s.glow = s.base * street_glow(w, 6.0) * 0.5;
+    } else if part == 3 { // 기와: 둥근 수키와와 오목한 암키와
+        let g = u / 0.30; let x = fract(g); let far = smoothstep(0.25, 0.7, f.x / 0.30); let on = band(g, 0.25, 0.75, f.x / 0.30); let row = band(v / 0.32, 0.0, 0.10, f.y / 0.32); let h = hash1(vec2(floor(g), floor(v / 0.32)));
+        var c = vec3(0.150, 0.154, 0.160) * (0.78 + 0.40 * mix(h, 0.5, far)) * mix(0.55, 1.08, on) * (1.0 - 0.38 * row); c = mix(c, vec3(0.10, 0.115, 0.07), smoothstep(0.62, 0.85, fbm(gp * 0.7 + seed * 9.0)) * 0.45);
+        let T = cross(dpdy(wp), N) * dpdx(u) + cross(N, dpdx(wp)) * dpdy(u); let k = select(-sin((x - 0.5) * 6.2832) * 0.55, sin((x - 0.5) * 6.2832) * 0.95, x > 0.25 && x < 0.75);
+        s = surf(c, 0.62, normalize(N + normalize(T + vec3(1e-6, 0.0, 0.0)) * k * (1.0 - far))); s.refl = 0.35; s.glow = c * street_glow(w, 5.0) * 0.6; return shade(vin, front, weather(s, w, gp, N.y, -1.0, N));
+    } else if part == 4 { // 막새: 처마 끝의 둥근 기와
+        let q = vec2((fract(u / 0.30) - 0.5) * 0.30, v - 0.095); let r = length(q); let far = smoothstep(0.08, 0.2, f.x); let disc_ = 1.0 - smoothstep(0.066, 0.074, r);
+        s.base = mix(mix(vec3(0.045), vec3(0.21, 0.21, 0.205) * (1.0 - 0.45 * step(abs(r - 0.04), 0.010)), disc_), vec3(0.11), far); s.glow = s.base * street_glow(w, 4.0) * 0.7;
+    } else if part == 5 { // 서까래와 그 사이 흰 앙토
+        let q = abs(fract(u / 0.32) - 0.5) * 0.32; let on = 1.0 - smoothstep(0.058, 0.066, q); let far = smoothstep(0.1, 0.24, f.x); let raf = select(vec3(0.27, 0.155, 0.085), vec3(0.055, 0.170, 0.125), palace); let cap = step(v, 0.10);
+        s.base = mix(mix(vec3(0.55, 0.52, 0.46) * 0.8, mix(raf, vec3(0.30, 0.075, 0.045), cap * select(0.0, 1.0, palace)) * (1.0 - 5.0 * q), on), raf * 0.9, far); s.occ = 0.55; s.glow = s.base * street_glow(w, 2.5);
+    } else if part == 6 { // 마루: 기왓장을 쌓고 회를 바른 줄
+        let q = v / 0.085; s.base = mix(vec3(0.13, 0.133, 0.138), vec3(0.34, 0.335, 0.32), band(q, 0.0, 0.22, f.y / 0.085)) * (0.8 + 0.3 * n1); s.glow = s.base * street_glow(w, 6.0) * 0.4;
+    } else { s.base = wood * 1.2; s.glow = s.base * street_glow(w, 5.0) * 0.5; }
+    return shade(vin, front, weather(s, w, vec2(u, v), up, 0.0, N));
+}
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world();
@@ -125,7 +171,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let holes = step(0.62, hash1(floor(c / vec2(5.0, 3.0)) + 3.0)); let g = fract(q * vec2(16.0, 10.0)) - 0.5;
         let dot_ = (1.0 - smoothstep(0.26, 0.34, length(g))) * holes * (1.0 - smoothstep(0.1, 0.5, max(e.x * 16.0, e.y * 10.0)));
         s = surf(vec3(0.60, 0.61, 0.62) * (0.90 + 0.16 * h) * (1.0 - 0.65 * seam) * (1.0 - 0.7 * dot_), 0.36 + 0.1 * h, N); s.metal = 0.75;
-        s.glow = vec3(0.86, 0.93, 1.0) * w.lamps * (holes * mix(0.22, dot_, 0.8) * 26.0 + 1.6 * exp(-wp.y / 60.0));
+        s.glow = vec3(0.86, 0.93, 1.0) * w.lamps * (holes * mix(0.22, dot_, 0.8) * 60.0 + 5.0 * exp(-wp.y / 60.0));
         return shade(vin, front, weather(s, w, gp, N.y, -0.4, N));
     }
     if raw == 18 || raw == 19 { // 다듬은 돌
@@ -138,13 +184,13 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let gl = s.glow; s = surf(c, 0.86, N); s.glow = gl + c * vec3(1.0, 0.80, 0.55) * 14.0 * w.lamps * exp(-max(v, 0.0) / 14.0);
         return shade(vin, front, weather(s, w, vec2(u, v), N.y, 0.0, N));
     }
+    if raw == 20 { return hanok(vin, front, w, N, part, vec2(u, v), vec2(fu, fv), L, H / 20.0, seed); }
     if part == 3 { // 지붕
         if kind == 9 || (kind == 2 && abs(N.y) < 0.985) {
             // 기와: 물매 방향으로 골이 진다
-            let hanok = L < 5.0 && kind == 9 && L > 0.5;
             let g = u / 0.30; let wx = fu / 0.30;
             let ridge = band(g, 0.22, 0.66, wx); let row = band(v / 0.34, 0.0, 0.12, fv / 0.34);
-            var c = select(pick(vec3(0.30, 0.13, 0.09), vec3(0.10, 0.12, 0.15), vec3(0.16, 0.20, 0.17), vec3(0.24, 0.11, 0.09), s2), vec3(0.075, 0.080, 0.086), hanok);
+            var c = pick(vec3(0.30, 0.13, 0.09), vec3(0.10, 0.12, 0.15), vec3(0.16, 0.20, 0.17), vec3(0.24, 0.11, 0.09), s2);
             c *= 0.62 + 0.55 * ridge; c *= 1.0 - row * 0.3; c *= 0.8 + 0.4 * fbm(gp * 0.8);
             s = surf(c, 0.72, N);
         } else {
@@ -220,10 +266,6 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let c = stripe(u, -L * 0.5, -L * 0.5 + 1.8, fu) + stripe(u, L * 0.5 - 0.7, L * 0.5, fu) + stripe(v, H - 5.0, H - 1.6, fv) * 0.0;
         wall = mix(wall, hue * grime, clamp(c, 0.0, 1.0) * 0.85);
         wall *= 1.0 - 0.10 * band(v / 2.85, 0.0, 0.02, fv / 2.85);
-    }
-    if kind == 9 && part != 2 { // 나무 기둥과 보
-        let post = band(x, 0.0, 0.10, wx) + stripe(v, H - 1.0, H - 0.55, fv) + stripe(v, 0.0, 0.35, fv);
-        wall = mix(wall, vec3(0.16, 0.085, 0.05), clamp(post, 0.0, 1.0));
     }
     if kind == 11 { wall = vec3(0.62, 0.66, 0.66) * (0.9 + 0.2 * band(u, 0.0, 0.06, fu)); }
 

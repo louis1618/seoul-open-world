@@ -132,7 +132,7 @@ fn surface(w: &World, o: V2, e: &Edge, rb: &[Rib], m: &mut MeshBuf, lod: u8, ext
     let half = e.width * 0.5;
     let total = rb.last().unwrap().s;
     let flags = (e.flags & 3) | (e.signal(0) as u8) << 2 | (e.signal(1) as u8) << 3 | (e.bridge() as u8) << 4 | (e.busway() as u8) << 5;
-    let col = mat(if e.k == 9 { M_WALK } else { e.k }, e.lane_count(), half, flags);
+    let col = mat(e.k, e.lane_count(), half, flags);
     // 큰길 노면이 작은 길 위에 오도록 아주 조금씩 높이를 달리한다
     let pr = extra + (10 - e.k.min(10)) as f32 * 0.004;
     let cols: &[f32] = if lod == 0 && half > 2.0 { &[-1.0, 0.0, 1.0] } else { &[-1.0, 1.0] };

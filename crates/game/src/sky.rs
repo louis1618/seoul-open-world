@@ -237,17 +237,18 @@ fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut 
     let tau = Vec3::new(0.055, 0.115, 0.25) + Vec3::splat(0.004 * c.now[0]);
     let vis = smooth(-0.035, 0.02, d.y);
     st.sun = Vec3::new((-tau.x * mass).exp(), (-tau.y * mass).exp(), (-tau.z * mass).exp()) * 115_000.0 * vis + Vec3::new(0.34, 0.5, 1.0) * 1.2 * night;
-    let sky = ev.exp2() * (0.36 + 0.50 * cloud) * (1.0 - night) + 0.10 * night;
+    let sky = ev.exp2() * (0.36 + 0.86 * cloud) * (1.0 - night) + 0.10 * night;
     st.amb = Vec3::new(0.62, 0.76, 1.0).lerp(Vec3::new(0.90, 0.96, 1.0), cloud) * sky;
     st.cloud = c.now[1];
+    st.high = s;
     let h = Vec2::new(d.x, d.z).normalize_or_zero() * (0.45 + 0.55 * (1.0 - el));
     let go = (c.clock % 200_000.0) as f32 * 9.0;
     st.drift = Vec4::new(-0.86 * go, -0.51 * go, h.x, h.y);
     for (mut e, mut a) in &mut cam {
         e.ev100 = ev;
         // 하늘빛만으로는 그늘이 새파래서, 햇빛이 땅과 벽에 되비친 빛을 더한다
-        let clear = (d.y.max(0.0) + 0.05) * 6800.0;
-        a.brightness = night * 2.0 + (1.0 - night) * (clear + (ev.exp2() - clear) * cloud);
+        let clear = (d.y.max(0.0) + 0.05) * 9200.0;
+        a.brightness = night * 2.0 + (1.0 - night) * (clear + (ev.exp2() * 1.75 - clear) * cloud);
         a.color = if night > 0.5 { Color::srgb(0.90, 0.90, 1.0) } else { Color::srgb(1.0, 0.92 + 0.06 * cloud, 0.80 + 0.18 * cloud) };
     }
 }

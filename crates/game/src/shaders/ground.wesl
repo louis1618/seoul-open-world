@@ -16,7 +16,7 @@ fn lay(k: u32, season: f32) -> Lay {
         case 10u: { l.c = vec3(0.36, 0.17, 0.10); l.layer = 4; l.scale = 0.2; }
         case 11u: { l.c = vec3(0.27, 0.265, 0.255); l.layer = 5; }
         case 12u: { l.c = vec3(0.40, 0.33, 0.27); l.layer = 1; l.scale = 0.42; }
-        case 13u: { l.c = vec3(0.38, 0.36, 0.33); l.layer = 7; }
+        case 13u: { l.c = vec3(0.29, 0.275, 0.25); l.layer = 7; }
         case 14u: { l.c = mix(grass, vec3(0.17, 0.15, 0.09), 0.5); l.layer = 2; l.scale = 0.2; l.green = 0.7; }
         case 16u: { l.c = vec3(0.34, 0.34, 0.335); l.layer = 5; l.scale = 0.1; }
         case 17u: { l.c = vec3(0.44, 0.35, 0.245); l.layer = 4; l.scale = 0.2; }
@@ -32,23 +32,30 @@ fn cls(p: vec2<i32>, size: vec2<i32>) -> u32 {
     if (v & 128u) != 0u { return 20u; } if (v & 32u) != 0u && (v & 31u) != 16u { return 8u; }
     return v & 31u;
 }
+// 나무를 세우지 않는 먼 숲: 나무 갓이 겹친 결을 바닥에 그린다. xyz=색, w=갓의 높이
+fn canopy(p: vec2<f32>, w: World, fine: f32) -> vec4<f32> {
+    let h = vnoise(p / 7.5) * 0.6 + vnoise(p / 17.0 + 3.0) * 0.4; let t = vnoise(p / 24.0 + 8.0); let mixp = smoothstep(0.42, 0.62, fbm(p / 90.0));
+    let k = w.season + (t - 0.5) * 0.5; let green = mix(vec3(0.090, 0.130, 0.042), vec3(0.046, 0.088, 0.027), clamp(k, 0.0, 1.0)); let red = mix(vec3(0.20, 0.080, 0.028), vec3(0.24, 0.150, 0.035), t);
+    var c = mix(mix(green, red, smoothstep(1.35, 1.95, k)), vec3(0.120, 0.100, 0.078), smoothstep(2.4, 2.8, k)); c = mix(c, vec3(0.030, 0.062, 0.027), mixp * 0.8);
+    return vec4(c * mix(1.0, 0.45 + 1.1 * h, fine) * (0.8 + 0.4 * t), h);
+}
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let N = normalize(vin.world_normal); let wp = vin.world_position.xyz; let gp = wp.xz + w.origin;
     let dist = length(wp - view.world_position); let near = 1.0 - smoothstep(80.0, 500.0, dist);
     // ext.xy: 이 조각이 쓰는 지표 자료의 시작 좌표(월드), z: 칸 크기, w: 0=가까운 타일 1=전체 자료 2=자료 밖(산지)
-    var c = vec3(0.0); var rough = 0.0; var green = 0.0; var layer = 3; var scale = 0.2;
+    var c = vec3(0.0); var rough = 0.0; var green = 0.0; var layer = 3; var scale = 0.2; var wood = 0.0;
     if ext.w > 1.5 {
         let slope = 1.0 - N.y; let l = lay(select(5u, 2u, slope > 0.004 || wp.y > 60.0), w.season);
-        c = l.c; rough = l.rough; green = 1.0; layer = l.layer; scale = l.scale;
-        if wp.y < 1.2 { c = vec3(0.045, 0.062, 0.062); rough = 0.25; }
+        c = l.c; rough = l.rough; green = 1.0; layer = l.layer; scale = l.scale; wood = smoothstep(0.003, 0.012, slope);
+        if wp.y < 1.2 { c = vec3(0.045, 0.062, 0.062); rough = 0.25; wood = 0.0; }
     } else {
         let size = vec2<i32>(textureDimensions(cover)); let jit = (vec2(vnoise(gp * 0.55), vnoise(gp * 0.55 + 31.0)) - 0.5) * 1.1 * select(0.0, 1.0, ext.w < 0.5);
         let q = (gp - ext.xy) / ext.z - 0.5 + jit; let i = floor(q); let f = smoothstep(vec2(0.0), vec2(1.0), fract(q));
         var best = 0.0;
         for (var k = 0; k < 4; k++) {
             let o = vec2(f32(k & 1), f32(k >> 1u)); let a = mix(1.0 - f, f, o); let wt = a.x * a.y;
-            let l = lay(cls(vec2<i32>(i + o), size), w.season); c += l.c * wt; rough += l.rough * wt; green += l.green * wt;
+            let id = cls(vec2<i32>(i + o), size); let l = lay(id, w.season); wood += select(0.0, wt, id == 2u); c += l.c * wt; rough += l.rough * wt; green += l.green * wt;
             if wt > best { best = wt; layer = l.layer; scale = l.scale; }
         }
         // 멀리서는 도시 바닥에 도로와 건물 색이 섞인 결이 보인다
@@ -59,10 +66,15 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     c *= mix(vec3(1.0), t, 0.35 + 0.4 * near) * mix(vec3(1.0), t2, 0.5);
     c *= 0.72 + 0.56 * fbm(gp * 0.021); c = mix(c, c * vec3(1.18, 1.02, 0.72), green * smoothstep(0.45, 0.75, fbm(gp * 0.06 + 9.0)) * 0.7);
     let b = bumpg(layer, gp * scale, dx, dy);
-    var s = surf(c, clamp(rough * (0.6 + 0.5 * b.z), 0.3, 1.0), ground_normal(N, b.xy, 0.7 * near));
+    let fw = length(fwidth(gp)); wood = smoothstep(0.35, 0.65, wood + (vnoise(gp / 14.0) - 0.5) * 0.5) * select(1.0, smoothstep(180.0, 800.0, dist) * 0.85, ext.w < 0.5); var GN = ground_normal(N, b.xy, 0.7 * near);
+    if wood > 0.0 {
+        let fine = 1.0 - smoothstep(5.0, 16.0, fw); let q = canopy(gp, w, fine); c = mix(c, q.rgb, wood);
+        let g = vec2(canopy(gp + vec2(2.5, 0.0), w, 0.0).w, canopy(gp + vec2(0.0, 2.5), w, 0.0).w) - q.w; GN = normalize(GN - vec3(g.x, 0.0, g.y) * 2.6 * fine * wood);
+    }
+    var s = surf(c, clamp(rough * (0.6 + 0.5 * b.z), 0.3, 1.0), GN);
     s.refl = 0.35;
     let town = 1.0 - clamp(green, 0.0, 1.0);
-    s.glow = c * street_glow(w, 0.0) * select(0.75 * town + 0.22, 0.03, ext.w > 1.5);
+    s.glow = c * street_glow(w, 0.0) * select(0.75 * town + 0.22, 0.03, ext.w > 1.5) * (1.0 - 0.95 * wood);
     // 먼 시가지의 불빛 알갱이
     if ext.w > 0.5 && ext.w < 1.5 && w.night > 0.0 { s.glow += SODIUM * town * w.night * step(0.86, hash1(floor(gp / 14.0))) * 9.0 * smoothstep(2500.0, 7000.0, dist); }
     return shade(vin, front, weather(s, w, gp, N.y, -0.2, N));

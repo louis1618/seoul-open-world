@@ -10,10 +10,10 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let w = world(); let eye = view.world_position; let V = normalize(vin.world_position.xyz - eye); var o: FragmentOutput;
     if ext.x > 0.5 { // 거울 속 하늘 바탕
         let e = exp(-max(V.y, 0.0) * 5.0); let l = dot(w.amb, vec3(0.33)); let up = dot(w.sun, vec3(0.33)) * 0.03 * (1.0 - w.cloud);
-        o.color = vec4(mix(mix(w.amb * vec3(0.55, 0.80, 1.20), vec3(l) * vec3(1.0, 1.02, 1.04) + up, e), night_sky(w, V.y), w.night) * view.exposure, 1.0); return o;
+        o.color = vec4(mix(mix(w.amb * vec3(0.55, 0.80, 1.20), vec3(l) * vec3(1.0, 1.02, 1.04) + up, e), night_sky(w, V.y), w.night) * view.exposure * (1.0 - dusk_part(w)) + dusk(w, V) * dusk_part(w), 1.0); return o;
     }
     // 밤하늘에 번지는 도시의 불빛
-    let glow = night_sky(w, V.y); let va = w.night * 0.96 * smoothstep(-0.10, 0.0, V.y);
+    let dp = dusk_part(w); let glow = mix(night_sky(w, V.y), dusk(w, V) / view.exposure, dp); let va = max(w.night * 0.96, dp) * smoothstep(-0.10, 0.0, V.y);
     var a = 0.0; var c = vec3(0.0);
     let H = mix(2100.0, 1300.0, w.cloud); let up = H - eye.y; let t = up / V.y;
     if t > 0.0 && t < 90000.0 && abs(V.y) > 0.004 {
@@ -31,7 +31,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let cosv = dot(V.xz, normalize(L + vec2(1e-4))) * 0.5 + 0.5; let silver = pow(max(cosv, 0.0), 10.0) * exp(-dd * 1.6);
         let sun = w.sun * 0.36 * (self_ * (0.85 + 0.6 * silver) + 0.05) * (1.0 - 0.85 * w.cloud);
         let amb = w.amb * mix(1.3, mix(1.25, 0.62, clamp(dd * 0.45, 0.0, 1.0)), w.cloud);
-        c = sun + amb + glow * (0.7 + 0.8 * det) * w.night;
+        c = sun + amb + glow * mix(0.7 + 0.8 * det, 0.45 + 0.35 * det, dp) * w.night;
     }
     let oa = 1.0 - (1.0 - a) * (1.0 - va);
     o.color = vec4((c * a + glow * (1.0 - a) * va) / max(oa, 1e-4) * view.exposure, oa);

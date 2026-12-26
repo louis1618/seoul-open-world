@@ -18,6 +18,8 @@ pub enum Go {
     /// 직전 안전한 자리로
     Back,
     Place { x: f64, z: f64, yaw: Option<f32>, mode: Mode },
+    /// 바로 그 자리에 두 발로
+    Stand { x: f64, z: f64, yaw: f32, pitch: f32 },
     Runway(Runway, bool),
     Air { pos: DVec3, yaw: f32 },
 }
@@ -123,6 +125,9 @@ pub struct CamState {
     from: Option<(DVec3, Quat, f32)>,
     blend: f32,
     pub noshake: bool,
+    /// 옷을 고르는 동안 앞모습을 비춘다
+    pub dress: bool,
+    turn: f32,
     pub wide: f32,
     bob: f32,
 }
@@ -214,9 +219,10 @@ struct Mine {
 pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(CamState { pos: DVec3::ZERO, rot: Quat::IDENTITY, fov: 60.0, yaw: 0.0, pitch: -0.12, still: 9.0, view: 0.0, dist: 5.0, chase: 0.0, from: None, blend: 1.0, noshake: false, wide: 0.0, bob: 0.0 })
+        app.insert_resource(CamState { pos: DVec3::ZERO, rot: Quat::IDENTITY, fov: 60.0, yaw: 0.0, pitch: -0.12, still: 9.0, view: 0.0, dist: 5.0, chase: 0.0, from: None, blend: 1.0, noshake: false, dress: false, turn: 0.0, wide: 0.0, bob: 0.0 })
             .add_systems(Startup, setup)
-            .add_systems(Update, (travel, drive, camera).chain().in_set(Drive).in_set(Playing))
+            .add_systems(Update, (travel, drive).chain().in_set(Drive).in_set(Playing))
+            .add_systems(Update, camera.after(drive).in_set(Drive).run_if(|ui: Res<crate::ui::Ui>| matches!(ui.screen, crate::ui::Screen::Play | crate::ui::Screen::Who)))
             .add_systems(PostUpdate, mirrors.after(dress_up).before(bevy::camera::CameraUpdateSystems))
             .add_systems(PostUpdate, (dress_up, show).chain().after(Placing).before(Dressing));
     }
@@ -237,7 +243,7 @@ pub fn new_player(world: &std::sync::Arc<seoul_world::World>) -> Player {
     }
 }
 
-fn setup(mut commands: Commands, models: Res<Models>, mut images: ResMut<Assets<Image>>, mut mats: ResMut<Assets<StandardMaterial>>) {
+fn setup(mut commands: Commands, models: Res<Models>, glow: Res<crate::gfx::Mats>, mut meshes: ResMut<Assets<Mesh>>, mut images: ResMut<Assets<Image>>, mut mats: ResMut<Assets<StandardMaterial>>) {
     use bevy::render::render_resource::{TextureFormat, TextureUsages};
     // 운전석 거울 셋이 나눠 쓰는 뒤쪽 화면
     let mut img = Image::new_target_texture(1536, 384, TextureFormat::Rgba16Float, None);
@@ -270,6 +276,8 @@ fn setup(mut commands: Commands, models: Res<Models>, mut images: ResMut<Assets<
                 c.spawn((Mesh3d(models.get("yoke")), models.body.clone(), tag.clone(), Transform::from_xyz(x, 0.03, -0.56), Bit::Yoke));
             }
             beam(c, Vec3::new(0.36, -0.36, -2.0), 0.4, -0.10);
+            let m = crate::beacon::craft(Vec3::new(5.56, 0.95, 0.15), Vec3::new(0.0, 1.72, 5.46), Vec3::new(0.0, 1.9, 5.05), Vec3::new(0.36, -0.36, -2.05));
+            c.spawn((Mesh3d(meshes.add(crate::gfx::to_mesh(m).unwrap())), glow.beacon.clone(), Transform::default(), bevy::light::NotShadowCaster));
         })
         .id();
     commands.insert_resource(Mine { body, umbrella, car, plane, kind: 0, mirror });
@@ -316,6 +324,12 @@ fn on_road(w: &seoul_world::World, x: f32, z: f32, yaw: Option<f32>) -> Option<(
     let (p, d) = e.along(fwd, if fwd { q } else { e.len - q });
     let l = e.lane_x(e.lanes_dir() - 1);
     Some(([p[0] - d[1] * l, p[1], p[2] + d[0] * l], d[0].atan2(-d[1])))
+}
+/// 될 수 있으면 바로 그 자리. 막혀 있거나 물이면 가까운 보도.
+fn stand(w: &seoul_world::World, col: &mut Colliders, x: f32, z: f32) -> Vec3 {
+    col.ensure(x, z);
+    let g = col.ground(x, z, w.height(x, z) + 0.6);
+    if g.surface != Surface::Water && col.push_out(x, z, g.y, 1.8, 0.5).is_none() { Vec3::new(x, g.y, z) } else { on_foot(w, col, x, z) }
 }
 /// 걷기 시작할 자리: 가까운 보도.
 fn on_foot(w: &seoul_world::World, col: &mut Colliders, x: f32, z: f32) -> Vec3 {
@@ -474,6 +488,11 @@ fn travel(time: Res<Time<Real>>, map: Res<Map>, tiles: Res<Tiles>, mut st: ResMu
                     (p.throttle, p.flaps, p.plane_here) = (0.62, 0.0, true);
                 }
             }
+        }
+        Go::Stand { x, z, yaw, pitch } => {
+            (p.mode, p.pilot) = (Mode::Walk, None);
+            p.walker = Walker::new(stand(&w, &mut col.0, x as f32, z as f32).as_dvec3(), yaw);
+            (cam.yaw, cam.pitch) = (yaw, pitch);
         }
         Go::Runway(r, rev) => {
             p.mode = Mode::Plane;
@@ -825,14 +844,14 @@ fn clear(col: &Colliders, from: DVec3, dir: Vec3, dist: f32) -> f32 {
     dist
 }
 
-fn camera(time: Res<Time>, c: Res<Ctl>, col: Res<Col>, mut p: ResMut<Player>, mut cam: ResMut<CamState>, mut eye: ResMut<Eye>) {
+fn camera(time: Res<Time>, real: Res<Time<Real>>, c: Res<Ctl>, col: Res<Col>, mut p: ResMut<Player>, mut cam: ResMut<CamState>, mut eye: ResMut<Eye>) {
     let dt = time.delta_secs().min(0.05);
     let cam = &mut *cam;
     let look = c.look;
     cam.still = if look.length() > 0.0005 { 0.0 } else { cam.still + dt };
-    cam.view = (cam.view + if p.first { dt } else { -dt } / 0.26).clamp(0.0, 1.0);
+    cam.view = (cam.view + real.delta_secs().min(0.05) * if p.first && !cam.dress { 1.0 } else { -1.0 } / 0.26).clamp(0.0, 1.0);
     let t = cam.view * cam.view * (3.0 - 2.0 * cam.view);
-    let (third, first): ((DVec3, Quat, f32), (DVec3, Quat, f32));
+    let (mut third, first): ((DVec3, Quat, f32), (DVec3, Quat, f32));
     match p.mode {
         Mode::Walk => {
             cam.yaw = wrap(cam.yaw + look.x);
@@ -848,6 +867,14 @@ fn camera(time: Res<Time>, c: Res<Ctl>, col: Res<Col>, mut p: ResMut<Player>, mu
             let free = clear(&col.0, base, rot * Vec3::Z, want);
             cam.dist = if free < cam.dist { free } else { cam.dist + (free - cam.dist) * (1.0 - (-dt * 5.0).exp()) };
             third = (base + (rot * Vec3::Z * cam.dist).as_dvec3() + DVec3::Y * 0.12, rot, 58.0);
+            cam.turn = (cam.turn + real.delta_secs().min(0.05) * if cam.dress { 2.6 } else { -2.6 }).clamp(0.0, 1.0);
+            if cam.turn > 0.0 {
+                let k = cam.turn * cam.turn * (3.0 - 2.0 * cam.turn);
+                let a = p.walker.yaw + std::f32::consts::PI * k + (1.0 - k) * wrap(cam.yaw - p.walker.yaw) + 0.30 * k;
+                let r = Quat::from_euler(EulerRot::YXZ, -a, cam.pitch * (1.0 - k) - 0.05 * k, 0.0);
+                let far = clear(&col.0, pivot, r * Vec3::Z, 3.3 * k + cam.dist * (1.0 - k));
+                third = (pivot - DVec3::Y * (0.52 * k) as f64 + (r * Vec3::Z * far - r * Vec3::X * (0.62 * k - 0.46 * (1.0 - k))).as_dvec3(), r, 58.0 - 12.0 * k);
+            }
             // 걸음마다 살짝 흔들리는 눈높이
             let sp = (p.walker.speed() / 1.7).min(1.6);
             cam.bob += (sp - cam.bob) * (1.0 - (-dt * 8.0).exp());
@@ -937,7 +964,7 @@ fn dress_up(mut commands: Commands, time: Res<Time>, o: Res<Origin>, models: Res
         *t = Transform::from_translation(o.local(pp)).with_rotation(pq);
         v.set_if_neq(vis(p.plane_here && near(pp)));
     }
-    let look = Look { paint: PAINTS[p.kind], low: lit, brake: p.mode == Mode::Car && p.car.wheels[0].contact && (p.car.throttle_out <= 0.0 && p.car.speed() > 0.5 && p.driver.is_some() || p.car.vel.dot(p.car.forward()) > 0.3 && braking(p)), left: p.blink == -1, right: p.blink == 1, sign: p.kind == 2 && p.mode != Mode::Car, blue: false, id: 77 };
+    let look = Look { paint: PAINTS[p.kind], low: lit, brake: p.mode == Mode::Car && p.car.wheels[0].contact && (p.car.throttle_out <= 0.0 && p.car.speed() > 0.5 && p.driver.is_some() || p.car.vel.dot(p.car.forward()) > 0.3 && braking(p)), left: p.blink == -1, right: p.blink == 1, sign: p.kind == 2 && p.mode != Mode::Car, blue: false, cab: p.kind == 2, id: 77 };
     for (b, mut t, mut tag, parent) in &mut bits {
         if parent.parent() == mine.car {
             tag.set_if_neq(MeshTag::new(look.tag()));

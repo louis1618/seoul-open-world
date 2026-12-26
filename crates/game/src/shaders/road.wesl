@@ -47,12 +47,42 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let t = gp * 0.33; let b = bump(0, t);
     let old = fbm(gp * 0.045); let big = m <= 4 || m == 11;
     var c = vec3(0.100, 0.100, 0.102) * mix(vec3(1.0), tex(0, t), 0.8) * (0.75 + 0.6 * old);
+    if m == 9 { // 걷는 길: 두 가지 색 블록을 띠로 깐다
+        let t9 = vec2(x, y) * 0.42; let b9 = bump(1, t9); let warm = vnoise(floor(gp / 90.0)) > 0.5; let e9 = half - abs(x);
+        let field = select(vec3(0.255, 0.250, 0.240), vec3(0.300, 0.235, 0.195), warm); let dark = select(vec3(0.150, 0.150, 0.150), vec3(0.215, 0.130, 0.100), warm);
+        let k9 = max(stripe(e9, 0.25, 0.62, fx), band(y / 6.0, 0.0, 0.10, fy / 6.0) * step(0.6, e9)); let curb = stripe(e9, -0.1, 0.16, fx);
+        var c9 = mix(mix(field, dark, k9), vec3(0.34, 0.335, 0.32), curb) * mix(vec3(1.0), tex(1, t9), 0.85) * (0.78 + 0.4 * fbm(gp * 0.25));
+        var s9 = surf(c9, 0.84, ground_normal(N, b9.xy, 0.5 * near)); s9.glow = c9 * street_glow(w, 0.0) * 1.3;
+        return shade(vin, front, weather(s9, w, gp, N.y, 0.0, N));
+    }
     if m == 6 || m == 7 { c = vec3(0.150, 0.147, 0.142) * mix(vec3(1.0), tex(0, t), 0.8) * (0.7 + 0.6 * old); }
     // 바퀴 자국과 땜질
     let lw = 2.0 * half / max(lanes, 1.0); let lx = (x + half) / lw; let wlx = fx / lw;
     if big && m != 11 { c *= 1.0 - 0.16 * smoothstep(0.17, 0.0, abs(abs(fract(lx) - 0.5) - 0.25)) * near; }
     if near > 0.0 { let q = floor(vec2(lx, y / 7.0)); let h = hash1(q + floor(gp / 256.0)); c *= 1.0 - 0.18 * step(0.955, h) * near; }
-    var s = surf(c, 0.88, ground_normal(N, b.xy, 0.55 * near)); s.refl = 0.42;
+    var rough_ = 0.88; var flat_n = 1.0; var glint = 0.0;
+    if near > 0.0 && m >= 3 && m <= 7 {
+        // 덧씌운 자리: 네모나게 새로 깔린 검은 아스팔트와 이음매
+        let q = vec2(x / 3.1 + 11.0, y / 9.0); let id = floor(q) + floor(gp / 512.0); let h = hash2(id); let f = (fract(q) - 0.5) * vec2(3.1, 9.0); let r = vec2(0.45 + 0.9 * h.x, 0.7 + 3.0 * h.y);
+        if hash1(id + 7.0) > 0.70 { let d = max(abs(f.x) - r.x, abs(f.y) - r.y); let fw = max(fx, fy); let inn = smoothstep(fw, -fw, d) * near; c = mix(c, c * (0.62 + 0.25 * h.y), inn); c *= 1.0 - 0.45 * smoothstep(0.03 + fw, 0.0, abs(d)) * near; }
+        // 실금
+        let wq = gp * 0.55 + (vec2(vnoise(gp * 1.3), vnoise(gp * 1.3 + 9.0)) - 0.5) * 0.9; let cr = abs(vnoise(wq) - 0.5); let where_ = smoothstep(0.52, 0.66, fbm(gp * 0.09 + 5.0));
+        c *= 1.0 - 0.55 * where_ * smoothstep(0.012 + fx * 0.5, 0.0, cr) * near;
+        // 맨홀 뚜껑
+        let mq = vec2(x - (hash1(vec2(floor(y / 23.0), half)) - 0.5) * half * 0.9, (fract(y / 23.0) - 0.5) * 23.0); let mr = length(mq);
+        if mr < 0.42 && hash1(vec2(floor(y / 23.0), half + 3.0)) > 0.35 {
+            let cap = smoothstep(0.33 + fx, 0.33 - fx, mr); let rib_ = band(mq.x / 0.07, 0.0, 0.5, fx / 0.07) * band(mq.y / 0.07, 0.0, 0.5, fy / 0.07);
+            c = mix(vec3(0.17, 0.165, 0.155), vec3(0.070, 0.066, 0.062) * (0.75 + 0.6 * rib_), cap) * (0.8 + 0.3 * old); rough_ = mix(0.8, 0.5, cap); flat_n = 0.2; glint = cap * 0.55;
+        }
+        // 길가의 콘크리트 물길과 빗물받이
+        let e = half - abs(x);
+        if m >= 4 && e < 0.42 && half > 1.9 {
+            let g = smoothstep(0.40 + fx, 0.40 - fx, e); let joint = band(y / 1.0, 0.0, 0.025, fy); let grate = step(abs((fract(y / 17.0 + 0.3) - 0.5) * 17.0), 0.32) * stripe(e, 0.05, 0.37, fx);
+            var gc = vec3(0.245, 0.240, 0.228) * mix(vec3(1.0), tex(5, gp * 0.5), 0.5) * (0.72 + 0.4 * fbm(gp * 0.8)) * (1.0 - 0.5 * joint);
+            gc = mix(gc, vec3(0.075) * (0.35 + 1.1 * band(y / 0.06, 0.0, 0.5, fy / 0.06)), grate); c = mix(c, gc, g * near); flat_n = 1.0 - 0.6 * g;
+        }
+    }
+    var s = surf(c, rough_, ground_normal(N, b.xy, 0.55 * near * flat_n)); s.refl = 0.42; s.metal = glint;
     var white = 0.0; var yellow = 0.0; var blue = 0.0; var other = vec3(0.0); var ok = 0.0;
     let oneway = (fl & 1u) != 0u; let link = (fl & 2u) != 0u; let sigA = (fl & 4u) != 0u; let sigB = (fl & 8u) != 0u; let bus = (fl & 32u) != 0u;
     let open = step(0.4, sa) * step(0.4, sb);

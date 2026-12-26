@@ -90,3 +90,52 @@ fn outlines() {
         }
     }
 }
+/// 한옥(또는 `KIND`)이 가장 촘촘한 골목 자리를 찾는다: `AT=x,z,반경`
+#[test]
+#[ignore]
+fn hanok() {
+    let w = Arc::new(World::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world"))).unwrap());
+    let v: Vec<f32> = std::env::var("AT").unwrap().split(',').map(|v| v.parse().unwrap()).collect();
+    let mut col = Colliders::new(w.clone());
+    let kind: u8 = std::env::var("KIND").map_or(9, |k| k.parse().unwrap());
+    let (mut homes, mut other, mut lanes) = (vec![], vec![], vec![]);
+    let n = (v[2] / TILE).ceil() as i32;
+    let (tx, tz) = ((v[0] / TILE).floor() as i32, (v[1] / TILE).floor() as i32);
+    for z in tz - n..=tz + n {
+        for x in tx - n..=tx + n {
+            let Some(t) = w.tile(x, z) else { continue };
+            for b in &t.buildings {
+                let c = b.pts.iter().fold([0.0, 0.0], |s, p| [s[0] + p[0] / b.pts.len() as f32, s[1] + p[1] / b.pts.len() as f32]);
+                let c = [c[0] + x as f32 * TILE, c[1] + z as f32 * TILE];
+                if b.kind == kind { homes.push(c) } else { other.push((c, b.height)) }
+            }
+            lanes.extend(tile_edges(&w, &t).into_iter().map(|(_, e)| e).filter(|e| matches!(e.k, 4..=6)));
+        }
+    }
+    let mut out = vec![];
+    for e in &lanes {
+        for q in e.pts.windows(2) {
+            let d = [q[1][0] - q[0][0], q[1][2] - q[0][2]];
+            let l = d[0].hypot(d[1]).max(0.1);
+            for s in [1.0f32, -1.0] {
+                let (dx, dz) = (d[0] / l * s, d[1] / l * s);
+                let p = q[0];
+                if (p[0] - v[0]).hypot(p[2] - v[1]) > v[2] { continue }
+                let see = |c: &[f32; 2]| { let r = [c[0] - p[0], c[1] - p[2]]; let f = r[0] * dx + r[1] * dz; f > 4.0 && f < 60.0 && (r[0] * -dz + r[1] * dx).abs() < 7.0 + f * 0.35 };
+                let k = homes.iter().filter(|c| see(c)).count() as f32 - other.iter().filter(|c| see(&c.0)).map(|c| c.1 / 6.0).sum::<f32>();
+                out.push((k, p, (dx.atan2(-dz)).to_degrees(), e.half));
+            }
+        }
+    }
+    out.sort_by(|a, b| b.0.total_cmp(&a.0));
+    println!("한옥 {}", homes.len());
+    let mut got: Vec<[f32; 4]> = vec![];
+    for o in out {
+        if got.iter().all(|g| (g[0] - o.1[0]).hypot(g[2] - o.1[2]) > 40.0) {
+            col.ensure(o.1[0], o.1[2]);
+            println!("점수 {:.1} ({:.0}, {:.0}) 높이 {:.0} 방향 {:.0} 반폭 {:.1}", o.0, o.1[0], o.1[2], o.1[1], o.2, o.3);
+            got.push(o.1);
+            if got.len() > 9 { break }
+        }
+    }
+}

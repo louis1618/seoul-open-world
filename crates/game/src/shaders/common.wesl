@@ -16,7 +16,7 @@ import bevy_pbr::render::{
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var cover: texture_2d<u32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> ext: vec4<f32>;
 
-struct World { time: f32, night: f32, wet: f32, snow: f32, origin: vec2<f32>, season: f32, signal: f32, rain: f32, sky: f32, wind: f32, lamps: f32, sun: vec3<f32>, cloud: f32, amb: vec3<f32>, eye: f32, drift: vec4<f32> };
+struct World { time: f32, night: f32, wet: f32, snow: f32, origin: vec2<f32>, season: f32, signal: f32, rain: f32, sky: f32, wind: f32, lamps: f32, sun: vec3<f32>, cloud: f32, amb: vec3<f32>, high: f32, drift: vec4<f32>, town: f32 };
 fn world() -> World {
     let a = textureLoad(par, vec2<i32>(0, 0), 0);
     let b = textureLoad(par, vec2<i32>(1, 0), 0);
@@ -27,7 +27,7 @@ fn world() -> World {
     w.time = a.x; w.night = a.y; w.wet = a.z; w.snow = a.w;
     w.origin = b.xy; w.season = b.z; w.signal = b.w;
     w.rain = c.x; w.sky = c.y; w.wind = c.z; w.lamps = c.w;
-    w.sun = d.xyz; w.cloud = d.w; w.amb = e.xyz; w.eye = e.w; w.drift = textureLoad(par, vec2<i32>(5, 0), 0);
+    w.sun = d.xyz; w.cloud = d.w; w.amb = e.xyz; w.high = e.w; w.drift = textureLoad(par, vec2<i32>(5, 0), 0); w.town = textureLoad(par, vec2<i32>(8, 0), 0).x;
     return w;
 }
 
@@ -87,9 +87,9 @@ fn weather(s0: Surf, w: World, p: vec2<f32>, up: f32, puddle: f32, geo: vec3<f32
     var s = s0;
     let wet = w.wet * smoothstep(0.1, 0.6, up);
     let any = max(wet, w.wet * 0.45);
-    s.base *= mix(1.0, 0.62, any * (1.0 - s.metal));
+    s.base *= mix(1.0, 0.52, any * (1.0 - s.metal));
     s.rough = mix(s.rough, min(s.rough, 0.38), any);
-    let pool = wet * smoothstep(0.50, 0.66, fbm(p * 0.21) + puddle * 0.25);
+    let pool = wet * smoothstep(0.52, 0.66, fbm(p * 0.21) + puddle * 0.25);
     s.rough = mix(s.rough, 0.05, pool);
     s.n = normalize(mix(s.n, geo, pool * 0.92));
     if pool * w.rain > 0.01 {
@@ -108,12 +108,28 @@ fn weather(s0: Surf, w: World, p: vec2<f32>, up: f32, puddle: f32, geo: vec3<f32
 }
 // 도시 불빛이 번진 밤하늘
 fn night_sky(w: World, y: f32) -> vec3<f32> {
-    return mix(vec3(0.075, 0.115, 0.225), vec3(0.72, 0.55, 0.42), exp(-max(y, 0.0) * 7.0)) * mix(1.0, 1.9, w.cloud);
+    return mix(vec3(0.115, 0.185, 0.40), vec3(0.86, 0.68, 0.60), exp(-max(y, 0.0) * 7.0)) * mix(1.0, 1.7, w.cloud);
 }
+// 해가 진 뒤의 하늘: 위는 푸르고 해가 진 쪽 지평선만 붉다. 노출을 곱한 뒤의 밝기로 준다
+fn dusk(w: World, d: vec3<f32>) -> vec3<f32> {
+    let k = clamp(-w.high / 10.0, 0.0, 1.0); let y = max(d.y, 0.0); let side = dot(normalize(d.xz + vec2(1e-4, 0.0)), normalize(w.drift.zw + vec2(1e-4))) * 0.499 + 0.5;
+    let top = mix(vec3(0.115, 0.205, 0.42), vec3(0.020, 0.040, 0.105), smoothstep(0.0, 0.85, k)); let away = mix(vec3(0.40, 0.33, 0.42), vec3(0.085, 0.085, 0.135), smoothstep(0.0, 0.75, k));
+    let sunk = mix(vec3(1.05, 0.50, 0.22), vec3(0.24, 0.115, 0.095), smoothstep(0.1, 0.95, k)); let low = mix(away, sunk, pow(side, 2.2));
+    let mid = mix(top, away, 0.45 + 0.25 * side); return mix(mix(top, mid, exp(-y * 3.2)), low, exp(-y * mix(8.0, 13.0, k)));
+}
+fn dusk_part(w: World) -> f32 { return smoothstep(0.5, -3.0, w.high) * smoothstep(-12.5, -7.0, w.high) * (1.0 - 0.85 * w.cloud); }
 // 흐린 날과 밤에 반사로 보이는 하늘. 지평선 가까이는 건물에 가려 어둡다
-fn sky_at(w: World, d: vec3<f32>) -> vec3<f32> {
+fn sky_at(w: World, d: vec3<f32>, r: f32) -> vec3<f32> {
     let day = w.amb * mix(0.26, 0.95, smoothstep(-0.10, 0.50, d.y));
-    return mix(day, night_sky(w, d.y) * mix(0.35, 1.0, smoothstep(-0.05, 0.12, d.y)), w.night);
+    let c = mix(mix(day, night_sky(w, d.y) * mix(0.35, 1.0, smoothstep(-0.05, 0.12, d.y)), w.night), dusk(w, d) * mix(0.35, 1.0, smoothstep(-0.05, 0.12, d.y)) / view.exposure, dusk_part(w) * w.night);
+    // 거리에서는 매끈한 면에 둘레의 건물 줄과 불 켜진 창, 간판이 비친다
+    let k = w.town * (1.0 - smoothstep(0.22, 0.55, r)); if k < 0.01 { return c; }
+    let a = atan2(d.x, d.z) * 5.5; let id = floor(a); let h = hash2(vec2(id, 3.0)); let top = 0.26 + 0.42 * h.x; let soft = 0.02 + r * 0.5;
+    // 불빛은 물결에 세로로 길게 번진다
+    let u = a * 3.0 + h.y * 5.0; let win = hash2(vec2(floor(u), 11.0)); let beam = smoothstep(0.5, 0.08, abs(fract(u) - 0.5)); let tone = mix(vec3(1.0, 0.86, 0.66), select(vec3(1.0, 0.35, 0.28), vec3(0.45, 0.85, 1.0), win.y > 0.5), step(0.62, fract(win.x * 7.0)) * 0.7);
+    let shine = beam * step(0.42, win.x) * (exp(-max(d.y, 0.0) * mix(2.6, 8.0, win.y)) * 17.0 + 0.4);
+    let wall = w.amb * (0.12 + 0.16 * h.y) * (1.0 - w.night) + vec3(0.16, 0.14, 0.13) * w.night + tone * w.lamps * shine * smoothstep(0.45, 0.1, r);
+    return mix(c, wall, smoothstep(top + soft, top - soft, d.y) * k);
 }
 // 빛 계산의 마지막 단계. 정점 색은 표식으로 쓰므로 엔진이 그 색으로 구한 차폐를 버리고 다시 구한다
 fn finish(q0: PbrInput, vin: VertexOutput, w: World, occ: f32) -> FragmentOutput {
@@ -128,8 +144,8 @@ fn finish(q0: PbrInput, vin: VertexOutput, w: World, occ: f32) -> FragmentOutput
         let nv = max(dot(q.N, q.V), 1e-4); let r = q.material.perceptual_roughness; let ab = F_AB(r, nv);
         let f0 = mix(0.16 * q.material.reflectance * q.material.reflectance, c, m); let f = f0 * ab.x + ab.y;
         let flat_ = f * clamp(dot(f0, vec3(16.5)), 0.0, 1.0) * lights.ambient_color.rgb * q.diffuse_occlusion;
-        let so = min(occ, a); var add = f * sky_at(w, normalize(mix(reflect(-q.V, q.N), q.N, r * r))) * so - flat_;
-        if q.material.clearcoat > 0.0 { let cb = F_AB(0.08, max(dot(q.clearcoat_N, q.V), 1e-4)); add += q.material.clearcoat * (0.04 * cb.x + cb.y) * sky_at(w, reflect(-q.V, q.clearcoat_N)) * so; }
+        let so = min(occ, a); var add = f * sky_at(w, normalize(mix(reflect(-q.V, q.N), q.N, r * r)), r) * so - flat_;
+        if q.material.clearcoat > 0.0 { let cb = F_AB(0.08, max(dot(q.clearcoat_N, q.V), 1e-4)); add += q.material.clearcoat * (0.04 * cb.x + cb.y) * sky_at(w, reflect(-q.V, q.clearcoat_N), 0.34) * so; }
         q.material.emissive = vec4(q.material.emissive.rgb + add * k * q.material.base_color.a, 1.0); q.specular_occlusion *= 1.0 - k;
     }
     var o: FragmentOutput;

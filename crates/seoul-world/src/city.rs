@@ -97,9 +97,15 @@ fn building(t: &TileData, b: &Building, detail: bool, m: &mut CityMesh) {
     let top = b.base + b.height;
     let y0 = if b.lift > 0.1 { b.base + b.lift } else { b.low - 1.2 };
     let canopy = b.kind == 12;
-    // 한옥과 경사 지붕 주택
-    let pitched = b.kind == 9 || (b.kind == 2 && fill > 0.8 && hx < 9.0 && b.seed % 5 < 2) || (b.kind == 11 && fill > 0.7);
-    let eave = if pitched { (hz * if b.kind == 9 { 0.75 } else { 0.5 }).clamp(0.8, 5.0) } else { 0.0 };
+    if b.kind == 9 {
+        for q in walls(&b.pts) {
+            wall_quad(w, &q, y0, top + 0.06, b.base, code(crate::hanok::K_HAN, 0, b.seed, b.height * 20.0, q.len));
+        }
+        return crate::hanok::build(w, b, detail);
+    }
+    // 경사 지붕 주택
+    let pitched = (b.kind == 2 && fill > 0.8 && hx < 9.0 && b.seed % 5 < 2) || (b.kind == 11 && fill > 0.7);
+    let eave = if pitched { (hz * 0.5).clamp(0.8, 5.0) } else { 0.0 };
     let wall_top = if pitched { (top - eave * 0.5).max(b.base + 2.2) } else { top };
     let parapet = if detail && !pitched && !canopy && b.lift < 0.1 && b.height > 3.5 { if b.kind == 3 || b.kind == 10 { 1.2 } else { 0.9 } } else { 0.0 };
     let slab = (b.kind == 3 || b.kind == 10) && hx > hz * 1.55;
@@ -172,26 +178,16 @@ fn wall_quad(w: &mut MeshBuf, q: &Wall, y0: f32, y1: f32, base: f32, col: [f32; 
 }
 
 fn roof_pitched(w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y: f32, rise: f32) {
-    let hanok = b.kind == 9;
-    let over = if hanok { 0.9 } else if b.kind == 11 { 0.05 } else { 0.4 };
+    let over = if b.kind == 11 { 0.05 } else { 0.4 };
     let (hx, hz) = (hx + over, hz + over);
     let n = right(d);
-    let col = code(if b.kind == 11 { 11 } else { K_TILE }, ROOF, b.seed, b.height, if hanok { 1.0 } else { 40.0 });
-    let steps = if hanok { 4 } else { 1 };
+    let col = code(if b.kind == 11 { 11 } else { K_TILE }, ROOF, b.seed, b.height, 40.0);
     let p = |a: f32, s: f32, y: f32| [c[0] + d[0] * a + n[0] * s, y, c[1] + d[1] * a + n[1] * s];
-    let ridge = if hanok { hx * 0.94 } else { hx - 0.3 };
+    let ridge = hx - 0.3;
     for side in [1.0f32, -1.0] {
-        for k in 0..steps {
-            let f = |t: f32| {
-                // 처마로 갈수록 완만해지는 기와 곡선
-                let h = if hanok { (1.0 - t).powf(1.45) } else { 1.0 - t };
-                (t * hz * side, y - over * 0.25 + rise * h, lerp(ridge, hx, t))
-            };
-            let (s0, y0, a0) = f(k as f32 / steps as f32);
-            let (s1, y1, a1) = f((k + 1) as f32 / steps as f32);
-            let q = if side > 0.0 { [p(-a1, s1, y1), p(a1, s1, y1), p(a0, s0, y0), p(-a0, s0, y0)] } else { [p(a1, s1, y1), p(-a1, s1, y1), p(-a0, s0, y0), p(a0, s0, y0)] };
-            w.quad(q, [[-a1, s1.abs()], [a1, s1.abs()], [a0, s0.abs()], [-a0, s0.abs()]], col);
-        }
+        let (y0, y1, s1) = (y - over * 0.25 + rise, y - over * 0.25, hz * side);
+        let q = if side > 0.0 { [p(-hx, s1, y1), p(hx, s1, y1), p(ridge, 0.0, y0), p(-ridge, 0.0, y0)] } else { [p(hx, s1, y1), p(-hx, s1, y1), p(-ridge, 0.0, y0), p(ridge, 0.0, y0)] };
+        w.quad(q, [[-hx, hz], [hx, hz], [ridge, 0.0], [-ridge, 0.0]], col);
     }
     // 박공벽
     let g = code(b.kind, BLANK, b.seed, b.height, hz * 2.0);
@@ -205,9 +201,6 @@ fn roof_pitched(w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y
             w.v(q, nn, [0.0, q[1] - b.base], g);
         }
         w.idx.extend([base, base + 1, base + 2]);
-    }
-    if hanok {
-        w.block(p(0.0, 0.0, y - over * 0.25 + rise - 0.1), d, ridge, 0.16, 0.38, code(K_TILE, PLANT, b.seed, 1.0, 1.0));
     }
 }
 

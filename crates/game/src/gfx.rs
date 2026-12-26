@@ -30,6 +30,9 @@ macro_rules! ext {
         }
         const $h: Handle<Shader> = uuid_handle!($id);
         impl MaterialExtension for $n {
+            fn vertex_shader() -> ShaderRef {
+                if $h == H_BEACON { H_BEACON.into() } else { ShaderRef::Default }
+            }
             fn fragment_shader() -> ShaderRef {
                 $h.into()
             }
@@ -76,6 +79,7 @@ ext!(Cloud, H_CLOUD, "5b1f4c02-6d0a-4a3e-9a51-00000000000a", "cloud.wesl", false
 ext!(Fall, H_FALL, "5b1f4c02-6d0a-4a3e-9a51-00000000000b", "fall.wesl", false);
 ext!(Vehicle, H_VEHICLE, "5b1f4c02-6d0a-4a3e-9a51-00000000000c", "vehicle.wesl", true);
 ext!(Person, H_PERSON, "5b1f4c02-6d0a-4a3e-9a51-00000000000d", "person.wesl", true);
+ext!(Beacon, H_BEACON, "5b1f4c02-6d0a-4a3e-9a51-00000000000f", "beacon.wesl", false);
 
 pub type Mat<E> = ExtendedMaterial<StandardMaterial, E>;
 pub type M3<E> = MeshMaterial3d<Mat<E>>;
@@ -101,6 +105,8 @@ pub struct Mats {
     pub leaf: M3<Leaf>,
     pub sign: M3<Sign>,
     pub glow: M3<Glow>,
+    /// 멀리서도 점으로 보이는 등불
+    pub beacon: M3<Beacon>,
     pub prop: M3<Prop>,
     /// 16 m 자료를 쓰는 중간 거리 지형
     pub ground: M3<Ground>,
@@ -124,15 +130,19 @@ pub struct WorldState {
     pub sun: Vec3,
     pub amb: Vec3,
     pub cloud: f32,
+    /// 해의 높이(도)
+    pub high: f32,
     /// 구름이 흘러간 거리와 해의 수평 방향
     pub drift: Vec4,
     pub hour: f32,
+    /// 건물에 둘러싸인 정도 0~1
+    pub town: f32,
     /// 계기판: 속도, 회전수(0~1), 기어, 방위 / 앞뒤 기울기, 좌우 기울기, 고도, 상승률
     pub dash: [f32; 8],
 }
 impl Default for WorldState {
     fn default() -> Self {
-        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, drift: Vec4::ZERO, hour: 12.0, dash: [0.0; 8] }
+        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, high: 40.0, drift: Vec4::ZERO, hour: 12.0, town: 0.0, dash: [0.0; 8] }
     }
 }
 
@@ -155,6 +165,7 @@ impl Plugin for GfxPlugin {
                 MaterialPlugin::<Mat<Vehicle>>::default(),
                 MaterialPlugin::<Mat<Person>>::default(),
             ))
+            .add_plugins(MaterialPlugin::<Mat<Beacon>>::default())
             .add_systems(PreStartup, setup)
             .add_systems(PostUpdate, (upload, shed));
         let mut sh = app.world_mut().resource_mut::<Assets<Shader>>();
@@ -173,12 +184,13 @@ impl Plugin for GfxPlugin {
         Fall::load(&mut sh);
         Vehicle::load(&mut sh);
         Person::load(&mut sh);
+        Beacon::load(&mut sh);
     }
 }
 
 fn upload(s: Res<WorldState>, shared: Res<Shared>, mut images: ResMut<Assets<Image>>) {
     let Some(mut img) = images.get_mut(&shared.par) else { return };
-    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, 0.0, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7]];
+    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, s.high, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7], s.town, 0.0, 0.0, 0.0];
     img.data = Some(v.iter().flat_map(|f| f.to_le_bytes()).collect());
 }
 
@@ -190,10 +202,10 @@ pub fn assets_dir() -> PathBuf {
     }
 }
 
-pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: Res<crate::stream::Map>, m: (ResMut<Assets<Mat<Facade>>>, ResMut<Assets<Mat<Road>>>, ResMut<Assets<Mat<Water>>>, ResMut<Assets<Mat<Leaf>>>, ResMut<Assets<Mat<Sign>>>, ResMut<Assets<Mat<Glow>>>, ResMut<Assets<Mat<Prop>>>, ResMut<Assets<Mat<Ground>>>, ResMut<Assets<Mat<FarGround>>>)) {
+pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: Res<crate::stream::Map>, m: (ResMut<Assets<Mat<Facade>>>, ResMut<Assets<Mat<Road>>>, ResMut<Assets<Mat<Water>>>, ResMut<Assets<Mat<Leaf>>>, ResMut<Assets<Mat<Sign>>>, ResMut<Assets<Mat<Glow>>>, ResMut<Assets<Mat<Prop>>>, ResMut<Assets<Mat<Ground>>>, ResMut<Assets<Mat<FarGround>>>, ResMut<Assets<Mat<Beacon>>>)) {
     let dir = assets_dir().join("textures");
     let w = &world.0;
-    let mut par = Image::new(Extent3d { width: 8, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 128], TextureFormat::Rgba32Float, RenderAssetUsages::all());
+    let mut par = Image::new(Extent3d { width: 9, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 144], TextureFormat::Rgba32Float, RenderAssetUsages::all());
     par.sampler = ImageSampler::nearest();
     let (cols, nors) = std::thread::scope(|s| {
         let (a, b) = (dir.clone(), dir.clone());
@@ -215,7 +227,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
     let signs = images.add(picture(&dir.join("signs.jpg"), true));
     let base = || StandardMaterial { perceptual_roughness: 0.9, ..default() };
     let o = Vec2::new(w.meta.tx0 as f32, w.meta.tz0 as f32) * 512.0;
-    let (mut facade, mut road, mut water, mut leaf, mut sign, mut glow, mut prop, mut ground, mut far) = m;
+    let (mut facade, mut road, mut water, mut leaf, mut sign, mut glow, mut prop, mut ground, mut far, mut beacon) = m;
     let mask = |t: Handle<Image>| StandardMaterial { base_color_texture: Some(t), alpha_mode: AlphaMode::Mask(0.42), ..base() };
     let mut fg = FarGround::new(&sh, Vec4::new(o.x, o.y, 16.0, 1.0));
     fg.gnor = sh.gnor.clone();
@@ -226,6 +238,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
         leaf: MeshMaterial3d(leaf.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, diffuse_transmission: 0.3, ..mask(trees[0].clone()) }, extension: Leaf::new(&sh, Vec4::ZERO) })),
         sign: MeshMaterial3d(sign.add(Mat { base: mask(signs), extension: Sign::new(&sh, Vec4::ZERO) })),
         glow: MeshMaterial3d(glow.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, ..base() }, extension: Glow::new(&sh, Vec4::ZERO) })),
+        beacon: MeshMaterial3d(beacon.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Add, double_sided: true, cull_mode: None, unlit: true, ..default() }, extension: Beacon::new(&sh, Vec4::ZERO) })),
         prop: MeshMaterial3d(prop.add(Mat { base: base(), extension: Prop::new(&sh, Vec4::ZERO) })),
         ground: MeshMaterial3d(ground.add(Mat { base: base(), extension: Ground::new(&sh, Vec4::new(o.x, o.y, 16.0, 1.0)) })),
         far: MeshMaterial3d(far.add(Mat { base: base(), extension: FarGround { par: sh.par.clone(), gcol: sh.gcol.clone(), gnor: sh.gnor.clone(), cover: sh.loaded.clone(), ext: Vec4::new(o.x, o.y, 512.0, 2.0) } })),
@@ -338,7 +351,7 @@ fn array(dir: &Path, kind: &str, srgb: bool) -> Image {
     image(parts.into_iter().flat_map(|p| p.0).collect(), 1024, 1024, 8, levels, srgb, true)
 }
 /// 간판(digits=true)은 숫자 줄을 투명도로 바꾼다. 잎은 색이 아니라 값이라 선형으로 읽는다.
-fn picture(p: &Path, digits: bool) -> Image {
+pub fn picture(p: &Path, digits: bool) -> Image {
     let mut a = open(p);
     let (w, h) = a.dimensions();
     if digits {

@@ -1,4 +1,5 @@
 import bevy_pbr::render::mesh_functions::get_tag;
+import bevy_pbr::render::pbr_bindings::{base_color_texture, base_color_sampler};
 // 계기판 글자: 일곱 획 숫자
 fn seg7(q: vec2<f32>, d: i32) -> f32 {
     if q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0 { return 0.0; }
@@ -24,6 +25,18 @@ fn needle(p: vec2<f32>, a: f32, l: f32, w: f32) -> f32 { let d = vec2(sin(a), -c
 fn dial(p: vec2<f32>, a0: f32, a1: f32, n: f32) -> f32 {
     let r = length(p); let a = atan2(p.x, -p.y); let t = (a - a0) / (a1 - a0) * n; if a < a0 - 0.03 || a > a1 + 0.03 { return 0.0; }
     return step(abs(fract(t + 0.5) - 0.5) * (a1 - a0) / n * r, 0.012) * step(0.34, r) * step(r, 0.44);
+}
+// 번호판 글자: 숫자 셋, 한글 하나, 숫자 넷
+fn glyph(u: vec2<f32>, x: f32, wd: f32, cell: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
+    let q = vec2((u.x - x) / wd, (u.y - 0.14) / 0.72); if q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0 { return 0.0; }
+    let k = vec2(cell.z / wd, cell.w / 0.72); return textureSampleGrad(base_color_texture, base_color_sampler, cell.xy + q * cell.zw, dx * k, dy * k).r;
+}
+fn plate(u: vec2<f32>, id: u32, cab: bool) -> f32 {
+    let dx = dpdx(u); let dy = dpdy(u); var o = 0.0; let a = 100u + id % 899u; let b = 1000u + (id >> 7u) % 8999u;
+    var da = array<u32, 3>(a / 100u, (a / 10u) % 10u, a % 10u); var db = array<u32, 4>(b / 1000u, (b / 100u) % 10u, (b / 10u) % 10u, b % 10u);
+    for (var i = 0; i < 3; i++) { o = max(o, glyph(u, 0.105 + f32(i) * 0.088, 0.088, vec4(f32(da[i]) * 0.0625, 0.0, 0.0625, 0.5), dx, dy)); }
+    for (var i = 0; i < 4; i++) { o = max(o, glyph(u, 0.565 + f32(i) * 0.098, 0.098, vec4(f32(db[i]) * 0.0625, 0.0, 0.0625, 0.5), dx, dy)); }
+    let h = select(id % 5u, 5u + id % 3u, cab); return max(o, glyph(u, 0.392, 0.135, vec4(f32(h) * 0.125, 0.5, 0.125, 0.5), dx, dy));
 }
 struct Dash { speed: f32, rpm: f32, gear: f32, head: f32, pitch: f32, bank: f32, alt: f32, vs: f32 };
 fn screen(uv: vec2<f32>, w: World) -> vec3<f32> {
@@ -77,9 +90,11 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         case 9: { s.base = vec3(0.32, 0.006, 0.006); s.rough = 0.15; s.glow = vec3(1.0, 0.03, 0.02) * (select(0.0, mix(1100.0, 42.0, w.night), low) + select(0.0, lit * 0.7, brake)); }
         case 10: { s.base = vec3(0.30, 0.006, 0.006); s.rough = 0.15; s.glow = vec3(1.0, 0.03, 0.02) * (select(0.0, mix(600.0, 22.0, w.night), low) + select(0.0, lit * 1.4, brake)); }
         case 11, 12: { s.base = vec3(0.50, 0.17, 0.01); s.rough = 0.15; let on = select(br, bl, m == 11); s.glow = vec3(1.0, 0.36, 0.02) * select(0.0, lit * 1.5 * tick, on); }
-        case 13: { // 번호판: 가상 번호
-            let id = (tag * 2654435761u) >> 8u; s.base = vec3(0.80, 0.81, 0.80); let u = vin.uv; let e = step(0.03, u.x) * step(u.x, 0.97) * step(0.08, u.y) * step(u.y, 0.92); s.base = mix(vec3(0.05), s.base, e);
-            let dg = digits(u, vec2(0.08, 0.26), vec2(0.075, 0.48), f32(100u + id % 899u), 3) + digits(u, vec2(0.50, 0.26), vec2(0.075, 0.48), f32(1000u + (id >> 7u) % 8999u), 4); s.base = mix(s.base, vec3(0.02), dg); s.rough = 0.5; }
+        case 13: { // 번호판: 가상 번호. 영업용은 노란 바탕에 아·바·사
+            let id = (((tag >> 24u) * 397u + (tag & 0xffffu)) * 2654435761u) >> 8u; let cab = (tag & 0x400000u) != 0u; let u = vin.uv; let ink = plate(u, id, cab);
+            let edge = min(min(u.x, 1.0 - u.x) * 4.7, min(u.y, 1.0 - u.y)); s.base = select(vec3(0.72, 0.73, 0.72), vec3(0.78, 0.50, 0.03), cab);
+            if !cab { s.base = mix(s.base, vec3(0.02, 0.09, 0.42), step(u.x, 0.075)); }
+            s.base = mix(s.base, vec3(0.012), max(ink, 1.0 - smoothstep(0.025, 0.05, edge))); s.rough = 0.45; s.refl = 0.5; s.glow = s.base * select(0.0, 9.0, low) * w.night; }
         case 14: { let c = screen(vin.uv, w); s.base = vec3(0.01); s.rough = 0.12; s.glow = c * mix(5200.0, 16.0, w.night); }
         case 15: { s.base = select(vec3(0.72, 0.60, 0.16), vec3(0.78), false); s.rough = 0.4; s.glow = vec3(1.0, 0.78, 0.30) * select(0.0, mix(900.0, 34.0, w.night), sign || low); if vin.uv.x + vin.uv.y > 0.001 { let c = floor(vin.uv * vec2(56.0, 9.0)); let h = step(0.52, hash1(c + f32(tag >> 24u))) * step(1.0, c.y) * step(c.y, 7.0); s.base = vec3(0.02); s.glow = vec3(1.0, 0.62, 0.10) * h * mix(4200.0, 60.0, w.night); } }
         case 17: { s.base = vec3(0.78, 0.79, 0.80); s.rough = 0.35; coat = 0.6; }
