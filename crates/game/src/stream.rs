@@ -211,7 +211,7 @@ fn plant(c: &mut ChildSpawnerCommands, list: &[props::Inst], kit: &Kit, mats: &M
 fn still(v: &Parked) -> (Kind, Transform, MeshTag) {
     let kind = Kind::ALL[v.kind as usize];
     let t = Transform::from_xyz(v.at[0], v.at[1], v.at[2]).with_rotation(Quat::from_rotation_y((-v.dir[0]).atan2(-v.dir[1])) * Quat::from_rotation_x(v.pitch));
-    (kind, t, MeshTag::new(crate::models::Look { paint: crate::town::coat(kind, v.look), blue: v.look & 1 == 1, id: (v.look >> 12) as u8, ..default() }.tag()))
+    (kind, t, MeshTag::new(crate::models::Look { paint: crate::town::coat(kind, v.look), blue: v.look & 1 == 1, id: (v.look >> 12) as u8, off: true, ..default() }.tag()))
 }
 /// 이보다 가까우면 바퀴까지 따로 있는 모형, 그다음까지는 중간 모형 (garage). 그보다 멀면 타일에 딸린 가벼운 모형.
 const GARAGE: [f32; 2] = [20.0, 58.0];
@@ -665,7 +665,7 @@ fn stream(
 }
 
 /// 랜드마크와 큰 다리. 수가 적어서 언제나 세워 둔다.
-fn monuments(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, mut meshes: ResMut<Assets<Mesh>>) {
+fn monuments(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, plain: Option<Res<crate::rays::Plain>>, mut meshes: ResMut<Assets<Mesh>>) {
     use seoul_world::landmarks;
     let put = |commands: &mut Commands, meshes: &mut Assets<Mesh>, p: DVec3, mut solid: MeshBuf, prop: MeshBuf| {
         solid.uv1.resize(solid.pos.len(), [0.0; 2]);
@@ -693,15 +693,24 @@ fn monuments(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, mut meshes:
             m.v([p[0], p[1], p[2]], [p[3], p[4], p[5]], [p[6], p[7]], [c[0], c[1], c[2], c[3]]);
             m.uv1.push([c[4], *s as f32 / 255.0]);
         }
-        Some(meshes.add(to_mesh(m)?))
+        // 광선에 비칠 모습: 잔부품을 뺀 덩어리의 모양과 색만
+        let ghost = (!name.ends_with("_d") && !name.ends_with("_j")).then(|| {
+            let mut g = m.clone();
+            (g.uv, g.uv1) = (vec![[0.0; 2]; g.pos.len()], vec![]);
+            crate::rays::proxy(&[(&g, Sort::Solid)])
+        });
+        Some((meshes.add(to_mesh(m)?), ghost.flatten().map(|g| meshes.add(g))))
     };
     for m in &map.0.monuments {
         commands.spawn((WorldPos(DVec3::new(m.x as f64, m.y.unwrap_or(0.0) as f64, m.z as f64)), Transform::default(), Visibility::Visible)).with_children(|c| {
-            if let Some(mesh) = part(&format!("{}_j", m.part)) {
+            if let Some((mesh, _)) = part(&format!("{}_j", m.part)) {
                 c.spawn((Mesh3d(mesh), mats.jet.clone(), NotShadowCaster));
             }
             for (suffix, far) in [("", f32::MAX), ("_d", 900.0)] {
-                let Some(mesh) = part(&format!("{}{suffix}", m.part)) else { continue };
+                let Some((mesh, ghost)) = part(&format!("{}{suffix}", m.part)) else { continue };
+                if let (Some(g), Some(p)) = (ghost, &plain) {
+                    c.spawn((crate::rays::Shape(g, p.0.clone()), Transform::default()));
+                }
                 let mut e = c.spawn((Mesh3d(mesh), mats.mono.clone()));
                 if far < 1e6 {
                     e.insert(VisibilityRange { start_margin: 0.0..0.0, end_margin: far..far, use_aabb: true });

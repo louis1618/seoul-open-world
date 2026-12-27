@@ -124,12 +124,12 @@ fn line(m: &mut PropMesh, c: &Ctx, a: V2, b: V2) {
     let d = norm(sub(b, a));
     let r = mul(right(d), 0.05);
     let l = len(sub(b, a));
-    let n = (l / 2.6).ceil().max(1.0) as usize;
+    let n = (l / 0.65).ceil().max(1.0) as usize;
     let col = [0.60, 0.60, 0.58, 0.0];
     let base = m.solid.pos.len() as u32;
     for i in 0..=n {
         let p = lerp2(a, b, i as f32 / n as f32);
-        let y = c.y(p) + 0.03;
+        let y = c.y(p) + 0.032;
         for q in [sub(p, r), add(p, r)] {
             m.solid.v([q[0], y, q[1]], [0.0, 1.0, 0.0], [0.0, 0.0], col);
         }

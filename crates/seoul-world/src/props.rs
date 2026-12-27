@@ -188,6 +188,8 @@ pub fn build(w: &World, t: &TileData, detail: bool) -> PropMesh {
     m
 }
 
+/// 나무를 심지 않는 트인 잔디: 광화문광장 육조마당, 서울광장, 열린송현녹지광장 (가운데와 반지름)
+const LAWNS: [[f32; 3]; 3] = [[4613.0, -5465.0, 48.0], [4719.0, -4455.0, 62.0], [5037.0, -5696.0, 125.0]];
 fn greens(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
     // 8 m 격자마다 지표 종류에 맞는 확률로 심는다
     let n = 64;
@@ -198,7 +200,8 @@ fn greens(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
             let p = [(i as f32 + rng.f()) * 8.0, (j as f32 + rng.f()) * 8.0];
             let v = c.cover(p);
             let (a, h, r) = (rng.f(), rng.f(), rng.f());
-            if v & (128 | 32) != 0 {
+            let q = add(c.o, p);
+            if v & (128 | 32) != 0 || LAWNS.iter().any(|l| len(sub(q, [l[0], l[1]])) < l[2]) {
                 continue;
             }
             let (prob, h0, h1, kind) = match v & 31 {

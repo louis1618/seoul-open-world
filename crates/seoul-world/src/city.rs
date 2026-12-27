@@ -106,6 +106,8 @@ struct Wall {
     groups: Vec<[usize; 2]>,
     /// 뚫어 둔 유리 자리의 첫 번호
     bays: Option<usize>,
+    /// 비탈에 선 가게: 칸마다 앞길에 맞춰 바닥을 내린 만큼 (0 또는 음수)
+    drops: Vec<f32>,
 }
 fn walls(p: &[V2]) -> impl Iterator<Item = Wall> + '_ {
     (0..p.len()).filter_map(move |i| {
@@ -115,7 +117,7 @@ fn walls(p: &[V2]) -> impl Iterator<Item = Wall> + '_ {
         if l < 0.08 {
             return None;
         }
-        Some(Wall { l: b, r: a, out: [d[1] / l, -d[0] / l], len: l, groups: vec![], bays: None })
+        Some(Wall { l: b, r: a, out: [d[1] / l, -d[0] / l], len: l, groups: vec![], bays: None, drops: vec![] })
     })
 }
 
@@ -228,11 +230,12 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, busy: f32, 
         let hi = (front.gf.min(wall_top - b.base - 0.25) - 0.3).min(2.78);
         if part == SHOP && front.gtype == 1 && style > 0 && style == b.style && hi > 1.9 {
             q.bays = Some(m.shops.len());
-            shop_wall(w, &mut m.bays, &mut q, [y0, wall_top + parapet], b.base, hi, col);
+            q.drops = drops(world, t.origin(), b.base, &q);
+            shop_wall(w, &mut m.bays, &mut q, [y0, wall_top + parapet], b.base, [hi, front.gf.min(wall_top - b.base - 0.05)], col);
             m.bays.uv1.resize(m.bays.pos.len(), [pack(style, q.len), wall_top - b.base]);
             let sw = q.len / n as f32;
             for i in 0..n {
-                let f = q.face((i as f32 + 0.5) * sw - q.len * 0.5, b.base, 0.0);
+                let f = q.face((i as f32 + 0.5) * sw - q.len * 0.5, b.base + q.drop(i), 0.0);
                 m.shops.push(Bay { at: f.at, out: q.out, wide: sw, tall: ((wall_top - b.base - 0.12) / ROOM[1]).min(1.0), deep: 0.0, trade: 0, seed: b.seed, cell: i.min(255) as u8 });
             }
         } else {
@@ -310,7 +313,7 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, busy: f32, 
         if b.kind < 6 && !b.hero {
             for (at, i, trade) in &open {
                 let (q, n) = (&fronts[*at], bays(fronts[*at].len) as f32);
-                strew.shop(&side(q, *i as f32 / n, (*i as f32 + 1.0) / n), *trade, b.base, busy);
+                strew.shop(&side(q, *i as f32 / n, (*i as f32 + 1.0) / n), *trade, b.base + q.drop(*i), busy);
             }
         }
         if matches!(b.kind, 0..=2) && !b.hero {
@@ -355,40 +358,82 @@ fn wall_part(w: &mut MeshBuf, q: &Wall, y0: f32, y1: f32, base: f32, col: [f32; 
 }
 
 /// 유리 자리를 뚫은 가게 앞벽. 모든 조각이 꼭짓점을 나눠 가져 틈이 생기지 않는다.
-fn shop_wall(w: &mut MeshBuf, glass: &mut MeshBuf, q: &mut Wall, y: V2, base: f32, hi: f32, col: [f32; 4]) {
+fn shop_wall(w: &mut MeshBuf, glass: &mut MeshBuf, q: &mut Wall, y: V2, base: f32, [hi, gf]: V2, col: [f32; 4]) {
     let n = bays(q.len);
     let sw = q.len / n as f32;
     let nor = [q.out[0], 0.0, q.out[1]];
     let d = mul(sub(q.r, q.l), 1.0 / q.len);
-    let put = |m: &mut MeshBuf, u: f32, y: f32| m.v([q.l[0] + d[0] * u, y, q.l[1] + d[1] * u], nor, [u - q.len * 0.5, y - base], col);
-    let (lo, hi) = (base + 0.06, base + hi);
+    // v는 무늬의 높이다: 내려앉은 칸은 제 바닥에서 재고, 음수면 기단 돌로 칠해진다
+    let at = |m: &mut MeshBuf, u: f32, y: f32, v: f32| m.v([q.l[0] + d[0] * u, y, q.l[1] + d[1] * u], nor, [u - q.len * 0.5, v], col);
+    let put = |m: &mut MeshBuf, u: f32, y: f32| at(m, u, y, y - base);
+    let (lo, top) = (base + 0.06, base + hi);
     for i in (0..n).step_by(4) {
         let e = (i + 4).min(n);
-        let at = w.pos.len();
-        let mut us = vec![i as f32 * sw];
-        for k in i..e {
-            us.extend([k as f32 * sw + 0.16, (k + 1) as f32 * sw - 0.16]);
-        }
-        us.push(e as f32 * sw);
-        let k = us.len() as u32;
-        let low: Vec<u32> = us.iter().map(|u| put(w, *u, lo)).collect();
-        let high: Vec<u32> = us.iter().map(|u| put(w, *u, hi)).collect();
-        let (bl, br) = (put(w, us[0], y[0]), put(w, us[k as usize - 1], y[0]));
-        let (tl, tr) = (put(w, us[0], y[1]), put(w, us[k as usize - 1], y[1]));
-        for j in 0..k as usize - 1 {
-            w.idx.extend([bl, low[j + 1], low[j], high[j], high[j + 1], tl]);
-            if j % 2 == 0 {
-                w.idx.extend([low[j], low[j + 1], high[j + 1], low[j], high[j + 1], high[j]]);
+        let from = w.pos.len();
+        if (i..e).any(|k| q.drop(k) < 0.0) {
+            for k in i..e {
+                let o = q.drop(k);
+                let (l, r) = (k as f32 * sw, (k + 1) as f32 * sw);
+                let mut face = |a: f32, z: f32, y0: f32, y1: f32, v0: f32| {
+                    if y1 - y0 > 0.004 {
+                        let v = [at(w, a, y0, v0), at(w, z, y0, v0), at(w, z, y1, v0 + y1 - y0), at(w, a, y1, v0 + y1 - y0)];
+                        w.idx.extend([v[0], v[1], v[2], v[0], v[2], v[3]]);
+                    }
+                };
+                let b = base + o;
+                face(l, r, y[0].min(b - 0.3), b + 0.06, y[0].min(b - 0.3) - b);
+                face(l, l + 0.16, b + 0.06, b + hi, 0.06);
+                face(r - 0.16, r, b + 0.06, b + hi, 0.06);
+                face(l, r, b + hi, b + gf, hi);
+                // 간판 위로 남는 벽: 기단과 같은 돌
+                face(l, r, b + gf, base + gf, o - 0.02);
+                face(l, r, base + gf, y[1], gf);
             }
+        } else {
+            let mut us = vec![i as f32 * sw];
+            for k in i..e {
+                us.extend([k as f32 * sw + 0.16, (k + 1) as f32 * sw - 0.16]);
+            }
+            us.push(e as f32 * sw);
+            let k = us.len() as u32;
+            let low: Vec<u32> = us.iter().map(|u| put(w, *u, lo)).collect();
+            let high: Vec<u32> = us.iter().map(|u| put(w, *u, top)).collect();
+            let (bl, br) = (put(w, us[0], y[0]), put(w, us[k as usize - 1], y[0]));
+            let (tl, tr) = (put(w, us[0], y[1]), put(w, us[k as usize - 1], y[1]));
+            for j in 0..k as usize - 1 {
+                w.idx.extend([bl, low[j + 1], low[j], high[j], high[j + 1], tl]);
+                if j % 2 == 0 {
+                    w.idx.extend([low[j], low[j + 1], high[j + 1], low[j], high[j + 1], high[j]]);
+                }
+            }
+            w.idx.extend([bl, br, low[k as usize - 1], high[k as usize - 1], tr, tl]);
         }
-        w.idx.extend([bl, br, low[k as usize - 1], high[k as usize - 1], tr, tl]);
-        q.groups.push([at, w.pos.len()]);
+        q.groups.push([from, w.pos.len()]);
         for k in i..e {
-            let (a, z) = (k as f32 * sw + 0.16, (k + 1) as f32 * sw - 0.16);
-            let v = [put(glass, a, lo), put(glass, z, lo), put(glass, z, hi), put(glass, a, hi)];
+            let (a, z, o) = (k as f32 * sw + 0.16, (k + 1) as f32 * sw - 0.16, q.drop(k));
+            let v = [at(glass, a, lo + o, 0.06), at(glass, z, lo + o, 0.06), at(glass, z, top + o, hi), at(glass, a, top + o, hi)];
             glass.idx.extend([v[0], v[1], v[2], v[0], v[2], v[3]]);
         }
     }
+}
+/// 비탈길에 선 가게는 칸마다 앞길 높이로 내려앉는다. 방 안으로 땅이 솟지 않게 안쪽 땅까지 본다.
+fn drops(w: &World, o: V2, base: f32, q: &Wall) -> Vec<f32> {
+    let n = bays(q.len);
+    let d = mul(sub(q.r, q.l), 1.0 / q.len);
+    (0..n)
+        .map(|i| {
+            let mut g = f32::MIN;
+            for f in [0.05f32, 0.5, 0.95] {
+                let p = add(q.l, mul(d, (i as f32 + f) * q.len / n as f32));
+                for k in [0.6f32, -1.0, -3.5, -6.0] {
+                    let p = add(add(p, mul(q.out, k)), o);
+                    g = g.max(w.height(p[0], p[1]));
+                }
+            }
+            let v = g + 0.17 - base;
+            if v > -0.3 { 0.0 } else { v.max(-4.2) }
+        })
+        .collect()
 }
 /// 건물 안에 방이 들어갈 자리가 있는지: 벽을 뚫고 나가거나 다른 가게와 겹치면 얕게 줄이고, 그래도 안 되면 놓지 않는다.
 fn rooms(b: &Building, fronts: &[Wall], shops: &mut [Bay]) {
@@ -565,6 +610,9 @@ fn steeple(w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y: f32
 }
 
 impl Wall {
+    fn drop(&self, bay: usize) -> f32 {
+        self.drops.get(bay).copied().unwrap_or(0.0)
+    }
     /// 벽 위의 자리: 가운데에서 오른쪽으로 u, 높이 y, 벽에서 띄운 거리 o.
     fn face(&self, u: f32, y: f32, o: f32) -> Face {
         let d = norm(sub(self.r, self.l));
@@ -652,7 +700,7 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
                 None => {
                     if rng.chance(0.5) {
                         let k = Ink { bg: [[46, 47, 50], [210, 208, 200], [92, 70, 52], [70, 82, 92]][rng.below(4) as usize], ink: 0, font: 0, glow: signs::DARK, seed: 0.0 };
-                        signs::plate(pen.s, g, q.face((i as f32 + 0.5) * sw - q.len * 0.5, y, 0.0), sw * 0.97, hh, 0.14, 0.1, "", k);
+                        signs::plate(pen.s, g, q.face((i as f32 + 0.5) * sw - q.len * 0.5, y + q.drop(i as usize), 0.0), sw * 0.97, hh, 0.14, 0.1, "", k);
                     }
                     i += 1;
                     continue;
@@ -660,13 +708,15 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
             };
             // 가게가 적고 앞이 넓으면 두세 칸을 함께 쓴다
             let spare = (n as i32 - i) - (ground.len() as i32 - gi as i32);
-            let span = if spare > 2 && i + 1 < n as i32 && rng.chance(0.5) { 2 } else { 1 };
+            let drop = q.drop(i as usize);
+            let span = if spare > 2 && i + 1 < n as i32 && rng.chance(0.5) && (q.drop(i as usize + 1) - drop).abs() < 0.05 { 2 } else { 1 };
+            pen.base = b.base + drop;
             let c = (i as f32 + span as f32 * 0.5) * sw - q.len * 0.5;
             let bd = signs::board(w, x, 0, i as u32);
             // 번화가의 간판은 크기도 두께도 제각각이다
             let tall = if low { hh * rng.range(0.92, 1.0 + 0.5 * busy) } else { hh };
             let wide = sw * span as f32 * rng.range(0.90, 0.985);
-            let f = q.face(c, y + (tall - hh) * 0.5, rng.range(0.0, 0.08) * busy);
+            let f = q.face(c, y + drop + (tall - hh) * 0.5, rng.range(0.0, 0.08) * busy);
             pen.fascia(g, f, wide, tall, &bd);
             // 번화가에서는 간판 둘레나 가게 앞면을 LED 띠로 두른다
             if low && rng.chance(0.30 * busy) {
@@ -674,7 +724,7 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
                 let rgb = [[255, 214, 140], [255, 226, 170], [255, 255, 255], [120, 190, 255], [255, 110, 200], [120, 255, 190]][rng.below(hues) as usize];
                 pen.trim(&f, [wide * 0.5 + 0.03, tall * 0.5 + 0.03], 0.185, rgb, bd.k.seed);
                 if rng.chance(0.45) {
-                    let (lo, hi) = (b.base + 0.05, y - hh * 0.5 - 0.06);
+                    let (lo, hi) = (b.base + drop + 0.05, y + drop - hh * 0.5 - 0.06);
                     pen.trim(&q.face(c, (lo + hi) * 0.5, 0.0), [wide * 0.5 - 0.05, (hi - lo) * 0.5], 0.05, rgb, bd.k.seed);
                 }
             }
@@ -686,11 +736,11 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
                 let word = list[rng.below(list.len() as u32) as usize];
                 let em = rng.range(0.13, 0.24).min(1.25 / g.width(word, 0).max(1.0));
                 let k = Ink { bg: [0; 3], ink: [0u8, 0, 0, 5, 2][rng.below(5) as usize], font: [0u8, 1, 2, 5][rng.below(4) as usize], glow: signs::DARK, seed: rng.f() };
-                signs::words(pen.l, g, &q.face((i as f32 + 0.5) * sw - q.len * 0.5 + side, b.base + rng.range(0.95, 1.45), -0.24), em, word, k);
+                signs::words(pen.l, g, &q.face((i as f32 + 0.5) * sw - q.len * 0.5 + side, b.base + drop + rng.range(0.95, 1.45), -0.24), em, word, k);
             }
             // 먹고 마시는 가게는 길가에 불 켜진 입간판을 내놓는다
             if low && matches!(x.trade, 2 | 4 | 8) && rng.chance(0.18 + 0.34 * busy) {
-                let f = q.face(c + sw * rng.range(-0.4, 0.4), b.base + 0.02, rng.range(0.7, 1.1));
+                let f = q.face(c + sw * rng.range(-0.4, 0.4), b.base + drop + 0.02, rng.range(0.7, 1.1));
                 if t.cover_at(f.at[0], f.at[2]) & 128 == 0 {
                     let a = rng.range(-0.5, 0.5);
                     let (s, k) = a.sin_cos();
@@ -702,6 +752,7 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
             i += span;
         }
     }
+    pen.base = b.base;
     let floors = (lay.floors as i32).min(9);
     let mut pool: Vec<Shop> = vec![];
     // 위층: 층마다 창 아래 벽에

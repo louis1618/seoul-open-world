@@ -38,11 +38,13 @@ pub struct Look {
     pub blue: bool,
     /// 영업용 노란 번호판
     pub cab: bool,
+    /// 시동을 끄고 세워 둔 차: 주간등도 꺼진다
+    pub off: bool,
     pub id: u8,
 }
 impl Look {
     pub fn tag(self) -> u32 {
-        self.paint as u32 | (self.low as u32) << 16 | (self.brake as u32) << 17 | (self.left as u32) << 18 | (self.right as u32) << 19 | (self.sign as u32) << 21 | (self.cab as u32) << 22 | (self.blue as u32) << 23 | (self.id as u32) << 24
+        self.paint as u32 | (self.low as u32) << 16 | (self.brake as u32) << 17 | (self.left as u32) << 18 | (self.right as u32) << 19 | (self.off as u32) << 20 | (self.sign as u32) << 21 | (self.cab as u32) << 22 | (self.blue as u32) << 23 | (self.id as u32) << 24
     }
 }
 /// 화면 색(0~255)을 16비트로. 셰이더에서 제곱해 선형으로 되돌린다.

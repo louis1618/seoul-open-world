@@ -978,7 +978,7 @@ fn dress_up(mut commands: Commands, mut plain: ResMut<Assets<StandardMaterial>>,
         *t = Transform::from_translation(o.local(pp)).with_rotation(pq);
         v.set_if_neq(vis(p.plane_here && near(pp)));
     }
-    let look = Look { paint: PAINTS[p.kind], low: lit, brake: p.mode == Mode::Car && p.car.wheels[0].contact && (p.car.throttle_out <= 0.0 && p.car.speed() > 0.5 && p.driver.is_some() || p.car.vel.dot(p.car.forward()) > 0.3 && braking(p)), left: p.blink == -1, right: p.blink == 1, sign: p.kind == 2 && p.mode != Mode::Car, blue: false, cab: p.kind == 2, id: 77 };
+    let look = Look { off: false, paint: PAINTS[p.kind], low: lit, brake: p.mode == Mode::Car && p.car.wheels[0].contact && (p.car.throttle_out <= 0.0 && p.car.speed() > 0.5 && p.driver.is_some() || p.car.vel.dot(p.car.forward()) > 0.3 && braking(p)), left: p.blink == -1, right: p.blink == 1, sign: p.kind == 2 && p.mode != Mode::Car, blue: false, cab: p.kind == 2, id: 77 };
     for (b, mut t, mut tag, parent) in &mut bits {
         if parent.parent() == mine.car {
             tag.set_if_neq(MeshTag::new(look.tag()));

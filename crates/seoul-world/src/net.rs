@@ -1,5 +1,5 @@
 //! 도로망: 가까운 곳은 차로까지 자세히(교통·시민), 전체는 가볍게(길 안내).
-use crate::{data::*, roads::ribbon, util::*};
+use crate::{data::*, roads::{ribbon, ROAD_LIFT}, util::*};
 use std::collections::{BinaryHeap, HashMap};
 
 /// 타일 번호와 타일 안 순서를 묶은 도로 번호.
@@ -29,6 +29,8 @@ pub struct NetEdge {
     pub axis: [u32; 2],
     /// 월드 좌표 x, y, z와 시작에서의 거리
     pub pts: Vec<[f32; 4]>,
+    /// 비탈을 가로지르는 넓은 길: 왼쪽과 오른쪽 가장자리가 가운데보다 얼마나 높은지
+    pub side: Vec<[f32; 2]>,
     pub len: f32,
     /// 안쪽에서 둘째 차로를 막은 중앙정류장 승강장의 시작과 끝
     pub isle: Option<[f32; 2]>,
@@ -57,6 +59,18 @@ impl NetEdge {
             let (p, d) = self.at(self.len - s);
             (p, [-d[0], -d[1]])
         }
+    }
+    /// 가운데에서 오른쪽으로 lat만큼 떨어진 노면이 가운데보다 얼마나 높은지와 그 기울기.
+    pub fn tilt(&self, fwd: bool, s: f32, lat: f32) -> (f32, f32) {
+        let (s, x) = if fwd { (s, lat) } else { (self.len - s, -lat) };
+        let n = self.pts.len();
+        let i = self.pts.partition_point(|p| p[3] < s).clamp(1, n - 1);
+        let (a, b) = (self.pts[i - 1][3], self.pts[i][3]);
+        let t = ((s - a) / (b - a).max(1e-3)).clamp(0.0, 1.0);
+        let k = (x > 0.0) as usize;
+        let h = lerp(self.side[i - 1][k], self.side[i][k], t) / self.half.max(0.5);
+        let d = if x > 0.0 { h } else { -h };
+        (h * x.abs().min(self.half + 1.0), if fwd { d } else { -d })
     }
     /// 한쪽 방향으로 달릴 수 있는 차로 수.
     pub fn lanes_dir(&self) -> u32 {
@@ -95,9 +109,12 @@ pub fn tile_edges(w: &World, t: &TileData) -> Vec<(EdgeId, NetEdge)> {
                 return None;
             }
             let pts = rb.iter().map(|r| [r.p[0] + o[0], r.y, r.p[1] + o[1], r.s]).collect();
+            let half = e.width * 0.5;
+            let edge = |r: &crate::roads::Rib, c: f32| { let p = add(add(r.p, mul(r.n, c * half)), o); if r.on_ground { w.height(p[0], p[1]) + ROAD_LIFT - r.y } else { 0.0 } };
+            let side = rb.iter().map(|r| [edge(r, -1.0), edge(r, 1.0)]).collect();
             // 진출입로는 표시를 지운 구간이 길어서, 달리는 길로는 짧게만 비운다
             let cap = if e.link() { 7.0 } else { 40.0f32 }.min(len * 0.45);
-            Some((edge_id(&w.meta, t.tx, t.tz, i), NetEdge { k: e.k, lanes: e.lane_count(), oneway: e.oneway(), link: e.link(), bus: e.busway(), bridge: e.bridge(), tunnel: e.tunnel(), half: e.width * 0.5, name: e.name, node: [e.a, e.b], trim: [e.trim[0].min(cap), e.trim[1].min(cap)], sig: [e.signal(0), e.signal(1)], axis: [e.axis(0), e.axis(1)], pts, len, isle: t.stops.iter().find_map(|s| s.slab.filter(|v| v.0 == i)).map(|v| [v.1, v.2]) }))
+            Some((edge_id(&w.meta, t.tx, t.tz, i), NetEdge { k: e.k, lanes: e.lane_count(), oneway: e.oneway(), link: e.link(), bus: e.busway(), bridge: e.bridge(), tunnel: e.tunnel(), half: e.width * 0.5, name: e.name, node: [e.a, e.b], trim: [e.trim[0].min(cap), e.trim[1].min(cap)], sig: [e.signal(0), e.signal(1)], axis: [e.axis(0), e.axis(1)], pts, side, len, isle: t.stops.iter().find_map(|s| s.slab.filter(|v| v.0 == i)).map(|v| [v.1, v.2]) }))
         })
         .collect()
 }

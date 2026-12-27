@@ -114,7 +114,7 @@ fn weather(s0: Surf, w: World, p: vec2<f32>, up: f32, puddle: f32, geo: vec3<f32
     let wet = w.wet * smoothstep(0.1, 0.6, up);
     let any = max(wet, w.wet * 0.45);
     s.base *= mix(1.0, 0.52, any * (1.0 - s.metal));
-    s.rough = mix(s.rough, min(s.rough, 0.46), any);
+    s.rough = mix(s.rough, min(s.rough, mix(0.46, 0.31, wet)), any); // 물막이 덮인 바닥은 벽보다 매끈하다
     let pool = wet * smoothstep(0.52, 0.66, fbm(p * 0.21) + puddle * 0.25);
     s.rough = mix(s.rough, 0.06, pool);
     s.n = normalize(mix(s.n, geo, max(pool * 0.95, wet * 0.72))); // 물막이 잔결을 메운다
@@ -154,7 +154,7 @@ fn sky_at(w: World, d: vec3<f32>, r: f32) -> vec3<f32> {
     let k = w.town * (1.0 - 0.45 * smoothstep(0.30, 0.80, r)); if k < 0.01 { return c; }
     let a = atan2(d.x, d.z) * 5.5; let id = floor(a); let sharp = 1.0 - smoothstep(0.24, 0.32, r); let h = mix(vec2(0.45), hash2(vec2(id, 3.0)), sharp); let top = 0.26 + 0.42 * h.x; let soft = 0.02 + r * 0.5;
     // 불빛은 물결에 세로로 길게 번진다
-    let u = a * 3.0 + h.y * 5.0; let win = hash2(vec2(floor(u), 11.0)); let beam = smoothstep(0.5, 0.08, abs(fract(u) - 0.5)); let tone = mix(vec3(1.0, 0.86, 0.66), select(vec3(1.0, 0.35, 0.28), vec3(0.45, 0.85, 1.0), win.y > 0.5), step(0.62, fract(win.x * 7.0)) * 0.7);
+    let u = a * 3.0 + h.y * 5.0; let win = mix(vec2(0.5), hash2(vec2(floor(u), 11.0)), sharp); let beam = smoothstep(0.5, 0.08, abs(fract(u) - 0.5)); let tone = mix(vec3(1.0, 0.86, 0.66), select(vec3(1.0, 0.35, 0.28), vec3(0.45, 0.85, 1.0), win.y > 0.5), step(0.62, fract(win.x * 7.0)) * 0.7);
     let shine = mix(0.16, beam * step(0.42, win.x), sharp) * (exp(-max(d.y, 0.0) * mix(2.6, 8.0, win.y)) * 17.0 + 0.4);
     let wall = w.amb * (0.12 + 0.16 * h.y) * (1.0 - w.night) + vec3(0.16, 0.14, 0.13) * w.night + tone * w.lamps * shine * smoothstep(0.45, 0.1, r);
     return mix(c, wall, smoothstep(top + soft, top - soft, d.y) * k);

@@ -128,7 +128,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         case 5: { s.base = vec3(0.008, 0.011, 0.013); s.rough = 0.05; s.refl = 0.65; s.glow = vec3(0.35, 0.40, 0.5) * 0.2 * w.lamps; }
         case 6: { s.base = vec3(0.036, 0.035, 0.034) * (0.85 + 0.3 * grime); s.rough = 0.72; s.occ = 0.6; }
         case 7: { s.base = vec3(0.34, 0.32, 0.29); s.rough = 0.8; s.occ = 0.6; }
-        case 8: { s.base = vec3(0.75, 0.78, 0.80); s.rough = 0.12; s.refl = 0.7; s.glow = vec3(1.0, 0.95, 0.86) * select(dim(2600.0, 60.0, w.night), dim(9000.0, 520.0, w.night), low); }
+        case 8: { s.base = vec3(0.75, 0.78, 0.80); s.rough = 0.12; s.refl = 0.7; s.glow = vec3(1.0, 0.95, 0.86) * select(dim(2600.0, 60.0, w.night), dim(9000.0, 520.0, w.night), low) * select(1.0, 0.0, (tag & 0x100000u) != 0u); }
         case 9: { s.base = vec3(0.32, 0.006, 0.006); s.rough = 0.15; s.glow = vec3(1.0, 0.03, 0.02) * (select(0.0, dim(1100.0, 42.0, w.night), low) + select(0.0, lit * 0.7, brake)); }
         case 10: { s.base = vec3(0.30, 0.006, 0.006); s.rough = 0.15; s.glow = vec3(1.0, 0.03, 0.02) * (select(0.0, dim(600.0, 22.0, w.night), low) + select(0.0, lit * 1.4, brake)); }
         case 11, 12: { s.base = vec3(0.50, 0.17, 0.01); s.rough = 0.15; let on = select(br, bl, m == 11); s.glow = vec3(1.0, 0.36, 0.02) * select(0.0, lit * 1.5 * tick, on); }

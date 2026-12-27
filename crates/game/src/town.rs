@@ -343,9 +343,9 @@ fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
         let r = (c.look >> 8 & 63) as f32 / 63.0;
         let on = if last.1 > r * 2.5 { lit } else { !lit };
         let hazard = c.blink == 2;
-        let look = Look { paint: paint(c), low: on, brake: c.brake, left: c.blink == -1 || hazard, right: c.blink == 1 || hazard, sign: c.kind == Kind::Taxi && c.look % 3 != 0, blue: c.look & 1 == 1, cab: matches!(c.kind, Kind::Taxi | Kind::Bus), id: (c.look >> 12) as u8 };
+        let look = Look { off: false, paint: paint(c), low: on, brake: c.brake, left: c.blink == -1 || hazard, right: c.blink == 1 || hazard, sign: c.kind == Kind::Taxi && c.look % 3 != 0, blue: c.look & 1 == 1, cab: matches!(c.kind, Kind::Taxi | Kind::Bus), id: (c.look >> 12) as u8 };
         let tag = look.tag();
-        let base = Transform::from_translation(o.local(c.pos.as_dvec3())).with_rotation(Quat::from_rotation_y(-c.yaw) * Quat::from_rotation_x(c.pitch));
+        let base = Transform::from_translation(o.local(c.pos.as_dvec3())).with_rotation(Quat::from_rotation_y(-c.yaw) * Quat::from_rotation_x(c.pitch) * Quat::from_rotation_z(c.roll));
         let v = cars.entry(c.id).or_insert_with(|| {
             let e = commands.spawn((Mesh3d(default()), models.body.clone(), MeshTag::new(tag), base)).id();
             let n = model(c.kind);

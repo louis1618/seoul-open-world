@@ -331,7 +331,13 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if st.pat == 3 && part <= 1 { wall = mix(wall, st.acc * tone_, band(y, st.y1 + 0.01, 1.0, wy) * step(gfh, v)); }
     if st.pat == 5 && v > gfh { let k = v / HH; let low = k < 0.37; let mid = k < 0.71; // 층층이 쌓은 상자: 짙은 청동, 구리빛
         wall = select(st.acc, st.wall, low) * tone_ * (0.9 + 0.2 * hash1(pj)); wmetal = 0.45; wall *= 1.0 - 0.8 * (stripe(k, 0.368, 0.374, fv / HH) + stripe(k, 0.708, 0.714, fv / HH)); }
-    let grit = fbm(vec2(u * 0.35 + seed * 50.0, v * 0.08)); let run = fbm(vec2(u * 5.0 + seed * 30.0, v * 0.22)); let old = (1.0 - clean) * mix(0.35, 1.0, s2);
+    let grit = fbm(vec2(u * 0.35 + seed * 50.0, v * 0.08)); let run = fbm(vec2(u * 5.0 + seed * 30.0, v * 0.22)); let old = (1.0 - clean) * mix(0.35, 1.0, s2) * select(1.0, 0.55, kind == 2 && st.wall.r > 0.5);
+    if (kind == 1 || kind == 2) && part != 1 { // 빌라와 주택: 아래는 화강석이나 타일로 두르고, 층마다 콘크리트 띠가 지난다
+        let h0 = hash1(vec2(seed * 71.0, 3.0)); let h1_ = hash1(vec2(seed * 37.0, 8.0)); let uu = u + LL * 0.5; let foot = step(h0, 0.66) * (1.0 - smoothstep(0.96 - fv, 0.96 + fv, v)); let id_ = vec2(floor(uu / 0.6), floor(v / 0.48));
+        let seam_ = max(band(uu / 0.6, 0.0, 0.02, fu / 0.6), band(v / 0.48, 0.0, 0.025, fv / 0.48)); let speck = mix(0.80 + 0.40 * hash1(floor(vec2(u, v) * 260.0)), 1.0, smoothstep(0.001, 0.004, max(fu, fv)));
+        let stone_ = pick(vec3(0.40, 0.39, 0.37), vec3(0.47, 0.41, 0.34), vec3(0.17, 0.165, 0.16), vec3(0.27, 0.19, 0.15), h1_) * speck * (0.92 + 0.16 * hash1(id_ + seed * 9.0)) * (1.0 - 0.45 * seam_);
+        let vb = fract(v / fh) * fh; let belt = step(0.40, h0) * step(0.8, v) * stripe(vb, 0.0, 0.15, fv); let under = step(0.40, h0) * step(0.8, v) * stripe(vb, fh - 0.035, fh, fv);
+        wall = mix(wall, vec3(0.46, 0.45, 0.42) * (0.90 + 0.18 * vnoise(vec2(u * 2.0, v * 9.0))), belt * 0.92) * (1.0 - 0.45 * under); wall = mix(wall, stone_, foot); wn = normalize(mix(wn, N, max(foot, belt))); wrough = mix(wrough, 0.42, foot); }
     var dirt = 0.22 * grit * old; let dt = max(HH + 0.9 - v, 0.0);
     dirt += old * 0.42 * smoothstep(0.42, 0.72, run) * exp(-dt / 3.2);
     if mode == 0 && open < 1.0 && y < nf && y > 0.0 && !free.x && lod < 0.5 { let bl = fract(y) * fh - lo.y; if bl < 0.0 { dirt += old * 0.45 * smoothstep(0.40, 0.70, run) * exp(bl / 0.7) * band(x, lo.x / cw, hi.x / cw, wx); } }

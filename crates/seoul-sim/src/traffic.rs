@@ -76,6 +76,8 @@ pub struct Vehicle {
     pub pos: Vec3,
     pub yaw: f32,
     pub pitch: f32,
+    /// 옆으로 기운 길에서 차가 기우는 각 (오른쪽이 들리면 양수)
+    pub roll: f32,
     pub brake: bool,
     /// -1 왼쪽 0 끔 1 오른쪽 2 비상등
     pub blink: i8,
@@ -135,7 +137,7 @@ fn right(d: [f32; 2]) -> Vec3 {
 }
 fn spot(e: &NetEdge, fwd: bool, s: f32, lat: f32) -> Vec3 {
     let (p, d) = e.along(fwd, s);
-    v3(p) + right(d) * lat
+    v3(p) + right(d) * lat + Vec3::Y * e.tilt(fwd, s, lat).0
 }
 fn leave(e: &NetEdge, fwd: bool) -> f32 {
     e.trim[fwd as usize]
@@ -527,7 +529,7 @@ impl Traffic {
                 continue;
             }
             self.seq += 1;
-            let mut c = Vehicle { id: self.seq, kind, look: rng.below(1 << 24), edge: id, fwd, lane, s, next: None, curve: None, lat: e.lane_x(lane), v: (e.limit() * 0.7).min((5.0 * (room - 1.0)).sqrt()), acc: 0.0, front: p, rear: p - f * kind.size().0 * 1.15, pos: p, yaw: 0.0, pitch: 0.0, brake: false, blink: 0, shove: Vec3::ZERO, shove_v: Vec3::ZERO, spin: 0.0, spin_v: 0.0, hurt: 0.0, wait: 0.0, factor: rng.range(0.82, 1.08), swap: rng.range(2.0, 12.0), side: 0.0, side_to: 0.0, horn: false, back: 0.0 };
+            let mut c = Vehicle { id: self.seq, kind, look: rng.below(1 << 24), edge: id, fwd, lane, s, next: None, curve: None, lat: e.lane_x(lane), v: (e.limit() * 0.7).min((5.0 * (room - 1.0)).sqrt()), acc: 0.0, front: p, rear: p - f * kind.size().0 * 1.15, pos: p, yaw: 0.0, pitch: 0.0, roll: e.tilt(fwd, s, e.lane_x(lane)).1.atan(), brake: false, blink: 0, shove: Vec3::ZERO, shove_v: Vec3::ZERO, spin: 0.0, spin_v: 0.0, hurt: 0.0, wait: 0.0, factor: rng.range(0.82, 1.08), swap: rng.range(2.0, 12.0), side: 0.0, side_to: 0.0, horn: false, back: 0.0 };
             c.choose(net, rng);
             c.pose();
             self.list.push(c);
@@ -665,6 +667,8 @@ impl Vehicle {
             }
             _ => return,
         };
+        let lean = match (&self.curve, net.edges.get(&self.edge)) { (None, Some(e)) => e.tilt(self.fwd, self.s, self.lat).1.atan(), _ => 0.0 };
+        self.roll += (lean - self.roll) * (dt * 3.0).min(1.0);
         self.front = p;
         self.pose();
     }
