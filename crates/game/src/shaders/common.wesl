@@ -80,7 +80,7 @@ fn ground_normal(n: vec3<f32>, b: vec2<f32>, k: f32) -> vec3<f32> {
 struct Pave { c: vec3<f32>, n: vec2<f32>, rough: f32 };
 fn pave(p: vec2<f32>, size: vec2<f32>) -> Pave {
     var o: Pave; let e = min(fwidth(p), vec2(4.0)); let row = floor(p.y / size.y); let q = vec2(p.x / size.x + 0.5 * abs(row - 2.0 * floor(row * 0.5)), p.y / size.y); let id = vec2(floor(q.x), row); let far = smoothstep(0.25, 0.9, max(e.x / size.x, e.y / size.y));
-    let h = hash2(id); let tone = mix(0.80 + 0.36 * h.x, 0.98, far) * mix(1.0, 0.62, step(0.90, h.y) * (1.0 - far)); let j = clamp(band(q.x, 0.0, 0.010 / size.x, e.x / size.x) + band(q.y, 0.0, 0.010 / size.y, e.y / size.y), 0.0, 1.0);
+    let h = hash2(id); let tone = mix(0.80 + 0.36 * h.x, 0.98, far) * mix(1.0, 0.76, step(0.90, h.y) * (1.0 - far)); let j = clamp(band(q.x, 0.0, 0.010 / size.x, e.x / size.x) + band(q.y, 0.0, 0.010 / size.y, e.y / size.y), 0.0, 1.0);
     o.c = vec3(0.305, 0.300, 0.288) * tone * mix(vec3(1.0), tex(9, p * 1.7), 0.75 * (1.0 - far)) * (1.0 - 0.62 * j) * (0.80 + 0.36 * fbm(p * 0.33)) * (1.0 - 0.16 * smoothstep(0.55, 0.75, fbm(p * 1.9 + 31.0)));
     o.n = (h - 0.5) * 0.030 * (1.0 - far); o.rough = 0.72 + 0.12 * h.x; return o;
 }

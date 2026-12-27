@@ -12,11 +12,11 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 0 느티나무 1 벚나무 2 은행나무 3 소나무
     var spring = vec3(0.125, 0.185, 0.050); var summer = vec3(0.065, 0.135, 0.032); var fall = mix(vec3(0.36, 0.13, 0.035), vec3(0.42, 0.24, 0.04), seed);
     if kind == 1 { spring = mix(vec3(0.80, 0.56, 0.60), vec3(0.90, 0.74, 0.76), t.b); fall = mix(vec3(0.42, 0.07, 0.03), vec3(0.45, 0.20, 0.04), seed); }
-    if kind == 2 { summer = vec3(0.095, 0.165, 0.038); fall = mix(vec3(0.72, 0.46, 0.03), vec3(0.62, 0.42, 0.05), seed); }
+    if kind == 2 { summer = vec3(0.095, 0.165, 0.038); fall = mix(mix(vec3(0.52, 0.315, 0.012), vec3(0.42, 0.305, 0.028), seed), vec3(0.27, 0.27, 0.035), smoothstep(0.55, 0.95, t.b) * 0.45); }
     let k = w.season + (seed - 0.5) * 0.35;
     var c = mix(mix(spring, summer, clamp(k, 0.0, 1.0)), fall, smoothstep(1.35, 1.95, k));
     if pine { c = vec3(0.038, 0.082, 0.034) * (0.85 + 0.4 * seed); }
-    c *= 1.55 * (0.45 + 1.1 * t.r) * vin.color.g * mix(0.72, 1.10, up) * (0.82 + 0.36 * t.b);
+    c *= 1.45 * (0.30 + 1.25 * t.r) * vin.color.g * mix(0.70, 1.10, up) * (0.82 + 0.36 * t.b);
     if bark { c = select(vec3(0.17, 0.145, 0.120), vec3(0.19, 0.105, 0.070), pine) * (0.7 + 0.6 * t.r); }
     let N0 = normalize(vin.world_normal); let N = normalize(N0 * vec3(1.0, 0.8, 1.0) + vec3(0.0, 0.35, 0.0));
     var s = surf(c, 0.62, N); s.refl = 0.3; s.occ = mix(0.6, 1.0, up);

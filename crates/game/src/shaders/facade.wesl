@@ -109,9 +109,22 @@ fn shelves(rm: Room, size: vec2<f32>, cc: vec2<f32>, r: vec2<f32>, fw: f32) -> v
     let one = mix(back, clamp(thing, vec3(0.02), vec3(0.9)), on); let board = step(0.93, fy); let fine = 1.0 - smoothstep(0.05, 0.16, fw);
     return mix(vec3(0.42, 0.39, 0.35), mix(one, vec3(0.78, 0.76, 0.72), board), fine);
 }
+// 미용실: 벽을 따라 늘어선 거울과 의자, 밝은 띠조명
+fn salon(rm: Room, size: vec2<f32>, r: vec2<f32>, fw: f32) -> vec3<f32> {
+    let h = rm.at; if rm.face == 2 { return select(vec3(0.46, 0.44, 0.42), rm.col, h.y > 1.0); }
+    let a = select(h.x, h.z, rm.face == 1); let e = max(fw, 0.004); let x = abs(fract(a / 1.35) - 0.5) * 1.35; let wallc = mix(vec3(0.84, 0.82, 0.79), vec3(0.50, 0.42, 0.36), step(0.6, r.x));
+    var c = wallc; let m = stripe(x, -1.0, 0.34, e) * stripe(h.y, 0.95, 2.05, e); let rim = stripe(x, -1.0, 0.39, e) * stripe(h.y, 0.90, 2.10, e);
+    c = mix(c, vec3(1.0, 0.95, 0.86), rim); c = mix(c, vec3(0.36, 0.40, 0.42) * (0.7 + 0.5 * h.y / 2.0), m); c = mix(c, vec3(0.55, 0.40, 0.28), stripe(h.y, 0.80, 0.86, e) * stripe(x, -1.0, 0.42, e));
+    return mix(c, vec3(0.05), stripe(x, -1.0, 0.27, e) * stripe(h.y, 0.42, 1.05, e) + stripe(x, -1.0, 0.04, e) * stripe(h.y, 0.0, 0.42, e));
+}
 // 가게 안: 진열장, 카페, 식당, 옷가게, 밝은 상담실. 방 상자에 가구가 놓인 얇은 면을 앞뒤로 겹쳐 깊이를 낸다. a는 스스로 밝은 정도
-fn store_in(p: vec2<f32>, d: vec3<f32>, rm: Room, size: vec2<f32>, cc: vec2<f32>, r: vec2<f32>, fw: f32) -> vec4<f32> {
-    let k = hash1(cc * 2.7 + 21.0); if k < 0.26 { return vec4(shelves(rm, size, cc, r, fw), 1.0); }
+fn store_in(p: vec2<f32>, d: vec3<f32>, rm: Room, size: vec2<f32>, cc: vec2<f32>, r: vec2<f32>, fw: f32, trade: i32) -> vec4<f32> {
+    // 간판의 업종: 1 식료품 2 카페 3 빵집 4 식당 5 옷 6 약국 7 상담실 8 술집 9 미용실 10 전자 11 잡화 12 빈 점포, 0은 모름
+    var k = hash1(cc * 2.7 + 21.0);
+    if trade == 12 { return vec4(select(rm.col, vec3(0.30, 0.29, 0.28), rm.face == 2) * 0.5, 0.35); }
+    if trade == 1 || trade == 6 || trade == 11 { k = 0.1; } else if trade == 2 || trade == 3 { k = 0.4; } else if trade == 4 || trade == 8 { k = 0.7; } else if trade == 5 { k = 0.85; } else if trade > 0 { k = 0.95; }
+    if trade == 9 { return vec4(salon(rm, size, r, fw), 1.0); }
+    if k < 0.26 { return vec4(shelves(rm, size, cc, r, fw) * select(1.0, 1.3, trade == 1 || trade == 6), 1.0); }
     let h = rm.at; let y = h.y; let fine = 1.0 - smoothstep(0.03, 0.12, fw); let e = max(fw, 0.004); var c = rm.col; var lum = 1.0;
     let cafe = k < 0.56; let food = k < 0.80; let wear = k < 0.90; let a = select(h.x, h.z + 20.0, rm.face == 1);
     let wood = mix(vec3(0.34, 0.21, 0.12), vec3(0.52, 0.37, 0.24), r.x) * (0.86 + 0.24 * hash1(vec2(floor(a / 0.14), 5.0)));
@@ -339,38 +352,40 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     var on = step(r.x, lit * wake * select(1.0, mix(0.30, 1.75, step(0.52, fl)), office)); if mode == 2 || mode == 3 { on = 1.0; }
     let farlit = clamp(lit * wake, 0.0, 1.0) * select(1.0, mix(0.35, 1.7, step(0.52, fl)), office && wy < 0.7) * mix(1.0, 0.55 + 0.9 * hash1(floor(cc / vec2(3.0, 1.0)) + 3.0), 1.0 - smoothstep(0.8, 2.5, wx));
     on = mix(on, farlit, far) * w.night;
+    var trade = 0; if part == 1 && mode == 1 && id > 0 { let two = i32(round(select(vin.color.b, vin.color.a, (i32(cell.x) & 2) != 0) * 255.0)); trade = select(two & 15, two >> 4u, (i32(cell.x) & 1) != 0); }
+    if trade == 12 { on = 0.0; }
     let tone = select(mix(vec3(1.0, 0.70, 0.40), vec3(1.0, 0.86, 0.68), r.y), mix(vec3(1.0, 0.92, 0.80), vec3(0.94, 0.97, 1.0), step(0.55, r3)), office || (mode == 1 && r3 > 0.45));
     var inside_ = vec3(0.10); var il = 0.75; let store = mode == 1;
     if lod < 0.6 && seen > 0.0 {
         var rs = size; if store { rs = vec2(size.x, 2.9); } let rm = room(q, rs, d, select(select(4.2, 7.0, store || office), 11.0, mode >= 2), r, office || store || mode >= 2);
         inside_ = rm.col; il = rm.light;
-        if store { let o = store_in(q, d, rm, rs, cc, r, max(fu, fv)); inside_ = o.rgb; il *= o.a; }
+        if store { let o = store_in(q, d, rm, rs, cc, r, max(fu, fv), trade); inside_ = o.rgb; il *= o.a; }
         if mode >= 2 { inside_ = mix(vec3(0.42, 0.38, 0.32), vec3(0.62, 0.60, 0.56), r.x) * select(1.0, 0.7, rm.face == 2); }
     }
     // 커튼·블라인드
     let curtain = select(select(0.42, 0.30, office), 0.0, mode > 0); let cy = q.y / size.y; let cover_ = step(r3, curtain * 1.6) * step(mix(0.15, 0.75, r.y), cy) * (1.0 - sp);
     let cur = mix(vec3(0.60, 0.57, 0.50), vec3(0.42, 0.45, 0.48), r.y) * (0.86 + 0.14 * select(sin(q.x * 42.0), sin(q.y * 120.0), office) * (1.0 - far));
     var see = mix(inside_, cur, cover_ * (1.0 - far) + curtain * 0.5 * far);
-    var pane = glass * 0.8 + see * mix(select(0.055, 0.030, mode >= 2), 0.04, w.night) + cur * cover_ * 0.12 * (1.0 - far); var prough = 0.05; var pmetal = 0.0; var refl = 0.5 + 1.05 * st.mirror; var pn = N;
+    var pane = glass * select(mix(0.42, 0.8, far), 0.05, store) + see * mix(select(select(0.055, 0.018, store), 0.030, mode >= 2), 0.04, w.night) + cur * cover_ * 0.12 * (1.0 - far); var prough = 0.05; var pmetal = 0.0; var refl = 0.5 + 1.05 * st.mirror; var pn = N;
     pane = mix(pane, st.acc * tone_, sp); prough = mix(prough, 0.22, sp); refl = mix(refl, 0.5, sp); on *= 1.0 - sp;
     // 가게 유리에 붙은 전단과 색띠, 내려진 셔터
     var shutter = 0.0;
     if store {
         shutter = step(hash1(cc * 3.1 + 1.0), 0.05 + 0.80 * (1.0 - clamp(wake, 0.0, 1.0)));
-        let k = floor(q / vec2(0.62, 0.86)); let f2 = fract(q / vec2(0.62, 0.86)); let h2 = hash2(k + cc * 5.0); let paper = step(h2.x, 0.16) * step(0.10, f2.x) * step(f2.x, 0.10 + 0.5 + 0.3 * h2.y) * step(0.12, f2.y) * step(f2.y, 0.88) * step(q.y, 2.2) * (1.0 - far) * (1.0 - bar);
-        let hue = mix(vec3(0.85, 0.83, 0.78), vec3(hash1(k + 1.0), hash1(k + 2.0), hash1(k + 3.0)) * 0.8, step(0.45, h2.y)); let ink = band(f2.y * 7.0, 0.3, 0.7, fv * 8.0) * step(0.25, f2.x); pane = mix(pane, hue * (1.0 - 0.55 * ink * step(0.3, h2.y)), paper); prough = mix(prough, 0.6, paper); refl = mix(refl, 0.4, paper); on *= 1.0 - paper * 0.7;
+        let k = floor(q / vec2(0.62, 0.86)); let f2 = fract(q / vec2(0.62, 0.86)); let h2 = hash2(k + cc * 5.0); let paper = step(h2.x, select(0.055, 0.0, trade == 7 || trade == 5)) * step(0.45, vnoise(k * 0.7 + cc * 3.0)) * step(0.10, f2.x) * step(f2.x, 0.10 + 0.5 + 0.3 * h2.y) * step(0.12, f2.y) * step(f2.y, 0.88) * step(q.y, 2.2) * (1.0 - far) * (1.0 - bar);
+        let hue = mix(vec3(0.66, 0.64, 0.59), vec3(hash1(k + 1.0), hash1(k + 2.0), hash1(k + 3.0)) * 0.55, step(0.35, h2.y)); let ink = band(f2.y * 7.0, 0.3, 0.7, fv * 8.0) * step(0.25, f2.x); pane = mix(pane, hue * (1.0 - 0.6 * ink), paper); prough = mix(prough, 0.6, paper); refl = mix(refl, 0.4, paper); on *= 1.0 - paper * 0.7;
         let slat = fract(q.y / 0.085); let sl = 1.0 - smoothstep(0.25, 0.8, fv / 0.085); let dull = vec3(0.40, 0.41, 0.42) * mix(vec3(1.0), pick(vec3(1.0), vec3(1.1, 1.05, 0.9), vec3(0.62, 0.72, 0.80), vec3(0.85), r.x), 0.7) * (0.72 + 0.45 * fbm(q * vec2(2.0, 5.0) + cc * 7.0));
         pane = mix(pane, dull * (1.0 - 0.5 * sl * step(0.86, slat)), shutter); prough = mix(prough, 0.48, shutter); pmetal = 0.55 * shutter; pn = normalize(N + vec3(0.0, cos(slat * 6.2832) * 0.45 * sl, 0.0) * shutter); on *= 1.0 - shutter; bar *= 1.0 - shutter;
     }
     s.base = mix(s.base, pane, seen); s.base = mix(s.base, fcol, seen * bar);
     s.rough = mix(mix(s.rough, prough, seen), 0.42, seen * bar); s.metal = mix(mix(s.metal, pmetal, seen), 0.35, seen * bar); s.refl = mix(mix(s.refl, refl, seen), 0.5, seen * bar);
     // 유리는 판마다 아주 조금 기울어 반사가 자연스럽게 갈라진다
-    let pid = cc * 2.3 + floor(vec2(g.x / pw, g.y / ph)) * 0.37; let tilt = (hash2(pid + 4.0) - 0.5) * 0.016 * (1.0 - far) + (vec2(vnoise(vec2(u, v) * 0.5 + cc), vnoise(vec2(v, u) * 0.4 + cc * 2.0)) - 0.5) * 0.004 * (1.0 - far);
+    let pid = cc * 2.3 + floor(vec2(g.x / pw, g.y / ph)) * 0.37; let tilt = (hash2(pid + 4.0) - 0.5) * 0.011 * (1.0 - far) + (vec2(vnoise(vec2(u, v) * 0.5 + cc), vnoise(vec2(v, u) * 0.4 + cc * 2.0)) - 0.5) * 0.0011 * (1.0 - far);
     s.n = normalize(mix(s.n, normalize(pn + T * tilt.x + vec3(0.0, tilt.y, 0.0)), seen * (1.0 - bar)));
     s.occ = mix(s.occ, s.occ * mix(1.0, 0.80, clamp(dep * 2.0, 0.0, 1.0)) * select(1.0, 0.45, mode == 3), seen);
     // 가까이에서는 방 안이 보이도록 눈부심을 줄이고, 멀리서는 불빛 한 점으로 또렷하게
     let lum = select(select(mix(10.0, 21.0, far), mix(10.0, 23.0, far), office), select(mix(17.0, 42.0, far), 15.0, mode >= 2), mode > 0) * mix(0.45, 1.2, r.y);
-    let dayin = select(0.0, 0.055, store || mode >= 2) * (1.0 - w.night) * dot(w.amb, vec3(0.33)) * (1.0 - shutter); // 낮에도 가게 안은 조명과 하늘빛으로 어렴풋이 보인다
+    let dayin = select(0.0, select(0.20, 0.31, store), store || mode >= 2) * (0.35 + 0.65 * il) * (1.0 - w.night) * dot(w.amb, vec3(0.33)) * (1.0 - shutter); // 낮에도 가게 안은 조명과 하늘빛으로 어렴풋이 보인다
     s.glow = see * (tone * il * lum * on + dayin) * seen * (1.0 - bar) + s.base * street_glow(w, v) * (1.0 - seen) * 0.9;
     // 고층 사옥 상부 경관 조명
     if (kind == 4 || kind == 10) && HH > 90.0 && part <= 1 { s.glow += vec3(0.90, 0.92, 1.0) * stripe(v, HH - 1.0, HH - 0.5, fv) * 40.0 * w.night * step(0.45, seed); }

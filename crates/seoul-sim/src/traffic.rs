@@ -443,7 +443,7 @@ impl Traffic {
             for (id, e) in ids {
                 let (p, _) = e.at(e.len * 0.5);
                 if (Vec2::new(p[0], p[2]) - e2).length() < FAR + 40.0 {
-                    sum += e.len * e.lanes.max(1) as f32 * [1.0, 1.0, 1.0, 0.9, 0.7, 0.45, 0.05][e.k as usize];
+                    sum += e.len * e.lanes.max(1) as f32 * [1.4, 1.4, 1.5, 1.3, 0.8, 0.35, 0.03][e.k as usize];
                     self.pool.push((*id, sum));
                 }
             }
@@ -451,7 +451,7 @@ impl Traffic {
         let total = self.pool.last().map_or(0.0, |p| p.1);
         // 도로가 적은 곳에서는 차도 적게, 밤에는 한산하게
         let busy = [0.35, 0.25, 0.22, 0.2, 0.25, 0.45, 0.7, 1.0, 1.0, 0.95, 0.85, 0.85, 0.9, 0.9, 0.9, 0.9, 0.95, 1.0, 1.0, 1.0, 0.9, 0.8, 0.65, 0.5][(sc.hour as usize).min(23)];
-        let want = ((total / 46.0) as usize).min(self.want) as f32 * busy;
+        let want = ((total / 32.0) as usize).min(self.want) as f32 * busy;
         let fresh = std::mem::take(&mut self.fresh) || (self.list.is_empty() && total > 0.0);
         if self.pool.is_empty() {
             self.fresh = fresh;

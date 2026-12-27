@@ -52,12 +52,14 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     } else {
         let size = vec2<i32>(textureDimensions(cover)); let jit = (vec2(vnoise(gp * 0.55), vnoise(gp * 0.55 + 31.0)) - 0.5) * 1.1 * select(0.0, 1.0, ext.w < 0.5);
         let q = (gp - ext.xy) / ext.z - 0.5 + jit; let i = floor(q); let f = smoothstep(vec2(0.0), vec2(1.0), fract(q));
-        var best = 0.0;
+        var best = 0.0; var sum = 0.0;
         for (var k = 0; k < 4; k++) {
-            let o = vec2(f32(k & 1), f32(k >> 1u)); let a = mix(1.0 - f, f, o); let wt = a.x * a.y;
-            let id = cls(vec2<i32>(i + o), size); let l = lay(id, w.season); wood += select(0.0, wt, id == 2u); c += l.c * wt; rough += l.rough * wt; green += l.green * wt; slab += l.slab * wt;
+            let o = vec2(f32(k & 1), f32(k >> 1u)); let a = mix(1.0 - f, f, o); let id = cls(vec2<i32>(i + o), size);
+            let wt = a.x * a.y * select(1.0, 0.004, id == 20u); sum += wt; // 건물 발치는 둘레의 바닥을 따른다
+            let l = lay(id, w.season); wood += select(0.0, wt, id == 2u); c += l.c * wt; rough += l.rough * wt; green += l.green * wt; slab += l.slab * wt;
             if wt > best { best = wt; layer = l.layer; scale = l.scale; }
         }
+        c /= sum; rough /= sum; green /= sum; slab /= sum; wood /= sum;
         // 멀리서는 도시 바닥에 도로와 건물 색이 섞인 결이 보인다
         if ext.w > 0.5 && green < 0.5 { c *= 0.75 + 0.5 * vnoise(gp / 23.0); }
     }

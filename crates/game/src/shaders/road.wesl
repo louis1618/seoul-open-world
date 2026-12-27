@@ -54,7 +54,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let t = gp * 0.33; let b = bump(0, t);
     let old = fbm(gp * 0.045); let big = m <= 4 || m == 11;
     // 볕에 바랜 아스팔트: 사진 속 큰길은 검정보다 옅은 잿빛에 가깝다
-    var c = vec3(0.158, 0.156, 0.152) * mix(vec3(1.0), mix(tex(0, t), tex(15, gp * 0.21), 0.35), 0.8) * (0.74 + 0.52 * old);
+    var c = vec3(0.132, 0.134, 0.138) * mix(vec3(1.0), mix(tex(0, t), tex(15, gp * 0.21), 0.35), 0.8) * (0.74 + 0.52 * old);
     if m == 9 { // 걷는 길: 두 가지 색 블록을 띠로 깐다
         let e9 = half - abs(x); let f = pave(vec2(y, x), vec2(0.6, 0.3)); let edge = stripe(e9, 0.28, 0.58, fx) + band(y / 9.0, 0.0, 0.034, fy / 9.0) * step(0.58, e9); let curb = stripe(e9, -0.1, 0.16, fx);
         let c9 = mix(f.c * mix(vec3(1.0), vec3(0.50, 0.50, 0.51), clamp(edge, 0.0, 1.0)), vec3(0.40, 0.392, 0.375) * (0.8 + 0.3 * fbm(gp * 0.7)), curb);

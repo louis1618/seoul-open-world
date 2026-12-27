@@ -60,6 +60,8 @@ struct Wall {
     r: V2,
     out: V2,
     len: f32,
+    /// 벽 메시에서 이 벽의 첫 꼭짓점. 가게 앞면만 쓴다
+    at: usize,
 }
 fn walls(p: &[V2]) -> impl Iterator<Item = Wall> + '_ {
     (0..p.len()).filter_map(move |i| {
@@ -69,7 +71,7 @@ fn walls(p: &[V2]) -> impl Iterator<Item = Wall> + '_ {
         if l < 0.08 {
             return None;
         }
-        Some(Wall { l: b, r: a, out: [d[1] / l, -d[0] / l], len: l })
+        Some(Wall { l: b, r: a, out: [d[1] / l, -d[0] / l], len: l, at: 0 })
     })
 }
 
@@ -151,7 +153,7 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, m: &mut Cit
     let mut fronts: Vec<Wall> = vec![];
     let mut backs: Vec<Wall> = vec![];
     let shop_kind = matches!(b.kind, 0 | 4 | 5 | 10) && !hall || b.hero || !b.shops.is_empty() && !matches!(b.kind, 3 | 9);
-    for q in walls(&b.pts) {
+    for mut q in walls(&b.pts) {
         let along = dot(norm(sub(q.r, q.l)), d).abs();
         let part = if slab && along < 0.5 && q.len > 4.0 {
             BLANK
@@ -167,10 +169,19 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, m: &mut Cit
         } else {
             WALL
         };
-        let col = code(b.kind, part, b.seed, b.height, q.len);
-        w.uv1.resize(w.pos.len(), [0.0; 2]);
-        wall_quad(w, &q, y0, wall_top + parapet, b.base, col);
         let style = if b.hero && b.style == kyobo[0] && q.len < 42.0 { kyobo[1] } else { b.style };
+        let mut col = code(b.kind, part, b.seed, b.height, q.len);
+        if part == SHOP && style > 0 {
+            (col[2], col[3]) = (0.0, 0.0);
+        }
+        w.uv1.resize(w.pos.len(), [0.0; 2]);
+        q.at = w.pos.len();
+        let bays = if part == SHOP { bays(q.len) } else { 1 };
+        for i in (0..bays).step_by(4) {
+            // 가게 앞면은 네 칸씩 나눈다: 칸마다 어떤 가게인지 색 두 바이트에 싣기 위해서다
+            let (a, z) = (i as f32 / bays as f32, (i + 4).min(bays) as f32 / bays as f32);
+            wall_part(w, &q, y0, wall_top + parapet, b.base, col, a, z);
+        }
         w.uv1.resize(w.pos.len(), [pack(style, q.len), wall_top - b.base]);
         if parapet > 0.0 {
             // 난간 안쪽 면
@@ -190,7 +201,15 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, m: &mut Cit
     }
     fronts.sort_by(|a, b| b.len.total_cmp(&a.len));
     if detail {
-        shop_signs(&mut m.signs, world, b, &front, &fronts, &mut rng);
+        for (at, bay, trade) in shop_signs(&mut m.signs, world, b, &front, &fronts, &mut rng) {
+            let v = at + bay / 4 * 4;
+            if w.uv1[v][0] >= 1.0 {
+                for c in &mut w.col[v..v + 4] {
+                    let k = 2 + bay % 4 / 2;
+                    c[k] += (trade as u32 * [1, 16][bay % 2]) as f32 / 255.0;
+                }
+            }
+        }
         if matches!(b.kind, 0 | 1 | 2) && !b.hero {
             clutter(w, b, &lay, &backs, &mut rng);
         }
@@ -209,12 +228,22 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, m: &mut Cit
     }
 }
 
+/// 1층 점포 칸 수. facade.wesl과 같은 식.
+fn bays(len: f32) -> usize {
+    (len / 4.6).round().max(1.0) as usize
+}
 fn wall_quad(w: &mut MeshBuf, q: &Wall, y0: f32, y1: f32, base: f32, col: [f32; 4]) {
-    let h = q.len * 0.5;
+    wall_part(w, q, y0, y1, base, col, 0.0, 1.0);
+}
+/// 벽의 왼쪽에서 a~z(0~1) 토막.
+#[allow(clippy::too_many_arguments)]
+fn wall_part(w: &mut MeshBuf, q: &Wall, y0: f32, y1: f32, base: f32, col: [f32; 4], a: f32, z: f32) {
+    let (l, r) = (add(q.l, mul(sub(q.r, q.l), a)), if z >= 1.0 { q.r } else { add(q.l, mul(sub(q.r, q.l), z)) });
+    let (a, z) = ((a - 0.5) * q.len, (z - 0.5) * q.len);
     w.quad_n(
-        [[q.l[0], y0, q.l[1]], [q.r[0], y0, q.r[1]], [q.r[0], y1, q.r[1]], [q.l[0], y1, q.l[1]]],
+        [[l[0], y0, l[1]], [r[0], y0, r[1]], [r[0], y1, r[1]], [l[0], y1, l[1]]],
         [[q.out[0], 0.0, q.out[1]]; 4],
-        [[-h, y0 - base], [h, y0 - base], [h, y1 - base], [-h, y1 - base]],
+        [[a, y0 - base], [z, y0 - base], [z, y1 - base], [a, y1 - base]],
         col,
     );
 }
@@ -371,9 +400,12 @@ impl Wall {
 
 /// 가게마다 1층 간판, 위층 간판, 돌출 간판을 단다. 상호는 그 건물에 실제로 든 곳들이다.
 const TRADES: [&str; 36] = ["커피", "카페", "김밥", "약국", "안경", "편의점", "꽃집", "식당", "분식", "네일", "부동산", "임대문의", "치킨", "호프", "노래방", "당구장", "미용실", "세탁소", "포차", "국수", "만두", "인쇄", "사진관", "학원", "족발 보쌈", "순대국", "해장국", "칼국수", "냉면", "돈까스", "떡볶이", "문구", "철물점", "고기집", "횟집", "헤어"];
-fn shop_signs(s: &mut MeshBuf, w: &World, b: &Building, lay: &Layout, fronts: &[Wall], rng: &mut Rng) {
+/// 위 업종마다 가게 안 모습 (data.rs의 Shop::trade).
+const ROOMS: [u8; 36] = [2, 2, 4, 6, 6, 1, 11, 4, 4, 9, 7, 12, 8, 8, 7, 7, 9, 5, 8, 4, 4, 11, 7, 7, 4, 4, 4, 4, 4, 4, 4, 11, 11, 4, 4, 9];
+fn shop_signs(s: &mut MeshBuf, w: &World, b: &Building, lay: &Layout, fronts: &[Wall], rng: &mut Rng) -> Vec<(usize, usize, u8)> {
+    let mut inside = vec![];
     if fronts.is_empty() || b.height < 2.8 || (b.hero && lay.gtype != 1) || (lay.gtype != 1 && b.shops.is_empty()) {
-        return;
+        return inside;
     }
     let g = &w.glyphs;
     let gf = if lay.gf > 1.0 { lay.gf } else { 3.0f32.min(b.height) };
@@ -387,7 +419,7 @@ fn shop_signs(s: &mut MeshBuf, w: &World, b: &Building, lay: &Layout, fronts: &[
     let hh = (gf.min(4.2) - 2.9).clamp(0.5, 0.95);
     let mut gi = 0;
     for q in fronts {
-        let n = (q.len / 4.6).round().max(1.0);
+        let n = bays(q.len) as f32;
         let sw = q.len / n;
         let mut i = 0;
         while i < n as i32 {
@@ -398,9 +430,11 @@ fn shop_signs(s: &mut MeshBuf, w: &World, b: &Building, lay: &Layout, fronts: &[
                 if q.len > 2.4 && rng.chance(0.62) {
                     // 상호를 모르는 칸은 지어내지 않고 업종 이름만 적는다
                     let up = b.kind < 3;
-                    let word = TRADES[rng.below(if up { TRADES.len() as u32 } else { 12 }) as usize];
+                    let pick = rng.below(if up { TRADES.len() as u32 } else { 12 }) as usize;
+                    let word = TRADES[pick];
+                    inside.push((q.at, i as usize, ROOMS[pick]));
                     let (bg, ink) = [([236, 236, 230], 1), ([24, 58, 130], 0), ([180, 30, 34], 0), ([16, 104, 66], 0), ([240, 196, 40], 1), ([46, 47, 50], 0), ([92, 60, 40], 8), ([232, 232, 226], 2)][rng.below(8) as usize];
-                    let k = Ink { bg, ink, font: rng.below(3) as u8, glow: signs::scheme(w, &Shop { name: word.into(), brand: None, level: 0 }).glow, seed: rng.f() };
+                    let k = Ink { bg, ink, font: rng.below(3) as u8, glow: signs::scheme(w, &Shop { name: word.into(), brand: None, level: 0, trade: 0 }).glow, seed: rng.f() };
                     signs::plate(s, g, q.face((i as f32 + 0.5) * sw - q.len * 0.5, y, 0.0), sw * 0.97, hh, 0.15, hh * 0.6, word, k);
                 } else if rng.chance(0.35) {
                     let k = Ink { bg: [[46, 47, 50], [210, 208, 200], [92, 70, 52], [70, 82, 92]][rng.below(4) as usize], ink: 0, font: 0, glow: signs::DARK, seed: 0.0 };
@@ -415,6 +449,7 @@ fn shop_signs(s: &mut MeshBuf, w: &World, b: &Building, lay: &Layout, fronts: &[
             let c = (i as f32 + span as f32 * 0.5) * sw - q.len * 0.5;
             let k = signs::scheme(w, x);
             signs::plate(s, g, q.face(c, y, 0.0), sw * span as f32 * 0.97, hh, 0.17, hh * 0.62, &x.name, k);
+            inside.extend((i..i + span).map(|i| (q.at, i as usize, x.trade)));
             i += span;
         }
     }
@@ -461,6 +496,7 @@ fn shop_signs(s: &mut MeshBuf, w: &World, b: &Building, lay: &Layout, fronts: &[
             }
         }
     }
+    inside
 }
 
 /// 이름난 건물의 큰 글자. 꼭대기 글자는 길 쪽으로 넓은 두 면에 붙인다.

@@ -135,6 +135,8 @@ pub struct Shop {
     pub brand: Option<u8>,
     /// 0 길가 1층, 1 낮은 층, 2 위층
     pub level: u8,
+    /// 가게 안 모습 (0 모름, 1 식료품 2 카페 3 빵집 4 식당 5 옷 6 약국 7 상담실 8 술집 9 미용실 10 전자 11 잡화 12 빈 점포)
+    pub trade: u8,
 }
 /// 이름난 건물에 붙은 큰 글자.
 #[derive(Clone, Debug)]
@@ -384,6 +386,19 @@ impl World {
         if r.1 != raw.len() {
             return None;
         }
+        // 큰길가 보도와 건물 사이의 빈 땅은 보도블록으로 이어진다 (칸 여섯, 12 m까지)
+        let mut cover = cover;
+        for _ in 0..6 {
+            let old = cover.clone();
+            for j in 1..COVER - 1 {
+                for i in 1..COVER - 1 {
+                    let k = j * COVER + i;
+                    if old[k] == 0 && [k - 1, k + 1, k - COVER, k + COVER].iter().any(|n| matches!(old[*n] & 159, 9 | 6) && old[*n] & 32 == 0) {
+                        cover[k] = 6;
+                    }
+                }
+            }
+        }
         let mut t = TileData { tx, tz, cover, buildings, edges, sidewalks, waters, points, exits: vec![], stops: vec![] };
         crate::hero::patch(self, &mut t);
         crate::street::locate(self, &mut t);
@@ -415,8 +430,9 @@ impl World {
         }
         for _ in 0..r.u16() {
             let (i, brand, level) = (r.u16() as usize, r.u8(), r.u8());
+            let (level, trade) = (level & 3, level >> 2);
             let name = text(&mut r);
-            b.get_mut(i)?.shops.push(Shop { name, brand: (brand != 255).then_some(brand), level });
+            b.get_mut(i)?.shops.push(Shop { name, brand: (brand != 255).then_some(brand), level, trade });
         }
         Some(())
     }

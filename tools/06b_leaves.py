@@ -47,7 +47,7 @@ def leaves(p, segs, per, size, wid, shape, tuft=1, droop=0., bare=False):
                 if not (8 < ex < W-8 and 8 < ey < W-8 and 8 < X < W-8 and Y < W-8): continue
                 p.leaf(X, Y, b, l, w, .34+.17*layer+.24*q.random(), q.random(), shape)
 def zelkova(bare): p = Pen(3); leaves(p, frame(p, .46, 15), 13, .042, .42, SAW, bare=bare); return p.im
-def ginkgo(bare): p = Pen(4); leaves(p, frame(p, .40, 13), 7, .046, .62, FAN, tuft=3, bare=bare); return p.im
+def ginkgo(bare): p = Pen(4); leaves(p, frame(p, .47, 17), 6, .034, .66, FAN, tuft=3, bare=bare); return p.im
 def cherry(bare): p = Pen(5); leaves(p, frame(p, .45, 13), 11, .052, .46, SAW, droop=.25, bare=bare); return p.im
 def pine(_):
     p = Pen(6); q = p.q
