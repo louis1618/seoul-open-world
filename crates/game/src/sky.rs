@@ -284,7 +284,7 @@ fn adapt(time: Res<Time>, c: Res<Climate>, map: Res<crate::stream::Map>, col: Re
         }
         let mean = if n > 0.0 { (sum / n).exp() } else { 4.0 };
         // 젖은 바닥은 검어서 그만큼 다시 연다
-        let want = ((mean / 6.0).log2() * 0.6 - 0.45 * c.wet).clamp(-0.6, 1.8) * smooth(160.0, 50.0, agl);
+        let want = ((mean / 6.0).log2() * 0.6 - 0.45 * c.wet).clamp(-1.0, 1.8) * smooth(160.0, 50.0, agl);
         if shots.is_some() && (want - p.lamp).abs() > 0.02 {
             info!("밤거리 조도 {mean:.1} 노출 {want:+.2}");
         }
@@ -315,8 +315,8 @@ fn light(c: Res<Climate>, pupil: Res<Pupil>, mut st: ResMut<WorldState>, mut air
     }
     // 눈이 어둠에 적응하듯 해 높이에 맞춘 노출
     let s = d.y.asin().to_degrees();
-    let pts = [(-90.0, 2.7), (-10.0, 2.8), (-6.0, 5.2), (-2.0, 8.8), (2.0, 11.4), (10.0, 12.9), (30.0, 13.7), (90.0, 14.0)];
-    let mut ev = pts[7].1;
+    let pts = [(-90.0, 2.7), (-10.0, 2.8), (-6.0, 3.9), (-4.0, 5.2), (-2.0, 7.3), (2.0, 11.0), (10.0, 12.9), (30.0, 13.7), (90.0, 14.0)];
+    let mut ev = pts[pts.len() - 1].1;
     // 흐린 날은 해가 낮을 때 그만큼 먼저 어두워진다
     let low = s - 5.5 * cloud * smooth(7.0, -2.0, s);
     for w in pts.windows(2) {

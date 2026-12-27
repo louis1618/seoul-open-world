@@ -11,6 +11,7 @@ pub mod landmarks;
 pub mod mesh;
 pub mod brook;
 pub mod palace;
+pub mod parked;
 pub mod net;
 pub mod props;
 pub mod roads;

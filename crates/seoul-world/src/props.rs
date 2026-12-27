@@ -22,6 +22,8 @@ pub struct PropMesh {
     /// 표지판과 글자 (signs.rs)
     pub signs: MeshBuf,
     pub letters: MeshBuf,
+    /// 세워 둔 차
+    pub cars: Vec<crate::parked::Car>,
 }
 impl PropMesh {
     pub fn put(&mut self, name: &str, at: V3, dir: V2) {
@@ -154,7 +156,7 @@ impl<'a> Ctx<'a> {
 /// detail: 거리 시설까지, 아니면 나무만 성글게.
 pub fn build(w: &World, t: &TileData, detail: bool) -> PropMesh {
     let mut m = PropMesh::default();
-    let c = Ctx::new(w, t, detail);
+    let c = Ctx::new(w, t, true);
     let mut rng = Rng::new((t.tx as i64 * 7919 + t.tz as i64 * 104_729) as u64);
     if detail {
         crate::street::fixed(&c, &mut m);
@@ -179,6 +181,7 @@ pub fn build(w: &World, t: &TileData, detail: bool) -> PropMesh {
             _ => {}
         }
     }
+    crate::parked::build(&c, &mut m, detail);
     if detail {
         crate::street::loose(&c, &mut m, &mut rng);
     }

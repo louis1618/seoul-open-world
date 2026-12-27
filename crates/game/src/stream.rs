@@ -1,5 +1,5 @@
 //! 타일 스트리밍. 가까울수록 자세한 메시를 백그라운드에서 만들어 바꿔 끼우고, 로딩 화면은 없다.
-use crate::{gfx::*, rays::Sort};
+use crate::{gfx::*, models::Models, rays::Sort};
 use bevy::{
     camera::visibility::VisibilityRange,
     mesh::MeshTag,
@@ -8,7 +8,8 @@ use bevy::{
     prelude::*,
     tasks::{AsyncComputeTaskPool, Task, block_on, futures_lite::future},
 };
-use seoul_world::{World, city, net::{EdgeId, Net, NetEdge, tile_edges}, collide::{Colliders, TileCollider}, data::{TILE, TileData}, mesh::MeshBuf, props, roads};
+use seoul_world::{World, city, net::{EdgeId, Net, NetEdge, tile_edges}, collide::{Colliders, TileCollider}, data::{TILE, TileData}, mesh::MeshBuf, parked::Car as Parked, props, roads};
+use seoul_sim::traffic::Kind;
 use std::{collections::HashMap, sync::Arc};
 
 #[derive(Resource, Clone)]
@@ -54,6 +55,7 @@ pub struct Slot {
     shine: Option<Arc<Vec<u8>>>,
     /// 숲 속 나무 자리
     wild: Vec<props::Inst>,
+    cars: Vec<Parked>,
     /// 가게 앞 유리 자리와 그것을 나눠 그리는 묶음
     pub shops: Option<crate::shops::Row>,
     /// 가게 앞과 골목에 놓인 물건
@@ -139,6 +141,7 @@ struct Built {
     beams: Option<Mesh>,
     cover: Option<Vec<u8>>,
     inst: Vec<props::Inst>,
+    cars: Vec<Parked>,
     wild: Vec<props::Inst>,
     lamps: Vec<[f32; 3]>,
     shine: Option<Vec<u8>>,
@@ -204,6 +207,74 @@ fn plant(c: &mut ChildSpawnerCommands, list: &[props::Inst], kit: &Kit, mats: &M
     }
 }
 
+/// 세워 둔 차의 자세와 꼬리표. 등은 꺼져 있다.
+fn still(v: &Parked) -> (Kind, Transform, MeshTag) {
+    let kind = Kind::ALL[v.kind as usize];
+    let t = Transform::from_xyz(v.at[0], v.at[1], v.at[2]).with_rotation(Quat::from_rotation_y((-v.dir[0]).atan2(-v.dir[1])) * Quat::from_rotation_x(v.pitch));
+    (kind, t, MeshTag::new(crate::models::Look { paint: crate::town::coat(kind, v.look), blue: v.look & 1 == 1, id: (v.look >> 12) as u8, ..default() }.tag()))
+}
+/// 이보다 가까우면 바퀴까지 따로 있는 모형, 그다음까지는 중간 모형 (garage). 그보다 멀면 타일에 딸린 가벼운 모형.
+const GARAGE: [f32; 2] = [20.0, 58.0];
+fn park(c: &mut ChildSpawnerCommands, list: &[Parked], models: &Models) {
+    for v in list {
+        let (kind, t, tag) = still(v);
+        let range = VisibilityRange { start_margin: GARAGE[1]..GARAGE[1], end_margin: 1e6..1e6, use_aabb: false };
+        c.spawn((Mesh3d(models.get(&format!("{}_low", crate::town::model(kind)))), models.body.clone(), t, tag, range));
+    }
+}
+/// 곁의 차만 자세한 모형으로 세운다.
+fn garage(mut commands: Commands, eye: Res<Eye>, st: Res<Stream>, models: Res<Models>, mut up: Local<HashMap<Trunk, Entity>>, mut last: Local<(DVec3, usize)>) {
+    let n: usize = st.slots.values().map(|s| s.cars.len()).sum();
+    if last.0.distance_squared(eye.pos) < 1.0 && last.1 == n {
+        return;
+    }
+    *last = (eye.pos, n);
+    let mut want = HashMap::<Trunk, (DVec3, Parked)>::default();
+    let r = GARAGE.map(|r| r as f64 + 3.0);
+    for (k, s) in &st.slots {
+        let o = DVec3::new(k.0 as f64 * TILE as f64, 0.0, k.1 as f64 * TILE as f64);
+        let e = eye.pos - o;
+        if s.cars.is_empty() || e.x < -r[1] || e.z < -r[1] || e.x > TILE as f64 + r[1] || e.z > TILE as f64 + r[1] {
+            continue;
+        }
+        for (i, v) in s.cars.iter().enumerate() {
+            let p = DVec3::new(v.at[0] as f64, v.at[1] as f64, v.at[2] as f64);
+            let d = p.distance(e);
+            if d < r[0] {
+                want.insert((k.0, k.1, i as u32 * 2), (o + p, *v));
+            }
+            if d < r[1] && d > r[0] - 6.0 {
+                want.insert((k.0, k.1, i as u32 * 2 + 1), (o + p, *v));
+            }
+        }
+    }
+    up.retain(|k, e| {
+        let keep = want.contains_key(k);
+        if !keep {
+            commands.entity(*e).despawn();
+        }
+        keep
+    });
+    for (k, (p, v)) in want {
+        up.entry(k).or_insert_with(|| {
+            let (kind, t, tag) = still(&v);
+            let n = crate::town::model(kind);
+            if k.2 & 1 == 1 {
+                let range = VisibilityRange { start_margin: GARAGE[0]..GARAGE[0], end_margin: GARAGE[1]..GARAGE[1], use_aabb: false };
+                return commands.spawn((Mesh3d(models.get(&format!("{n}_far"))), models.body.clone(), t, tag, range, WorldPos(p))).id();
+            }
+            let range = VisibilityRange { start_margin: 0.0..0.0, end_margin: GARAGE[0]..GARAGE[0], use_aabb: false };
+            let wheel = models.get(&n.replace("t_", "w_"));
+            commands.spawn((Mesh3d(models.get(n)), models.body.clone(), t, tag.clone(), range.clone(), WorldPos(p))).with_children(|c| {
+                for (x, y, z) in crate::town::wheels(kind).into_iter().flat_map(|(x, y, z)| [(-x, y, z), (x, y, z)]) {
+                    let flip = if x < 0.0 { std::f32::consts::PI } else { 0.0 };
+                    c.spawn((Mesh3d(wheel.clone()), models.body.clone(), tag.clone(), Transform::from_xyz(x, y, z).with_rotation(Quat::from_rotation_y(flip)), range.clone()));
+                }
+            }).id()
+        });
+    }
+}
+
 #[derive(Component)]
 pub struct TileRoot {
     pub key: (i32, i32),
@@ -232,7 +303,7 @@ impl Plugin for StreamPlugin {
             .insert_resource(Origin(DVec3::ZERO))
             .add_systems(PreStartup, (kit, crate::shops::load))
             .add_systems(Startup, (far_ground, monuments))
-            .add_systems(PostUpdate, (rebase, stream, grove, crate::shops::open, crate::shops::strew, place).chain().in_set(Placing).before(TransformSystems::Propagate));
+            .add_systems(PostUpdate, (rebase, stream, grove, garage, crate::shops::open, crate::shops::strew, place).chain().in_set(Placing).before(TransformSystems::Propagate));
     }
 }
 
@@ -346,7 +417,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         seoul_world::brook::soil(w, &t, &mut ground);
     }
     let ground = to_mesh(ground);
-    let mut b = Built { shops: None, items: vec![], ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, leaf: None, wire: None, glow: None, beacon: None, beams: None, cover: None, inst: vec![], wild: vec![], lamps: vec![], shine: None, tile: None, collider: None, edges: vec![] };
+    let mut b = Built { shops: None, items: vec![], cars: vec![], ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, leaf: None, wire: None, glow: None, beacon: None, beams: None, cover: None, inst: vec![], wild: vec![], lamps: vec![], shine: None, tile: None, collider: None, edges: vec![] };
     if lod == 3 {
         b.walls = to_mesh(city::build_far(&t, 24.0));
         let r = roads::build(w, &t, 2);
@@ -377,6 +448,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         b.glow = to_mesh(p.glow);
         b.lamps = p.lamps;
         b.inst = p.inst;
+        b.cars = p.cars;
         b.wild = p.wild;
         b.cover = Some(footing(&t.cover));
     }
@@ -410,7 +482,7 @@ fn stream(
     (mut col, mut roads): (ResMut<Col>, ResMut<Roads>),
     mats: Res<Mats>,
     plain: Option<Res<crate::rays::Plain>>,
-    (shared, kit): (Res<Shared>, Res<Kit>),
+    (shared, kit, models): (Res<Shared>, Res<Kit>, Res<Models>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut grounds: ResMut<Assets<Mat<Ground>>>,
@@ -535,6 +607,9 @@ fn stream(
                 c.spawn((Mesh3d(meshes.add(m)), mats.beacon.clone(), NotShadowCaster));
             }
             plant(c, &b.inst, &kit, &mats, NEAR_TREE * (0.4 + 0.6 * q), 0.5 + 0.5 * q);
+            if lod == 0 {
+                park(c, &b.cars, &models);
+            }
         });
         s.shops = b.shops.map(|(m, b)| crate::shops::Row::new(&mut commands, &mut meshes, &mats, root, m, b));
         if let Some(old) = s.entity.replace(root) {
@@ -544,6 +619,7 @@ fn stream(
         s.have = Some(lod);
         s.shine = b.shine.map(Arc::new);
         s.wild = b.wild;
+        s.cars = if lod == 0 { b.cars } else { vec![] };
         if let Some(t) = b.tile {
             tiles.0.insert(*k, t);
             roads.0.insert(*k, b.edges);

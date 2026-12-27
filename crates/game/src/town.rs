@@ -280,7 +280,7 @@ fn picnic(c: &Climate) -> bool {
     c.season != 3 && c.now[2] < 0.2 && c.now[3] < 0.2 && c.now[0] < 18.0 && (10.0..22.5).contains(&c.hour)
 }
 
-fn model(k: Kind) -> &'static str {
+pub fn model(k: Kind) -> &'static str {
     match k {
         Kind::Sedan => "t_sedan",
         Kind::Suv => "t_suv",
@@ -308,26 +308,11 @@ pub fn wheels(k: Kind) -> [(f32, f32, f32); 2] {
 }
 /// 한국 거리의 차 색: 흰색·검정·회색이 대부분
 fn paint(v: &Auto) -> u16 {
-    let r = (v.look % 1000) as f32 / 1000.0;
-    let pick = |l: &[(f32, u16)]| {
-        let mut a = r;
-        for (w, c) in l {
-            a -= w;
-            if a <= 0.0 {
-                return *c;
-            }
-        }
-        l[0].1
-    };
-    match v.kind {
-        Kind::Taxi => pick(&[(0.45, rgb(222, 118, 30)), (0.30, rgb(196, 198, 200)), (0.15, rgb(236, 237, 236)), (0.10, rgb(24, 25, 28))]),
-        Kind::Bus => pick(&[(0.48, rgb(20, 74, 168)), (0.42, rgb(62, 142, 48)), (0.10, rgb(196, 34, 34))]),
-        Kind::Truck => pick(&[(0.55, rgb(34, 82, 170)), (0.40, rgb(232, 233, 232)), (0.05, rgb(120, 124, 128))]),
-        Kind::Van => pick(&[(0.50, rgb(234, 235, 234)), (0.25, rgb(30, 31, 34)), (0.25, rgb(140, 144, 148))]),
-        Kind::Bike => pick(&[(0.35, rgb(48, 190, 186)), (0.30, rgb(210, 40, 36)), (0.35, rgb(28, 30, 32))]),
-        Kind::Sport => pick(&[(0.4, rgb(198, 40, 28)), (0.3, rgb(236, 236, 234)), (0.3, rgb(238, 190, 30))]),
-        _ => pick(&[(0.34, rgb(236, 237, 236)), (0.22, rgb(18, 19, 22)), (0.18, rgb(112, 116, 122)), (0.10, rgb(168, 172, 176)), (0.06, rgb(34, 56, 104)), (0.04, rgb(140, 24, 28)), (0.03, rgb(92, 70, 52)), (0.03, rgb(40, 74, 62))]),
-    }
+    coat(v.kind, v.look)
+}
+pub fn coat(kind: Kind, look: u32) -> u16 {
+    let [r, g, b] = seoul_world::parked::paint(kind as u8, look);
+    rgb(r, g, b)
 }
 
 #[allow(clippy::too_many_arguments)]

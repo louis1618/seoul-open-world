@@ -195,6 +195,12 @@ impl TileCollider {
         for p in &m.masts {
             stand([p[0], p[2]], 0.15, p[1], 6.0);
         }
+        for v in &m.cars {
+            let [hl, hw] = crate::parked::size(v.kind);
+            for k in [-1.0f32, 0.0, 1.0] {
+                stand([v.at[0] + v.dir[0] * (hl - hw) * k, v.at[2] + v.dir[1] * (hl - hw) * k], hw, v.at[1], 1.45);
+            }
+        }
         for i in &m.inst {
             let (r, h) = match (i.id as usize).checked_sub(crate::props::TREES as usize) {
                 None => (0.17 * i.scale.clamp(0.6, 1.8), 3.0),
@@ -477,6 +483,6 @@ impl Colliders {
         top
     }
 }
-fn in_poly(q: &Poly, p: V2) -> bool {
+pub fn in_poly(q: &Poly, p: V2) -> bool {
     q.rings.first().is_some_and(|r| inside(r, p)) && !q.rings[1..].iter().any(|r| inside(r, p))
 }
