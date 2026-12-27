@@ -184,17 +184,32 @@ def avatar(name):
             JS = np.zeros(S.shape[:2]+(len(BONES),)); q = np.clip((hh-(L-.05))/.10, 0, 1) if a == u_ else np.zeros(15); q0 = np.clip(1-hh/.12, 0, 1)*.62 if a == u_ else np.clip(1-(hh+.05)/.10, 0, 1); JS[..., a] = (1-q-q0)[:, None]; JS[..., b] += q[:, None]; JS[..., (a-1)] += q0[:, None]; emit(S, JS)
     uv = np.c_[np.full(len(vs), -1.), np.zeros(len(vs))]; res["coat"] = pack(np.array(vs), np.array(ns), uv, np.array(js), None, 2)
     # 패딩 안에 가려지는 몸은 뺀다
-    keep = ~((M == 0) & np.isin(bi, [0, 1, 2, 3, 6, 10, 7, 8, 11, 12, 14, 18]) & (V[:, 1] > knee+.015)) ; kt = keep.reshape(-1, 3).any(1).repeat(3); res["under"] = pack(V[kt], N[kt], U[kt], J[kt], M[kt])
+    keep = ~((M == 0) & np.isin(bi, [0, 1, 2, 3, 6, 10, 7, 8, 11, 12, 14, 18]) & (V[:, 1] > knee+.015)) ; kt = keep.reshape(-1, 3).any(1).repeat(3); res["under"] = pack(tuck(V[kt], bi[kt], R, knee), N[kt], U[kt], J[kt], M[kt])
     loc = []
     for i in range(len(BONES)): m = R[i] if PAR[i] < 0 else np.linalg.inv(R[PAR[i]]) @ R[i]; loc.append(m[:3, 3].tolist())
-    head = dict(grip=grips, name=name, female=fem, hip=float(R[0][1, 3]), height=float(V[:, 1].max()), offs=loc, ibm=[np.linalg.inv(m).T.ravel().tolist() for m in R], parts={}); blob = b""
+    head = dict(tuck=1, grip=grips, name=name, female=fem, hip=float(R[0][1, 3]), height=float(V[:, 1].max()), offs=loc, ibm=[np.linalg.inv(m).T.ravel().tolist() for m in R], parts={}); blob = b""
     for k, (v, i) in res.items():
         head["parts"][k] = [len(blob), len(v), len(i)]; blob += v[:, :8].astype("<f4").tobytes()+np.clip(v[:, 8:11]*[255, 255, 1], 0, 255).astype("u1").tobytes()+v[:, 11:15].astype("u1").tobytes()+np.round(v[:, 15:19]*255).astype("u1").tobytes(); blob += b"\0"*((-len(blob)) % 4)+i.astype("<u4").tobytes(); print(name, k, len(v), len(i)//3, v[:, :3].min(0).round(2), v[:, :3].max(0).round(2), flush=True)
     json.dump(head, open(f"{WORK}/{name}.json", "w")); open(f"{WORK}/{name}.bin", "wb").write(blob)
 
+def tuck(V, bone, R, knee):
+    """패딩 밑단 언저리의 다리를 안으로 좁힌다. 걸을 때 바지가 외투를 뚫고 나오지 않게"""
+    V = V.copy()
+    for a, b in ((14, 15), (18, 19)):
+        k = np.isin(bone, (a, b)) & (V[:, 1] > knee-.07); p, q = R[a][:3, 3], R[b][:3, 3]; f = np.clip((V[k, 1]-q[1])/(p[1]-q[1]), 0, 1)[:, None]; c = q+(p-q)*f; s = 1-.50*np.clip((V[k, 1]-(knee-.07))/.09, 0, 1); V[k, 0] = c[:, 0]+(V[k, 0]-c[:, 0])*s; V[k, 2] = c[:, 2]+(V[k, 2]-c[:, 2])*s
+    return V
+def retuck():
+    """이미 만든 사람들에게 tuck만 다시 입힌다 (한 번만)"""
+    for n in WHO:
+        h = json.load(open(f"{WORK}/{n}.json")); 
+        if h.get("tuck"): continue
+        b = bytearray(open(f"{WORK}/{n}.bin", "rb").read()); R = [np.linalg.inv(np.array(m).reshape(4, 4).T) for m in h["ibm"]]; at, nv, _ = h["parts"]["under"]
+        P = np.frombuffer(b, "<f4", nv*8, at).reshape(nv, 8).copy(); J = np.frombuffer(b, np.uint8, nv*4, at+nv*35).reshape(nv, 4); w = np.frombuffer(b, np.uint8, nv*4, at+nv*39).reshape(nv, 4); old = P.copy()
+        P[:, :3] = tuck(P[:, :3], J[np.arange(nv), w.argmax(1)], R, (R[15][1, 3]+R[19][1, 3])/2-.06); b[at:at+nv*32] = P.astype("<f4").tobytes(); h["tuck"] = 1
+        open(f"{WORK}/{n}.bin", "wb").write(b); json.dump(h, open(f"{WORK}/{n}.json", "w")); print(n, "옮긴 점", int((np.abs(P-old).sum(1) > 1e-5).sum()), "가장 멀리", float(np.abs(P[:, :3]-old[:, :3]).max().round(3)))
 def pack_all():
     h = dict(bones=BONES, parents=PAR, clips=json.load(open(WORK+"/anim.json")), who=[]); blob = open(WORK+"/anim.bin", "rb").read()
     for n in WHO: a = json.load(open(f"{WORK}/{n}.json")); a["at"] = len(blob); blob += open(f"{WORK}/{n}.bin", "rb").read(); h["who"].append(a)
     j = json.dumps(h).encode(); open(OUT+"/people.bin", "wb").write(struct.pack("<I", len(j))+j+blob); print("people.bin", len(blob)//1024, "KB")
 if __name__ == "__main__":
-    a = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else sys.argv[1:]; {"avatar": lambda: avatar(a[1]), "anim": anim, "pack": pack_all}[a[0]]()
+    a = sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else sys.argv[1:]; {"avatar": lambda: avatar(a[1]), "anim": anim, "pack": pack_all, "retuck": retuck}[a[0]]()

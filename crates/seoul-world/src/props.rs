@@ -24,6 +24,27 @@ impl PropMesh {
         let i = THINGS.iter().position(|t| t.0 == name).unwrap_or_else(|| panic!("모르는 거리 시설: {name}"));
         self.inst.push(Inst { id: TREES + i as u16, at, dir, scale: 1.0, tag: 0 });
     }
+    /// 새로 더한 꼭짓점의 uv를 비운다: solid의 uv는 무늬 자리가 아니라 재질 갈래와 가려진 정도다 (prop.wesl)
+    fn plain(&mut self, from: usize) {
+        self.solid.uv[from..].fill([0.0; 2]);
+    }
+    pub fn block(&mut self, c: V3, d: V2, hx: f32, hz: f32, h: f32, col: [f32; 4]) {
+        let from = self.solid.pos.len();
+        self.solid.block(c, d, hx, hz, h, col);
+        self.plain(from);
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn block2(&mut self, c: V3, d: V2, hx: f32, hz: f32, h: f32, side: [f32; 4], top: [f32; 4], bottom: bool) {
+        let from = self.solid.pos.len();
+        self.solid.block2(c, d, hx, hz, h, side, top, bottom);
+        self.plain(from);
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn tube(&mut self, a: V3, b: V3, r0: f32, r1: f32, n: u32, col: [f32; 4], cap: bool) {
+        let from = self.solid.pos.len();
+        self.solid.tube(a, b, r0, r1, n, col, cap);
+        self.plain(from);
+    }
 }
 /// 되풀이해 세우는 물건 하나. 나무는 id=수종*VARIANTS+모양, 거리 시설은 TREES부터.
 #[derive(Clone, Copy, Debug)]
@@ -398,8 +419,8 @@ fn poles(c: &Ctx, m: &mut PropMesh, e: &Edge, at: &At, total: f32, rng: &mut Rng
         if i % 2 == 0 {
             let inw = mul(r, -side);
             let h = [q[0] + inw[0] * 0.9, y + 5.6, q[1] + inw[1] * 0.9];
-            m.solid.tube([q[0], y + 5.4, q[1]], h, 0.03, 0.03, 4, GREY, false);
-            m.solid.block([h[0], h[1], h[2]], inw, 0.2, 0.1, 0.08, GREY);
+            m.tube([q[0], y + 5.4, q[1]], h, 0.03, 0.03, 4, GREY, false);
+            m.block([h[0], h[1], h[2]], inw, 0.2, 0.1, 0.08, GREY);
             let k = right(inw);
             let g = |a: f32, b: f32| [h[0] + inw[0] * a + k[0] * b, h[1] - 0.01, h[2] + inw[1] * a + k[1] * b];
             m.glow.quad([g(-0.18, -0.08), g(0.18, -0.08), g(0.18, 0.08), g(-0.18, 0.08)], [[0.0; 2]; 4], [0.0, 0.0, 0.0, 1.0]);
@@ -448,18 +469,18 @@ fn pylon(c: &Ctx, m: &mut PropMesh, p: V2, ang: f32) {
     let h = 42.0;
     let q = |a: f32, b: f32, y1: f32| [p[0] + d[0] * a + r[0] * b, y + y1, p[1] + d[1] * a + r[1] * b];
     for (a, b) in [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)] {
-        m.solid.tube(q(a * 3.2, b * 3.2, -1.0), q(a * 0.7, b * 0.7, h * 0.72), 0.14, 0.1, 4, GREY, false);
-        m.solid.tube(q(a * 0.7, b * 0.7, h * 0.72), q(0.0, 0.0, h), 0.1, 0.06, 4, GREY, false);
+        m.tube(q(a * 3.2, b * 3.2, -1.0), q(a * 0.7, b * 0.7, h * 0.72), 0.14, 0.1, 4, GREY, false);
+        m.tube(q(a * 0.7, b * 0.7, h * 0.72), q(0.0, 0.0, h), 0.1, 0.06, 4, GREY, false);
         for k in 0..5 {
             let (t0, t1) = (k as f32 / 5.0, (k + 1) as f32 / 5.0);
             let w = |t: f32| lerp(3.2, 0.7, t);
             let (a2, b2) = (-b, a);
-            m.solid.tube(q(a * w(t0), b * w(t0), t0 * h * 0.72), q(a2 * w(t1), b2 * w(t1), t1 * h * 0.72), 0.05, 0.05, 3, GREY, false);
+            m.tube(q(a * w(t0), b * w(t0), t0 * h * 0.72), q(a2 * w(t1), b2 * w(t1), t1 * h * 0.72), 0.05, 0.05, 3, GREY, false);
         }
     }
     for k in 0..3 {
         let hh = h * (0.7 + 0.1 * k as f32);
-        m.solid.tube(q(0.0, -5.5 + k as f32, hh), q(0.0, 5.5 - k as f32, hh), 0.12, 0.12, 4, GREY, false);
+        m.tube(q(0.0, -5.5 + k as f32, hh), q(0.0, 5.5 - k as f32, hh), 0.12, 0.12, 4, GREY, false);
     }
 }
 

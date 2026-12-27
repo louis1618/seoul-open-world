@@ -91,7 +91,9 @@ fn pave(p: vec2<f32>, size: vec2<f32>) -> Pave {
     var o: Pave; let e = min(fwidth(p), vec2(4.0)); let row = floor(p.y / size.y); let q = vec2(p.x / size.x + 0.5 * abs(row - 2.0 * floor(row * 0.5)), p.y / size.y); let id = vec2(floor(q.x), row); let far = smoothstep(0.25, 0.9, max(e.x / size.x, e.y / size.y));
     let h = hash2(id); let tone = mix(0.80 + 0.36 * h.x, 0.98, far) * mix(1.0, 0.76, step(0.90, h.y) * (1.0 - far)); let j = clamp(band(q.x, 0.0, 0.010 / size.x, e.x / size.x) + band(q.y, 0.0, 0.010 / size.y, e.y / size.y), 0.0, 1.0);
     o.c = vec3(0.246, 0.244, 0.238) * tone * mix(vec3(1.0), tex(9, p * 1.7), 0.75 * (1.0 - far)) * (1.0 - 0.62 * j) * (0.80 + 0.36 * fbm(p * 0.33)) * (1.0 - 0.16 * smoothstep(0.55, 0.75, fbm(p * 1.9 + 31.0)));
-    o.n = (h - 0.5) * 0.030 * (1.0 - far); o.rough = 0.72 + 0.12 * h.x; return o;
+    // 돌 결의 요철과, 줄눈 쪽으로 깎인 모서리 1 cm
+    let m = fract(q) * size; let c = size - m; let near = 1.0 - smoothstep(0.004, 0.014, max(e.x, e.y)); let edge = (smoothstep(vec2(0.022), vec2(0.008), c) - smoothstep(vec2(0.022), vec2(0.008), m)) * near * select(0.0, 0.30, fx(1u));
+    o.n = (h - 0.5) * 0.030 * (1.0 - far) + bump(9, p * 1.7).xy * 0.55 * (1.0 - far) + vec2(edge.x, -edge.y); o.rough = 0.72 + 0.12 * h.x; return o;
 }
 // 스캔한 때: R 흘러내린 때(v 0이 위) G 가는 물줄기 B 긁힘과 얼룩
 fn stains(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> { return textureSampleGrad(gcol, gsam, uv, 16, dx, dy).rgb; }
@@ -179,7 +181,7 @@ fn town_light(p: vec2<f32>, N: vec3<f32>, high: f32) -> vec4<f32> {
     let uv = p / 2048.0; let k = 1.5 / 1024.0; let a = textureSampleLevel(lit, gsam, uv, 0.0); if a.w < 0.01 { return vec4(0.0); }
     let e = a.rgb * a.rgb * 4.0; let u = vec3(0.35, 0.5, 0.15); let l = dot(e, u); let x = textureSampleLevel(lit, gsam, uv + vec2(k, 0.0), 0.0).rgb; let z = textureSampleLevel(lit, gsam, uv + vec2(0.0, k), 0.0).rgb;
     // 밝아지는 쪽이 빛이 오는 쪽이다
-    let g = vec2(dot(x * x, u) * 4.0 - l, dot(z * z, u) * 4.0 - l) / (l + 0.02); let to = g / max(length(g), 0.25); let face = mix(0.80, 0.55 + 0.75 * dot(N.xz, to), 1.0 - 0.75 * abs(N.y)); let rise = max(high - 3.0, 0.0);
+    let g = vec2(dot(x * x, u) * 4.0 - l, dot(z * z, u) * 4.0 - l) / (l + 0.02); let to = g / max(length(g), 0.25); let face = mix(0.80, 0.55 + 0.75 * dot(N.xz, to), 1.0 - 0.75 * abs(N.y)) + 0.95 * max(N.y, 0.0) * dot(N.xz, to); let rise = max(high - 3.0, 0.0);
     return vec4(e * max(face, 0.12) * exp(-rise / 6.5), a.w * (1.0 - smoothstep(380.0, 500.0, length(p - view.world_position.xz))));
 }
 // 광선으로 구한 반사 (rays.rs). rgb는 밝기에 덮인 정도를 곱한 값, w: 0 없음, 1 하늘만, 2 물건만. 거친 면은 위아래로 길게 번진 빛을 여러 점에서 모은다

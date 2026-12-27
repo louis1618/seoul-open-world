@@ -700,16 +700,16 @@ pub fn green(w: &World, t: &TileData, m: &mut PropMesh, detail: bool) {
                 let e = [b.side(v[0], q), b.side(v[1], q)];
                 let p = |t: f32, y: f32| { let s = lerp(v[0], v[1], t); let c = sub(b.at(s, sg * (lerp(e[0].w, e[1].w, t) + 0.13)), o); [c[0], lerp(e[0].yr, e[1].yr, t) + 0.17 + y, c[1]] };
                 for (y, r) in [(0.98, 0.034), (0.80, 0.016), (0.12, 0.018)] {
-                    m.solid.tube(p(0.0, y), p(1.0, y), r, r, 5, iron, false);
+                    m.tube(p(0.0, y), p(1.0, y), r, r, 5, iron, false);
                 }
                 let n = (l / 2.0).ceil().max(1.0) as i32;
                 let d = b.dir(mid);
                 for i in 0..n {
                     let t = i as f32 / n as f32;
-                    m.solid.block(p(t, 0.0), d, 0.028, 0.045, 0.99, iron);
+                    m.block(p(t, 0.0), d, 0.028, 0.045, 0.99, iron);
                     for j in 1..12 {
                         let c = p(t + j as f32 / 12.0 / n as f32, 0.12);
-                        m.solid.block(c, d, 0.008, 0.008, 0.68, iron);
+                        m.block(c, d, 0.008, 0.008, 0.68, iron);
                     }
                 }
             }
@@ -749,7 +749,7 @@ pub fn green(w: &World, t: &TileData, m: &mut PropMesh, detail: bool) {
             if v[0] <= post * 17.0 + 8.5 && v[1] > post * 17.0 + 8.5 && k.yr - k.yp > 2.4 {
                 let c = sub(b.at(post * 17.0 + 8.5, sg * (k.foot - 0.32)), o);
                 m.lamps.push([c[0], k.yp + 2.3, c[1]]);
-                m.solid.block([c[0], k.yp + 2.32, c[1]], b.dir(mid), 0.09, 0.26, 0.07, iron);
+                m.block([c[0], k.yp + 2.32, c[1]], b.dir(mid), 0.09, 0.26, 0.07, iron);
             }
             if mid > PAVED {
                 let mut s = v[0];

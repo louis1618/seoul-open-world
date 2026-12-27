@@ -564,7 +564,13 @@ fn zebra(c: &Ctx, m: &mut PropMesh, p: &Point) {
         }
         let at = |x: f32, o: f32| add(k, add(mul(d, x), mul(n, s * o)));
         let y = c.y(k) + WALK_LIFT;
-        m.solid.block([k[0], y + 0.004, k[1]], d, 2.1, 0.30, 0.008, [0.60, 0.40, 0.07, 0.0]);
+        // 점자블록 두 줄 (갈래 8: 30 cm 한 장에 돌기 36개)
+        let v = |x: f32, o: f32| { let q = at(x, o); [q[0], y + 0.012, q[1]] };
+        let mut q = [v(-2.1, -0.3), v(2.1, -0.3), v(2.1, 0.3), v(-2.1, 0.3)];
+        if (q[1][0] - q[0][0]) * (q[2][2] - q[0][2]) - (q[1][2] - q[0][2]) * (q[2][0] - q[0][0]) > 0.0 {
+            q.reverse();
+        }
+        m.solid.quad_n(q, [[0.0, 1.0, 0.0]; 4], [[8.0, 0.0]; 4], [0.52, 0.33, 0.055, 0.0]);
         for x in [-2.75f32, 2.75] {
             let q = at(x, 0.1);
             if open(c.t, q) && c.free(q, 0.8) {
@@ -633,14 +639,14 @@ fn boards(c: &Ctx, m: &mut PropMesh, me: usize, e: &Edge) {
         }
         c.take(post, 1.0);
         let y = c.y(post);
-        let grey = [0.05, 0.052, 0.056, 0.4];
-        m.solid.tube([post[0], y - 0.3, post[1]], [post[0], y + 7.4, post[1]], 0.14, 0.10, 10, grey, true);
+        let grey = [0.080, 0.083, 0.088, 0.4];
+        m.tube([post[0], y - 0.3, post[1]], [post[0], y + 7.4, post[1]], 0.14, 0.10, 10, grey, true);
         let (bw, rh) = (3.7f32, 0.62f32);
         let h = rh * rows.len() as f32 + 0.16;
         let mid = add(post, mul(r, -(bw * 0.5 + 0.7)));
         for k in [-0.28f32, 0.28] {
             let q = add(post, mul(r, -bw - 0.4));
-            m.solid.tube([post[0], y + 6.1 + k * h, post[1]], [q[0], y + 6.1 + k * h, q[1]], 0.045, 0.045, 6, grey, true);
+            m.tube([post[0], y + 6.1 + k * h, post[1]], [q[0], y + 6.1 + k * h, q[1]], 0.045, 0.045, 6, grey, true);
         }
         let out = mul(d, -1.0);
         let f = |h: f32, o: f32| face(add(mid, mul(out, o)), y + 6.1 + h, out);
@@ -661,12 +667,12 @@ pub fn signal_post(c: &Ctx, m: &mut PropMesh, e: &Edge, end: usize, q: V2, d: V2
     let half = e.width * 0.5;
     let r = right(d);
     c.take(q, 1.0);
-    let grey = [0.045, 0.046, 0.050, 0.4];
-    m.solid.tube([q[0], y - 0.4, q[1]], [q[0], y + 6.7, q[1]], 0.14, 0.10, 10, grey, true);
-    m.solid.tube([q[0], y, q[1]], [q[0], y + 0.05, q[1]], 0.24, 0.24, 10, grey, true);
+    let grey = [0.075, 0.078, 0.083, 0.4];
+    m.tube([q[0], y - 0.4, q[1]], [q[0], y + 6.7, q[1]], 0.14, 0.10, 10, grey, true);
+    m.tube([q[0], y, q[1]], [q[0], y + 0.05, q[1]], 0.24, 0.24, 10, grey, true);
     let reach = (if e.oneway() { half * 1.25 } else { half * 0.72 }).clamp(2.4, 9.5);
     let tip = add(q, mul(r, -reach));
-    m.solid.tube([q[0], y + 6.05, q[1]], [tip[0], y + 6.45, tip[1]], 0.085, 0.05, 8, grey, true);
+    m.tube([q[0], y + 6.05, q[1]], [tip[0], y + 6.45, tip[1]], 0.085, 0.05, 8, grey, true);
     let ph = signal_phase(if end == 1 { e.b } else { e.a });
     let ax = e.axis(end) as f32;
     let major = e.k <= 4;

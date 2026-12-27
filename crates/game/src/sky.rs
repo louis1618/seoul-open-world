@@ -341,7 +341,7 @@ fn light(c: Res<Climate>, pupil: Res<Pupil>, mut st: ResMut<WorldState>, mut air
         if let Some(mut g) = g {
             // 그늘에서는 사진기처럼 흰색을 따뜻한 쪽으로 맞춘다
             // (햇빛 색이 변하는 곡선을 따라 두 축을 함께 옮겨야 자줏빛이 돌지 않는다)
-            let k = 0.022 * pupil.now * (1.0 - night) * (1.0 - cloud);
+            let k = 0.032 * pupil.now * (1.0 - night) * (1.0 - cloud);
             (g.global.temperature, g.global.tint) = (k, -0.85 * k);
             // 맑은 낮에는 볕과 그늘의 차이를 또렷하게
             let c = if std::env::var("SEOUL_CON").is_ok() { g.midtones.contrast } else { 1.05 + 0.09 * (1.0 - night) * (1.0 - cloud) };

@@ -2,7 +2,8 @@
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let wp = vin.world_position.xyz; let gp = wp.xz + w.origin; let N = normalize(vin.world_normal); let land = vin.uv.x > 900.0; let k = select(i32(round(vin.uv.x)), 0, land);
-    let paint = vin.color.rgb; let occ = select(1.0 - vin.uv.y, 1.0, land); let up = abs(N.y) > 0.7; let T = normalize(vec2(-N.z, N.x) + vec2(1e-5, 0.0)); let q = select(vec2(dot(gp, T), wp.y), gp, up); let f = max(fwidth(q), vec2(1e-4)); let fw = max(f.x, f.y); let near = 1.0 - smoothstep(0.012, 0.06, fw);
+    let paint = vin.color.rgb; let occ = select(1.0 - 0.72 * vin.uv.y, 1.0, land);   // 유리 지붕과 벽이 되비추는 빛이 있어 구석도 새까맣지는 않다
+     let up = abs(N.y) > 0.7; let T = normalize(vec2(-N.z, N.x) + vec2(1e-5, 0.0)); let q = select(vec2(dot(gp, T), wp.y), gp, up); let f = max(fwidth(q), vec2(1e-4)); let fw = max(f.x, f.y); let near = 1.0 - smoothstep(0.012, 0.06, fw);
     let cloud = 0.85 + 0.3 * vnoise(wp.xz * 3.0 + wp.y * 2.0); let run = fbm(vec2(q.x * 5.0, q.y * 0.45)); let drip = select(smoothstep(0.50, 0.80, run), 0.0, up); let grit = fbm(q * 2.3);
     var c = paint * cloud; var rough = mix(0.8, 0.42, vin.color.a); var metal = vin.color.a * 0.7; var n = N; var dirt = 0.16 * drip + 0.14 * smoothstep(0.5, 0.8, grit); var refl = 0.5;
     if k == 1 { // 화강석 통돌
