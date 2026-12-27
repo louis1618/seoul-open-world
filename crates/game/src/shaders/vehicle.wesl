@@ -72,14 +72,19 @@ fn screen(uv: vec2<f32>, w: World, tag: u32) -> vec3<f32> {
             c += red * number(k, vec2(478.0, 78.0), 50.0, v % 1000.0, 3, true); c += red * number(k, vec2(334.0, 78.0), 50.0, floor(v / 1000.0), 3, false); c += red * cell(k, vec2(320.0, 80.0), vec2(48.0, 96.0), vec2(1984.0, 0.0), vec2(64.0, 128.0)); return c * live; }
         case 4: { let z = vec2(256.0); return print_(vec2(512.0, 640.0) + p * z, dx * z, dy * z).rgb * live; }
         case 5: { // 비행기 지도 화면
-            let as_ = 1.6; var c = chart(p, w, as_, vec2(0.66, 0.60), 3600.0, 0.0, a.w, dx, dy); let q = vec2((p.x - 0.66) * as_, 0.60 - p.y); let e = length(dy) * 0.8; let r = length(q);
+            let as_ = 1.6; var c = chart(p, w, as_, vec2(0.66, 0.60), 3600.0, 0.0, a.w, dx, dy) * 1.9; let q = vec2((p.x - 0.66) * as_, 0.60 - p.y); let e = length(dy) * 0.8; let r = length(q);
             c += vec3(0.30) * (1.0 - smoothstep(0.0015, 0.0015 + e, abs(r - 0.40))); let s1 = min(max(abs(q.x) - 0.006, abs(q.y + 0.005) - 0.045), min(max(abs(q.x) - 0.045, abs(q.y - 0.004) - 0.007), max(abs(q.x) - 0.018, abs(q.y + 0.042) - 0.005))); c = mix(c, vec3(1.0), 1.0 - smoothstep(0.0, e * 1.5, s1));
             let o = textureSampleGrad(occlusion_texture, occlusion_sampler, p, dx, dy); return (c * (1.0 - o.a) + o.rgb) * live; }
+        case 6: { // 나침반: 방위띠가 옆으로 흐른다
+            let q = vec2((p.x - 0.5) * 56.0, (p.y - 0.5) * 30.0); let k = Pen(vec2(q.x * 8.0, q.y * 8.0), dx * 448.0, dy * 240.0); let h = a.w + q.x / 28.0 * 38.0; let e = length(k.dx) * 0.75; let ink2 = vec3(0.92, 0.90, 0.80); var c = vec3(0.010);
+            let t5 = abs(h - round(h / 5.0) * 5.0) / 38.0 * 224.0; let ten = i32(round(h / 5.0)) % 2 == 0; c = mix(c, ink2, (1.0 - smoothstep(1.4, 1.4 + e, t5)) * step(24.0, k.p.y) * step(k.p.y, select(44.0, 58.0, ten)));
+            let c30 = round(h / 30.0) * 30.0; var n30 = i32(round(c30 / 10.0)) % 36; if n30 < 0 { n30 += 36; } if n30 == 0 { n30 = 36; } let mx = (c30 - a.w) / 38.0 * 224.0; c = mix(c, ink2, number(k, vec2(mx + select(16.0, 30.0, n30 > 9), -52.0), 34.0, f32(n30), 2, false));
+            return mix(c, vec3(1.0, 0.45, 0.02), 1.0 - smoothstep(1.6, 1.6 + e, abs(k.p.x))); }
         default: {}
     }
     // 비행기 둥근 계기: 눈금은 그림판에서, 바늘은 여기서
-    let g = clamp((page - 10) / 2, 0, 7); let q = (p - 0.5) * 512.0; let k = Pen(q, dx * 512.0, dy * 512.0); let e = max(length(k.dx), length(k.dy)) * 0.75; let r = length(q); let white = vec3(0.93, 0.93, 0.88); let kt = a.x * 1.9438;
-    let base = vec2(f32(g % 4) * 512.0, 1024.0 + f32(g / 4) * 512.0) + 256.0; var c = vec3(0.0); if r > 252.0 && g < 7 { return vec3(0.004); }
+    let g = clamp((page - 10) / 2, 0, 8); let g4 = select(g, 3, g == 8); let q = (p - 0.5) * 512.0; let k = Pen(q, dx * 512.0, dy * 512.0); let e = max(length(k.dx), length(k.dy)) * 0.75; let r = length(q); let white = vec3(0.93, 0.93, 0.88); let kt = a.x * 1.9438;
+    let base = vec2(f32(g4 % 4) * 512.0, 1024.0 + f32(g4 / 4) * 512.0) + 256.0; var c = vec3(0.0); if r > 252.0 && g != 7 { return vec3(0.004); }
     if g == 4 { let t = turn2(q, radians(a.w)); c = print_(base + t, turn2(k.dx, radians(a.w)), turn2(k.dy, radians(a.w))).rgb; }
     else if g == 3 { // 자세계: 하늘과 땅
         let t = turn2(q, b.y); let y = t.y + degrees(b.x) * 6.2; c = mix(vec3(0.045, 0.20, 0.52), vec3(0.20, 0.10, 0.035), smoothstep(-e, e, y)); c = mix(c, white, 1.0 - smoothstep(1.6, 1.6 + e, abs(y)));
@@ -89,11 +94,13 @@ fn screen(uv: vec2<f32>, w: World, tag: u32) -> vec3<f32> {
         let wing = min(max(abs(abs(q.x) - 88.0) - 42.0, abs(q.y) - 4.5), max(abs(q.x) - 6.0, abs(q.y) - 6.0)); c = mix(c, vec3(1.0, 0.45, 0.02), 1.0 - smoothstep(0.0, e, wing)); }
     else { c = print_(base + q, k.dx, k.dy).rgb; }
     if g == 0 { c = mix(c, white, hand(q, radians(30.0 + clamp((kt - 40.0) / 160.0, -0.12, 1.02) * 300.0), 46.0, 196.0, 7.5, e)); }
-    if g == 1 { let ball = q - vec2(clamp(-f.z * 40.0, -52.0, 52.0), 0.0); c *= 1.0; }
     if g == 2 { let ft = b.z * 3.28084; let win = Pen(q - vec2(92.0, -22.0), k.dx, k.dy); c = mix(c, white, hand(q, ft / 10000.0 * 6.28319, 30.0, 118.0, 11.0, e)); c = mix(c, white, hand(q, ft / 1000.0 * 6.28319, 46.0, 200.0, 7.0, e)); }
     if g == 4 { let pl = min(max(abs(q.x) - 5.0, abs(q.y) - 62.0), min(max(abs(q.x) - 58.0, abs(q.y + 8.0) - 8.0), max(abs(q.x) - 24.0, abs(q.y - 50.0) - 6.0))); c = mix(c, vec3(1.0, 0.45, 0.02), 1.0 - smoothstep(0.0, e, pl)); c = mix(c, vec3(1.0, 0.45, 0.02), (1.0 - smoothstep(3.0, 3.0 + e, abs(q.x))) * step(q.y, -222.0)); }
     if g == 5 { c = mix(c, white, hand(q, radians(-90.0 + clamp(b.w * 196.85 / 2000.0, -1.0, 1.0) * 172.0), 46.0, 196.0, 7.5, e)); }
     if g == 6 { c = mix(c, white, hand(q, radians(-130.0 + clamp(a.y * 27.0 / 35.0, 0.0, 1.0) * 260.0), 46.0, 190.0, 7.5, e)); }
+    if g == 8 { // 선회계: 날개가 선회율만큼 기울고 구슬은 미끄러진 쪽으로 간다
+        let rate = degrees(9.81 * tan(clamp(b.y, -1.2, 1.2)) / max(a.x, 20.0)); let t = turn2(q - vec2(0.0, -20.0), clamp(-rate / 3.0, -2.0, 2.0) * radians(20.0)); let wing = min(max(abs(t.x) - 178.0, abs(t.y) - 5.0 + abs(t.x) * 0.012), min(length(t) - 17.0, max(abs(t.x) - 46.0, abs(t.y + 24.0) - 3.5)));
+        c = mix(c, white, 1.0 - smoothstep(0.0, e, wing)); c = mix(c, vec3(0.012), 1.0 - smoothstep(15.0 - e, 15.0 + e, length(q - vec2(clamp(-f.z * 40.0, -86.0, 86.0), 121.0)))); }
     if g == 7 { // 연료 둘, 기름 온도와 압력
         for (var i = 0; i < 4; i++) { let o = q - vec2(select(-128.0, 128.0, i % 2 == 1), select(-128.0, 128.0, i > 1)) - vec2(-8.0, 22.0); let v = select(0.74 - 0.05 * f32(i), 0.35 + 0.22 * a.y, i > 1); c = mix(c, white, hand(o, radians(-55.0 + 110.0 * v), 8.0, 78.0, 4.0, e)); } }
     c = mix(c, vec3(0.03), select(0.0, 1.0 - smoothstep(20.0 - e, 20.0 + e, r), g < 7 && g != 3 && g != 4 && g != 1));
@@ -111,7 +118,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     var N = normalize(vin.world_normal); if !front { N = -N; }
     let V = normalize(view.world_position - wp); let sc = unpack565(tag & 0xffffu); let paint = sc * sc; let second = select(vec3(0.75), vec3(0.03, 0.12, 0.36), ((tag >> 23u) & 1u) != 0u);
     let low = (tag & 0x10000u) != 0u; let brake = (tag & 0x20000u) != 0u; let bl = (tag & 0x40000u) != 0u; let br = (tag & 0x80000u) != 0u; let sign = (tag & 0x200000u) != 0u; let tick = step(0.45, fract(w.time * 1.45));
-    var s = surf(vec3(0.02), 0.5, N); let inside = vin.color.b > 0.5; let shut = vin.color.g; let uvd = fwidth(vin.uv); let grain = fwidth(vin.uv.x) + fwidth(vin.uv.y); let grime = fbm(wp.xy * 1.3 + wp.zz); var coat = 0.0; let lit = dim(6500.0, 190.0, w.night);
+    var s = surf(vec3(0.02), 0.5, N); let inside = vin.color.b > 0.5; let shut = vin.color.g; let uvd = fwidth(vin.uv); let grain = fwidth(vin.uv.x) + fwidth(vin.uv.y); let grime = fbm(wp.xy * 1.3 + wp.zz); var coat = 0.0; var alpha = 1.0; let lit = dim(6500.0, 190.0, w.night);
     switch m {
         case 0, 16: { s.base = select(paint, second, m == 16); s.rough = 0.42; s.metal = 0.25; coat = 1.0; }
         case 1: { s.base = vec3(0.012); s.rough = 0.16; coat = 0.6; }
@@ -140,8 +147,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let f0 = 1.0 - smoothstep(0.0004, 0.0016, uvd.y); let l = vnoise(vec2(vin.uv.x * 9.0, vin.uv.y * 1500.0)) - 0.5; s.base = vec3(0.150, 0.152, 0.158) * (1.0 + 0.5 * l * f0); s.rough = 0.34 + 0.12 * l * f0; s.metal = 1.0; s.n = normalize(N + vec3(0.0, l * 0.06 * f0, 0.0)); }
         case 33: { s.base = vec3(0.40, 0.405, 0.42); s.rough = 0.30; s.metal = 1.0; }
         case 34: { // 인쇄: 글자 둘레는 비워 밑의 단추가 보이게 하고 밤에는 글자에 불이 든다
-            let t = textureSample(emissive_texture, emissive_sampler, vin.uv); if t.a < 0.38 { discard; } s.base = mix(vec3(0.022), t.rgb * 0.80, smoothstep(0.3, 0.8, t.a)); s.rough = 0.55; let lamp = step(t.a, 0.999) + step(0.45, max(t.r, max(t.g, t.b))); s.glow = t.rgb * t.a * vec3(1.0, 0.93, 0.82) * 3.4 * w.lamps * select(0.0, 1.0, lamp > 0.5); }
-        case 35: { let g = fract(vin.uv.x / 0.0062); if g < 0.20 && uvd.x < 0.003 { discard; } s.base = vec3(0.42, 0.33, 0.24) * (0.75 + 0.5 * abs(g - 0.6)); s.rough = 0.8; }
+            let t = textureSample(emissive_texture, emissive_sampler, vin.uv); alpha = smoothstep(0.08, 0.80, t.a); s.base = t.rgb / max(t.a, 0.25) * 0.80; s.rough = 0.55; let lamp = step(t.a, 0.999) + step(0.45, max(t.r, max(t.g, t.b))); s.glow = t.rgb * t.a * vec3(1.0, 0.93, 0.82) * 3.4 * w.lamps * select(0.0, 1.0, lamp > 0.5); }
+        case 35: { let g = fract(vin.uv.x / 0.0062); alpha = select(1.0, 0.0, g < 0.20 && uvd.x < 0.003); s.base = vec3(0.42, 0.33, 0.24) * (0.75 + 0.5 * abs(g - 0.6)); s.rough = 0.8; }
         case 37: { let g = length(fract(vin.uv / 0.0034) - 0.5); let f0 = smoothstep(0.0008, 0.0026, max(uvd.x, uvd.y)); let h = mix(1.0 - smoothstep(0.24, 0.32, g), 0.22, f0); s.base = mix(vec3(0.045, 0.045, 0.047), vec3(0.002), h); s.rough = 0.5; s.metal = 0.5 * (1.0 - h); }
         case 39: { let g = 0.5 + 0.5 * sin((vin.uv.x + vin.uv.y) * 2600.0); s.base = vec3(0.016, 0.016, 0.018) * mix(0.7 + 0.6 * g, 1.0, smoothstep(0.0006, 0.0014, grain)); s.rough = 0.62; }
         case 15: { s.base = select(vec3(0.72, 0.60, 0.16), vec3(0.78), false); s.rough = 0.4; s.glow = vec3(1.0, 0.78, 0.30) * select(0.0, dim(900.0, 34.0, w.night), sign || low); if vin.uv.x + vin.uv.y > 0.001 { let c = floor(vin.uv * vec2(56.0, 9.0)); let h = step(0.52, hash1(c + f32(tag >> 24u))) * step(1.0, c.y) * step(c.y, 7.0); s.base = vec3(0.02); s.glow = vec3(1.0, 0.62, 0.10) * h * dim(4200.0, 60.0, w.night); } }
@@ -155,6 +162,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             s.base = vec3(0.78, 0.79, 0.80); s.base = mix(s.base, second, 1.0 - smoothstep(-e, e, y + 0.78 - wave)); let tail = z - 9.2 - y * 1.7; s.base = mix(s.base, vec3(0.80), smoothstep(-ez, ez, tail + 0.55)); s.base = mix(s.base, paint, smoothstep(-ez, ez, tail));
             s.rough = 0.35; coat = 0.6; let fr = smoothstep(-17.95, -17.95 + ez, z) * (1.0 - smoothstep(-16.75, -16.75 + ez, z)); let gl = fr * smoothstep(0.22, 0.22 + e, y - (z + 17.95) * 0.10) * (1.0 - smoothstep(0.86, 0.86 + e, y - (z + 17.95) * 0.12)) * smoothstep(0.02, 0.05, abs(fract((z + 17.95) / 0.42) - 0.5) * -1.0 + 0.5);
             s.base = mix(s.base, vec3(0.008, 0.011, 0.013), gl); if gl > 0.5 { s.rough = 0.06; } let door = max(abs(abs(z + 14.6) - 0.42) - 0.0, 0.0); s.base *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.03 + ez, door)) * step(abs(y - 0.05), 0.95); }
+        case 40: { s.base = vec3(0.150, 0.154, 0.160) * (0.9 + 0.12 * vnoise(wp.xy * 900.0)); s.rough = 0.62; s.refl = 0.35; } // 조종석의 회색 도장
         case 25: { // 진입각 지시등: 낮게 보면 빨강, 높게 보면 하양
             let to = view.world_position - wp; let e = degrees(atan2(to.y, max(length(to.xz), 1.0))); let k = f32(tag >> 24u);
             s.base = vec3(0.05); s.glow = mix(vec3(1.0, 0.03, 0.02), vec3(1.0, 0.95, 0.85), smoothstep(-0.05, 0.05, e - (2.5 + k * 0.333))) * dim(60000.0, 900.0, w.night); }
@@ -163,18 +171,19 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     }
     let up = N.y; s.glow += (s.base + 0.004) * street_glow(w, 2.5) * (0.35 + 0.65 * max(up, 0.0)) * select(1.0, 0.25, m == 6 || m == 7) * select(1.0, 0.55, inside) * shut; s.occ = shut;
     if inside { // 창으로 든 빛은 실내에서 여러 번 되비쳐 그늘까지 밝힌다. 밤에는 가로등빛과 은은한 실내등이 든다
-        s.occ = pow(shut, 0.75); let soft = 0.16 + 0.84 * shut; let day = w.sun * vec3(1.0, 0.96, 0.90) * 0.030 + w.amb * 0.55;
+        let bright = vin.color.b < 0.9; s.occ = pow(shut, select(0.75, 0.55, bright)); let soft = select(0.16 + 0.84 * shut, (0.34 + 0.66 * shut) * 1.7, bright); let day = w.sun * vec3(1.0, 0.96, 0.90) * 0.030 + w.amb * 0.55;
         s.glow += s.base * (1.0 - 0.5 * s.metal) * soft * (day * (1.0 - w.night) * 0.55 + vec3(1.0, 0.85, 0.66) * 6.0 * w.lamps); }
     if m != 6 && m != 7 && m != 14 && m != 20 && !inside { let q = weather(s, w, gp, up, -1.0, N); let keep = s.rough; s = q; if coat > 0.0 || m == 5 { s.rough = mix(min(keep, 0.33), 0.75, w.snow * step(0.7, up)); } }
     var q = pbr_input_from_standard_material(vin, front);
-    q.material.base_color = vec4(max(s.base, vec3(0.0)), 1.0); q.material.perceptual_roughness = clamp(s.rough, 0.045, 1.0); q.material.metallic = s.metal; q.material.reflectance = vec3(s.refl); q.material.emissive = vec4(s.glow, 1.0);
+    q.material.base_color = vec4(max(s.base, vec3(0.0)), alpha); q.material.perceptual_roughness = clamp(s.rough, 0.045, 1.0); q.material.metallic = s.metal; q.material.reflectance = vec3(s.refl); q.material.emissive = vec4(s.glow, 1.0);
     q.material.clearcoat = coat * (1.0 - w.snow * step(0.7, up)); q.material.clearcoat_perceptual_roughness = 0.06; q.N = s.n; q.clearcoat_N = s.n; 
     if ext.x > 0.5 { // 비치는 유리
         let fr = pow(1.0 - abs(dot(N, V)), 4.0); q.material.base_color = vec4(vec3(0.012, 0.018, 0.018), clamp(0.10 + 0.75 * fr, 0.0, 0.92)); q.material.perceptual_roughness = 0.05; q.material.reflectance = vec3(0.6); q.material.clearcoat = 0.0; q.material.emissive = vec4(0.0);
-        if w.rain > 0.05 { // 유리에 맺힌 빗방울
+        if m == 41 { let r = vin.uv.x; q.material.base_color = vec4(vec3(0.05, 0.05, 0.052), (0.06 + 0.07 * smoothstep(0.95, 0.3, r)) * smoothstep(0.955, 0.93, r)); q.material.reflectance = vec3(0.0); q.material.perceptual_roughness = 0.9; }
+        else if w.rain > 0.05 { // 유리에 맺힌 빗방울
             let g = vec2(dot(wp, normalize(cross(N, vec3(0.0, 1.0, 0.01)))), wp.y) * 34.0; let c = floor(g); let h = hash2(c + floor(w.time * 0.7 + hash1(c) * 9.0)); let d = fract(g) - 0.25 - 0.5 * h; let r = 0.10 + 0.13 * h.x; let a = smoothstep(r, r * 0.6, length(d)) * step(h.y, 0.55 * w.rain);
             q.N = normalize(N + vec3(d.x, d.y, 0.0) * a * 2.2); q.material.base_color = mix(q.material.base_color, vec4(0.35, 0.38, 0.40, 0.42), a * 0.8);
         }
     }
-    return finish(q, vin, w, s.occ);
+    return finish_at(q, vin, w, s.occ, select(1.2, -99.0, inside));
 }

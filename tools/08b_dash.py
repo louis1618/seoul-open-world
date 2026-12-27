@@ -94,7 +94,7 @@ def main():
     def seat(p, x, y): p.line((x-11, y-19), (x-6, y+9), (x+13, y+9), w=5.5)
     put("seat_h", lambda p, x, y: (seat(p, x-5, y+3), [p.line(*[(x+2+k*8+2.4*math.sin(t), y+4-t*3.2) for t in range(7)], w=2) for k in range(3)])); put("seat_v", lambda p, x, y: (seat(p, x-7, y+3), fan(p, x+11, y-8, 11)))
     put("vol", lambda p, x, y: p.arc(x, y+2, 16, -60, 240, 3.4) or p.line((x, y-18), (x, y-2), w=3.4))
-    put("phone", lambda p, x, y: (p.arc(x+12, y-12, 26, 95, 175, 8), p.line((x-14, y-15), (x-10, y-9), w=9), p.line((x+9, y+10), (x+15, y+14), w=9)))
+    put("phone", lambda p, x, y: (p.arc(x+15, y-15, 33, 96, 174, 8), p.poly((x-19, y-17), (x-9, y-20), (x-5, y-9), (x-14, y-4)), p.poly((x+17, y+19), (x+20, y+9), (x+9, y+5), (x+4, y+14))))
     put("voice", lambda p, x, y: (p.disc(x-9, y-9, 6), p.poly((x-19, y+18), (x-17, y+3), (x-1, y+3), (x+1, y+18)), [p.arc(x-2, y-5, 8+6*k, -45, 45, 2.6) for k in range(3)]))
     def spk(p, x, y): p.poly((x-16, y-6), (x-8, y-6), (x+1, y-14), (x+1, y+14), (x-8, y+6), (x-16, y+6))
     put("vol_up", lambda p, x, y: (spk(p, x-4, y), p.line((x+7, y), (x+21, y), w=3), p.line((x+14, y-7), (x+14, y+7), w=3))); put("vol_dn", lambda p, x, y: (spk(p, x-4, y), p.line((x+7, y), (x+21, y), w=3))); put("mute", lambda p, x, y: (spk(p, x-4, y), p.line((x+7, y-6), (x+19, y+6), w=3), p.line((x+19, y-6), (x+7, y+6), w=3)))
@@ -124,7 +124,7 @@ def main():
     panel("card", lambda p, w, h: (p.rect(10, 10, w-10, h-10, "#1a2230", 14), p.text(w/2, 52, "카드를 대 주세요", 25), [p.arc(w/2-30, 140, 18+16*k, -45, 45, 6, "#58b4ff") for k in range(4)], p.text(w/2, 218, "교통카드 · 신용카드", 18, "#93a4b5")))
     panel("permit", lambda p, w, h: (p.rect(4, 4, w-4, h-4, "#f4f1e6", 6), p.rect(4, 4, w-4, 52, "#1c4f8f", 6), p.text(w/2, 28, "택시운전자격증명", 24, "#ffffff"), p.rect(18, 70, 108, 186, "#cfd3d6", 4), p.text(63, 128, "사진", 20, "#8b9298"), [p.rect(126, 78+k*30, 232-(k % 2)*26, 86+k*30, "#a9adb0", 2) for k in range(4)], p.text(w/2, 218, "서울특별시 택시", 20, "#333333")), (0, 0, 0, 0))
     panel("hipass", lambda p, w, h: (p.rect(4, 4, w-4, h-4, "#0c0f13", 10), p.text(w/2, 46, "hi-pass 단말기", 25, "#dfe6ec"), p.disc(40, 92, 7, "#30e070"), p.text(58, 92, "전원", 18, "#93a4b5", a="lm"), p.text(w-20, 92, "카드 정상", 18, "#93a4b5", a="rm")))
-    panel("clim", lambda p, w, h: (p.text(40, 98, "운전석", 17, "#7d8894"), p.text(w-40, 98, "동승석", 17, "#7d8894"), p.text(w/2, 30, "AUTO", 20, "#4aa8ff"), [p.rect(w/2-62+k*18, 92-k*5, w/2-50+k*18, 104, "#dfe6ec" if k < 4 else "#333c46", 1) for k in range(7)], p.text(82, 44, "22.0", 50), p.text(w-82, 44, "22.0", 50), p.text(w/2, 66, "외기 14°C", 17, "#93a4b5")))
+    panel("clim", lambda p, w, h: (p.text(40, 98, "운전석", 17, "#7d8894"), p.text(w-40, 98, "동승석", 17, "#7d8894"), p.text(w/2-34, 28, "AUTO", 20, "#4aa8ff"), [p.rect(w/2-62+k*18, 92-k*5, w/2-50+k*18, 104, "#dfe6ec" if k < 4 else "#333c46", 1) for k in range(7)], p.text(82, 44, "22.0", 50), p.text(w-82, 44, "22.0", 50), p.text(w/2+34, 28, "14°C", 18, "#93a4b5")))
 
     # --- 비행기 계기 512×512 여덟 장 ---
     gx = lambda k: (512*(k % 4), 1024+512*(k//4)); LG = "#eceadf"
@@ -137,7 +137,7 @@ def main():
     def airspeed(p):
         a = lambda v: 30+(v-40)/160*300
         for v0, v1, r, w, c in ((48, 85, 200, 9, "#e8e6da"), (55, 129, 222, 11, "#2fae4a"), (129, 163, 222, 11, "#e8c21e")): p.arc(256, 256, r, a(v0)-90, a(v1)-90, w, c)
-        p.line(pol(256, 256, 232, a(163)), pol(256, 256, 188, a(163)), w=9, c="#e02818"); ticks(p, 30, 330, 40, 200, 5, 10, 20, 212, nr=146); p.text(256, 150, "AIRSPEED", 24, LG); p.text(256, 352, "KNOTS", 28, LG)
+        p.line(pol(256, 256, 232, a(163)), pol(256, 256, 188, a(163)), w=9, c="#e02818"); ticks(p, 30, 330, 40, 200, 5, 10, 20, 212, nr=146); p.text(256, 196, "AIRSPEED", 23, LG); p.text(256, 352, "KNOTS", 28, LG)
     def alt(p): ticks(p, 0, 360, 0, 10, .2, 1, 1, 236, 52); p.text(256, 176, "ALT", 32, LG); p.text(256, 206, "100 FEET", 17, LG); p.rect(286, 232, 402, 280, "#1a1a1c", 4); p.rect(286, 232, 402, 280, "#77756c", 4, w=2)
     def turn(p):
         p.text(256, 96, "TURN COORDINATOR", 24, LG)
@@ -185,6 +185,7 @@ def main():
     panel("trim", lambda p, w, h: (p.text(64, 28, "NOSE", 20, LG), p.text(64, 50, "DN", 20, LG), p.line((64, 70), (64, 190), w=4, c=LG), [p.line((48, 80+k*20), (80, 80+k*20), w=3, c=LG) for k in range(6)], p.text(64, 210, "NOSE", 20, LG), p.text(64, 232, "UP", 20, LG)), (0, 0, 0, 0))
     panel("flap", lambda p, w, h: (p.text(64, 24, "FLAPS", 22, LG), [(p.line((30, 62+k*52), (62, 62+k*52), w=4, c=LG), p.text(92, 62+k*52, t, 24, LG)) for k, t in enumerate(("UP", "10°", "20°", "FULL"))], p.line((30, 62), (30, 218), w=4, c=LG)), (0, 0, 0, 0))
     panel("thr", lambda p, w, h: [(p.text(64+i*128, 34, a, 21, LG), p.text(64+i*128, 62, b, 19, LG), p.text(64+i*128, 98, c, 18, "#e8c21e")) for i, (a, b, c) in enumerate((("CARB HEAT", "PULL ON", ""), ("THROTTLE", "PUSH OPEN", ""), ("MIXTURE", "PULL LEAN", "")))], (0, 0, 0, 0))
-    panel("mag", lambda p, w, h: (p.text(96, 16, "MAGNETOS", 17, LG), [p.text(*pol(96, 106, 74, a), t, 17, LG) for a, t in ((-80, "OFF"), (-42, "R"), (0, "L"), (40, "BOTH"), (82, "START"))]), (0, 0, 0, 0)); panel("fuel", lambda p, w, h: (p.text(96, 16, "FUEL SELECTOR", 17, LG), p.text(28, 100, "LEFT", 19, LG), p.text(160, 100, "RIGHT", 19, LG), p.text(96, 40, "BOTH", 20, LG), p.text(96, 176, "OFF", 20, "#e02818")), (0, 0, 0, 0))
+    panel("mag", lambda p, w, h: (p.text(96, 180, "MAGNETOS", 18, LG), [p.text(*pol(96, 100, 74, a), t, 18, LG) for a, t in ((-78, "OFF"), (-40, "R"), (0, "L"), (40, "BOTH"), (80, "START"))]), (0, 0, 0, 0))
+    panel("fuel", lambda p, w, h: (p.text(96, 12, "FUEL SELECTOR", 17, LG), p.text(26, 96, "LEFT", 19, LG), p.text(163, 96, "RIGHT", 19, LG), p.text(96, 34, "BOTH", 20, LG), p.text(96, 166, "OFF", 20, "#e02818")), (0, 0, 0, 0))
     im.save(A / "textures/dash.png", optimize=True); print("dash.png", (A / "textures/dash.png").stat().st_size//1024, "KB")
 if __name__ == "__main__": main()

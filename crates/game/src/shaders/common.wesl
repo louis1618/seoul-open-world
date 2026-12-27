@@ -165,7 +165,8 @@ fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ: f32, high: f32) -> 
     // 고른 주변광은 비스듬한 면을 하늘보다 희게 만든다: 흐린 날과 밤에는 그 몫을 빼고 실제 하늘을 비춘다
     let k = max(clamp((w.cloud - 0.35) / 0.65, 0.0, 1.0), w.night);
     let shiny = w.town * (1.0 - k) * max(1.0 - smoothstep(0.24, 0.42, q.material.perceptual_roughness), step(0.01, q.material.clearcoat));
-    if shiny > 0.01 {
+    let room = high < -50.0; // 실내에는 거리가 비치지 않는다
+    if shiny > 0.01 && !room {
         let r = q.material.perceptual_roughness; let ab = F_AB(r, max(dot(q.N, q.V), 1e-4)); let f = mix(0.16 * q.material.reflectance * q.material.reflectance, c, m) * ab.x + ab.y; let so = min(occ, a);
         let g = street_mirror(w, vin.world_position.xyz, high, q.N, reflect(-q.V, q.N), r); var add = f * g.rgb * g.w; var hide = g.w;
         if q.material.clearcoat > 0.0 { let cb = F_AB(0.08, max(dot(q.clearcoat_N, q.V), 1e-4)); let g2 = street_mirror(w, vin.world_position.xyz, high, q.clearcoat_N, reflect(-q.V, q.clearcoat_N), 0.06); add += q.material.clearcoat * (0.04 * cb.x + cb.y) * g2.rgb * g2.w; }
@@ -175,9 +176,9 @@ fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ: f32, high: f32) -> 
         let nv = max(dot(q.N, q.V), 1e-4); let r = q.material.perceptual_roughness; let ab = F_AB(r, nv);
         let f0 = mix(0.16 * q.material.reflectance * q.material.reflectance, c, m); let f = f0 * ab.x + ab.y;
         let flat_ = f * clamp(dot(f0, vec3(16.5)), 0.0, 1.0) * lights.ambient_color.rgb * q.diffuse_occlusion;
-        let so = min(occ, a); let D = normalize(mix(reflect(-q.V, q.N), q.N, r * r)); var env = sky_at(w, D, r);
+        let so = min(occ, a); let D = normalize(mix(reflect(-q.V, q.N), q.N, r * r)); var env = sky_at(w, D, r) * select(1.0, 0.45, room);
         // 흐린 낮: 젖은 길과 유리에는 하늘보다 맞은편 건물이 먼저 비친다
-        let near0 = 1.0 - smoothstep(30.0, 220.0, view.world_position.y - vin.world_position.y); if near0 > 0.01 && w.night < 0.99 { let g = street_mirror(w, vin.world_position.xyz, high, q.N, D, max(r, 0.12)); env = mix(env, g.rgb, g.w * near0 * max(w.town, 0.7) * (1.0 - w.night)); }
+        let near0 = 1.0 - smoothstep(30.0, 220.0, view.world_position.y - vin.world_position.y); if near0 > 0.01 && w.night < 0.99 && !room { let g = street_mirror(w, vin.world_position.xyz, high, q.N, D, max(r, 0.12)); env = mix(env, g.rgb, g.w * near0 * max(w.town, 0.7) * (1.0 - w.night)); }
         var add = f * env * so - flat_;
         if q.material.clearcoat > 0.0 { let cb = F_AB(0.08, max(dot(q.clearcoat_N, q.V), 1e-4)); add += q.material.clearcoat * (0.04 * cb.x + cb.y) * sky_at(w, reflect(-q.V, q.clearcoat_N), 0.34) * so; }
         q.material.emissive = vec4(q.material.emissive.rgb + add * k * q.material.base_color.a, 1.0); q.specular_occlusion *= 1.0 - k;

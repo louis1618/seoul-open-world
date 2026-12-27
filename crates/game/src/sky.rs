@@ -326,7 +326,7 @@ fn curtains(mut commands: Commands, shared: Res<Shared>, mut meshes: ResMut<Asse
     commands.insert_resource(Falling([hs[0].clone(), hs[1].clone()]));
 }
 
-fn follow(c: Res<Climate>, eye: Res<crate::stream::Eye>, shelter: Res<Sheltered>, falling: Res<Falling>, mut falls: ResMut<Assets<Mat<Fall>>>, cam: Query<&Transform, (With<Camera3d>, Without<Around>)>, mut q: Query<(&Around, &mut Transform, &mut Visibility)>) {
+fn follow(c: Res<Climate>, play: Res<crate::player::Player>, eye: Res<crate::stream::Eye>, shelter: Res<Sheltered>, falling: Res<Falling>, mut falls: ResMut<Assets<Mat<Fall>>>, cam: Query<&Transform, (With<Camera3d>, Without<Around>)>, mut q: Query<(&Around, &mut Transform, &mut Visibility)>) {
     let Some(at) = cam.iter().next() else { return };
     for (a, mut t, mut v) in &mut q {
         t.translation = at.translation;
@@ -337,7 +337,9 @@ fn follow(c: Res<Climate>, eye: Res<crate::stream::Eye>, shelter: Res<Sheltered>
             let fall = Vec3::NEG_Y * if *snow { 1.5 } else { 9.5 } + c.wind() * if *snow { 0.5 } else { 0.8 } - eye.vel.clamp_length_max(26.0) * 0.8;
             t.rotation = Quat::from_rotation_arc(Vec3::NEG_Y, fall.normalize_or(Vec3::NEG_Y));
             if k > 0.02 && let Some(mut m) = falls.get_mut(&falling.0[*snow as usize]) {
-                m.extension.ext = Vec4::new(*snow as u8 as f32, k, 0.0, 0.0);
+                // 차 안에서는 유리 밖의 빗줄기만 그린다
+                let cabin = play.first && play.mode != crate::player::Mode::Walk;
+                m.extension.ext = Vec4::new(*snow as u8 as f32, k, 0.0, if cabin { 3.0 } else { 0.0 });
             }
         }
     }

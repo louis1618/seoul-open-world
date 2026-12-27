@@ -149,7 +149,7 @@ struct Cabin {
 }
 fn cabin(mode: Mode, kind: usize) -> Cabin {
     match (mode, kind) {
-        (Mode::Plane, _) => Cabin { eye: Vec3::new(-0.27, 0.46, 0.10), seat: Vec3::new(-0.27, -0.20, 0.22), lean: 0.16, wheel: Vec3::new(-0.27, 0.03, -0.50), tilt: 0.0, feet: [Vec3::new(-0.36, -0.42, -0.62), Vec3::new(-0.18, -0.42, -0.62)] },
+        (Mode::Plane, _) => Cabin { eye: Vec3::new(-0.27, 0.46, 0.06), seat: Vec3::new(-0.27, -0.17, 0.10), lean: 0.10, wheel: Vec3::new(-0.27, -0.035, -0.41), tilt: 0.0, feet: [Vec3::new(-0.355, -0.36, -0.70), Vec3::new(-0.185, -0.36, -0.70)] },
         (_, 1) => Cabin { eye: Vec3::new(-0.37, 1.045 - 0.45, 0.38), seat: Vec3::new(-0.37, 0.46 - 0.45, 0.33), lean: 0.12, wheel: Vec3::new(-0.37, 0.760 - 0.45, -0.085), tilt: 0.40, feet: [Vec3::new(-0.56, 0.31 - 0.45, -0.42), Vec3::new(-0.26, 0.30 - 0.45, -0.44)] },
         _ => Cabin { eye: Vec3::new(-0.37, 1.180 - 0.54, 0.22), seat: Vec3::new(-0.37, 0.58 - 0.54, 0.15), lean: 0.09, wheel: Vec3::new(-0.37, 0.880 - 0.54, -0.285), tilt: 0.40, feet: [Vec3::new(-0.56, 0.43 - 0.54, -0.62), Vec3::new(-0.26, 0.42 - 0.54, -0.64)] },
     }
@@ -196,6 +196,9 @@ enum Bit {
     Plane,
     Prop,
     Yoke,
+    Throttle,
+    Flap,
+    Disc,
 }
 /// 전조등
 #[derive(Component)]
@@ -270,9 +273,15 @@ fn setup(mut commands: Commands, models: Res<Models>, glow: Res<crate::gfx::Mats
             c.spawn((part("plane"), tag.clone(), Bit::Plane));
             c.spawn((Mesh3d(models.get("plane_glass")), models.glass.clone(), tag.clone(), Transform::default(), bevy::light::NotShadowCaster));
             c.spawn((Mesh3d(models.get("prop")), models.body.clone(), tag.clone(), Transform::from_xyz(0.0, -0.1, -2.0), Bit::Prop));
+            c.spawn((part("spinner"), tag.clone())).insert(Transform::from_xyz(0.0, -0.1, -2.0));
+            c.spawn((Mesh3d(models.get("disc_glass")), models.glass.clone(), tag.clone(), Transform::from_xyz(0.0, -0.1, -2.0), Bit::Disc, bevy::light::NotShadowCaster));
             for x in [-0.27, 0.27] {
-                c.spawn((Mesh3d(models.get("yoke")), models.body.clone(), tag.clone(), Transform::from_xyz(x, 0.03, -0.56), Bit::Yoke));
+                c.spawn((Mesh3d(models.get("steering_yoke")), models.body.clone(), tag.clone(), Transform::from_xyz(x, -0.035, -0.41), Bit::Yoke)).with_child(models.print("steering_yoke"));
             }
+            c.spawn((part("plane_in"), tag.clone()));
+            c.spawn(models.print("plane_in"));
+            c.spawn((part("steering_throttle"), tag.clone(), Bit::Throttle));
+            c.spawn((part("steering_flap"), tag.clone(), Bit::Flap));
             beam(c, Vec3::new(0.36, -0.36, -2.0), 0.4, -0.10);
             let m = crate::beacon::craft(Vec3::new(5.56, 0.95, 0.15), Vec3::new(0.0, 1.72, 5.46), Vec3::new(0.0, 1.9, 5.05), Vec3::new(0.36, -0.36, -2.05));
             c.spawn((Mesh3d(meshes.add(crate::gfx::to_mesh(m).unwrap())), glow.beacon.clone(), Transform::default(), bevy::light::NotShadowCaster));
@@ -296,13 +305,15 @@ fn build_car(commands: &mut Commands, models: &Models, mirror: &Handle<StandardM
     commands.entity(root).despawn_related::<Children>().with_children(|c| {
         c.spawn((Mesh3d(models.get(n)), models.body.clone(), paint.clone(), Transform::default(), Bit::Car));
         c.spawn((Mesh3d(models.get(&format!("{n}_in"))), models.body.clone(), paint.clone(), Transform::default(), Bit::Car));
+        c.spawn(models.print(&format!("{n}_in")));
         c.spawn((Mesh3d(models.get(&format!("{n}_glass"))), models.glass.clone(), paint.clone(), Transform::default(), bevy::light::NotShadowCaster));
         c.spawn((Mesh3d(models.get(&format!("{n}_mirror"))), MeshMaterial3d(mirror.clone()), Transform::default(), Visibility::Hidden, Glassy, bevy::light::NotShadowCaster));
         for i in 0..4 {
             c.spawn((Mesh3d(models.get(&format!("wheel_{n}"))), models.body.clone(), paint.clone(), Transform::default(), Bit::Wheel(i)));
             c.spawn((Mesh3d(models.get(if kind == 1 { "caliper_sport" } else { "caliper" })), models.body.clone(), paint.clone(), Transform::default(), Bit::Caliper(i)));
         }
-        c.spawn((Mesh3d(models.get(if kind == 1 { "steering_sport" } else { "steering" })), models.body.clone(), paint.clone(), Transform::default(), Bit::Steering));
+        let wheel = if kind == 1 { "steering_sport" } else { "steering" };
+        c.spawn((Mesh3d(models.get(wheel)), models.body.clone(), paint.clone(), Transform::default(), Bit::Steering)).with_child(models.print(wheel));
         for x in [-0.62, 0.62] {
             beam(c, Vec3::new(x, 0.66 - s.cg, -s.half_len - 0.02), 1.0, -0.055);
         }
@@ -911,7 +922,7 @@ fn camera(time: Res<Time>, real: Res<Time<Real>>, c: Res<Ctl>, col: Res<Col>, mu
             cam.dist = if free < cam.dist { free } else { cam.dist + (free - cam.dist) * (1.0 - (-dt * 4.0).exp()) };
             third = (pivot + (rot * Vec3::Z * cam.dist).as_dvec3(), rot, fov);
             let cb = cabin(p.mode, p.kind);
-            let turn = Quat::from_euler(EulerRot::YXZ, -cam.yaw.clamp(-2.3, 2.3), (cam.pitch - if car { 0.09 } else { 0.03 }).clamp(-1.1, 0.9), 0.0);
+            let turn = Quat::from_euler(EulerRot::YXZ, -cam.yaw.clamp(-2.3, 2.3), (cam.pitch - if car { 0.09 } else { 0.12 }).clamp(-0.82, 0.9), 0.0);
             let lean = Vec3::new(cam.yaw.sin() * 0.10, 0.0, 0.0);
             first = (pos + (q * (cb.eye + lean)).as_dvec3(), q * turn, 66.0 + if car { (sp * 0.12).min(6.0) } else { 0.0 });
         }
@@ -987,11 +998,19 @@ fn dress_up(mut commands: Commands, time: Res<Time>, o: Res<Origin>, models: Res
                 t.translation = c.wheel;
                 t.rotation = Quat::from_rotation_x(-c.tilt) * Quat::from_rotation_z(-p.steer * 5.0);
             }
-            Bit::Prop => t.rotation = Quat::from_rotation_z(-p.plane.prop),
+            // 천천히 돌 때는 날개가, 빨리 돌 때는 흐릿한 원판이 보인다
+            Bit::Prop => {
+                t.rotation = Quat::from_rotation_z(-p.plane.prop);
+                t.scale = Vec3::splat(if p.plane.rpm > 700.0 { 0.0 } else { 1.0 });
+            }
+            Bit::Disc => t.scale = Vec3::splat(if p.plane.rpm > 700.0 { 1.0 } else { 0.0 }),
             Bit::Yoke => {
                 t.rotation = Quat::from_rotation_z(-p.plane.surfaces.y * 2.2);
-                t.translation.z = -0.56 + p.plane.surfaces.x * 0.18;
+                t.translation.z = -0.41 + p.plane.surfaces.x * 0.12;
             }
+            // 스로틀은 밀수록 들어가고 플랩 손잡이는 내릴수록 내려간다
+            Bit::Throttle => t.translation = Vec3::new(0.022, -0.128, -0.665 + 0.062 * (1.0 - p.throttle)),
+            Bit::Flap => t.translation = Vec3::new(0.168, -0.074 - 0.066 * p.flaps, -0.6615),
             _ => {}
         }
     }
@@ -1046,10 +1065,11 @@ fn dress_up(mut commands: Commands, time: Res<Time>, o: Res<Origin>, models: Res
             let turn = if m == Mode::Car { 1.25 * (p.steer * 5.0 / 1.25).tanh() } else { (p.plane.surfaces.y * 2.2).clamp(-0.9, 0.9) };
             let tilt = Quat::from_rotation_x(-c.tilt);
             let grip = |s: f32| {
-                let a = if s < 0.0 { std::f32::consts::PI - 0.30 } else { 0.30 } - turn;
-                let r = if m == Mode::Car { 0.1845 } else { 0.13 };
+                let lift = if m == Mode::Car { 0.30 } else { 0.40 };
+                let a = if s < 0.0 { std::f32::consts::PI - lift } else { lift } - turn;
+                let r = if m == Mode::Car { 0.1845 } else { 0.143 };
                 let out = Vec3::new(a.cos(), a.sin(), 0.0);
-                let at = c.wheel + tilt * (out * r) + if m == Mode::Plane { Vec3::new(0.0, 0.0, p.plane.surfaces.x * 0.18) } else { Vec3::ZERO };
+                let at = c.wheel + tilt * (out * r) + if m == Mode::Plane { Vec3::new(0.0, 0.0, p.plane.surfaces.x * 0.12) } else { Vec3::ZERO };
                 Hold(at, tilt * Vec3::new(-out.y * s, out.x * s, 0.0), tilt * (-out * 0.95 - Vec3::Z * 0.30))
             };
             b.bones = drive_pose(&people, who, 0.02, c.seat, c.lean, [grip(-1.0), grip(1.0)], c.feet);

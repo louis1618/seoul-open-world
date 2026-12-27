@@ -78,7 +78,7 @@ fn hanok(vin: VertexOutput, front: bool, w: World, N: vec3<f32>, part: i32, p: v
         // 기단: 다듬은 긴 돌
         let row = floor(v / 0.30); let q = vec2(u / 1.1 + 0.37 * row, v / 0.30); let jj = clamp(band(q.x, 0.0, 0.02, f.x / 1.1) + band(q.y, 0.0, 0.07, f.y / 0.30), 0.0, 1.0);
         c = mix(c, vec3(0.40, 0.385, 0.355) * (0.78 + 0.4 * hash1(vec2(floor(q.x), row))) * (1.0 - 0.5 * jj), stripe(v, -20.0, 0.26, f.y));
-        s.base = c; s.occ = mix(1.0, 0.45, smoothstep(top - 1.3, top, v)) * mix(0.75, 1.0, smoothstep(0.0, 0.6, v)); s.glow = s.base * street_glow(w, v) * 0.8 + glow;
+        s.base = c; s.occ = mix(1.0, 0.45, smoothstep(top - 1.3, top, v)) * mix(0.75, 1.0, smoothstep(0.0, 0.6, v)); let quiet = select(1.0, 0.20, palace); s.glow = (s.base * street_glow(w, v) * 0.8 + glow * quiet) * quiet;
     } else if part == 2 { // 합각: 전돌에 흰 줄눈, 가운데 꽃담 무늬
         let row = floor(v / 0.085); let q = vec2(u / 0.26 + 0.5 * (row % 2.0), v / 0.085); let j = clamp(band(q.x, 0.0, 0.07, f.x / 0.26) + band(q.y, 0.0, 0.18, f.y / 0.085), 0.0, 1.0); let r = length(vec2(u, v - 0.42));
         s.base = mix(select(vec3(0.17, 0.165, 0.16), vec3(0.34, 0.12, 0.075), palace) * (0.8 + 0.35 * hash1(vec2(floor(q.x), row))), vec3(0.60, 0.58, 0.53), max(j * 0.75, step(abs(r - 0.20), 0.022))); s.occ = 0.7; s.glow = s.base * street_glow(w, 6.0) * 0.5;

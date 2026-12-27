@@ -1,7 +1,7 @@
 """자동차, 버스, 트럭, 비행기 모델. 앞=-z, 오른쪽=+x, 위=+y, 바닥 y=0에서 만들고 저장할 때 무게중심으로 옮긴다."""
 import sys, numpy as np
 from meshkit import *
-import cabin
+import cabin, cockpit
 MIRROR = 26; LIVERY = 27
 OUT = "/home/user/seoul-open-world/assets/models/vehicles.bin"
 Q_ = 1.0   # 세밀도: 멀리서 쓰는 모델은 낮춘다
@@ -330,9 +330,7 @@ def plane():
     for mt in np.unique(M): (g if mt == GLASS else p).grid(P, int(mt), flip=False, keep=(M == mt), smooth=50)
     q = p.t[0]; n = np.cross(q[:, 1]-q[:, 0], q[:, 2]-q[:, 0]); bad = ((q.mean(1)-[0, 0, 0])*n*[1, 1, 0]).sum(1).sum() < 0
     if bad: p = _flip(p); g = _flip(g)
-    inn = Part(); inn.grid(P*[.95, .97, 1], LIGHTIN, flip=not bad, keep=(M != GLASS) & (P[:-1, :-1, 2] > -.95) & (P[:-1, :-1, 2] < 1.8), smooth=50)
-    if ((inn.t[0].mean(1))*np.cross(inn.t[0][:, 1]-inn.t[0][:, 0], inn.t[0][:, 2]-inn.t[0][:, 0])*[1, 1, 0]).sum() > 0: _flip(inn)
-    p.add(inn)
+    cab_ = cockpit.cockpit(P, M != GLASS)
     for s in (0, 1):
         w = Part(); surface(w, [(.0, .755, -.55, 1.62), (2.6, .82, -.55, 1.62), (4.9, .88, -.40, 1.26), (5.35, .91, -.34, 1.12), (5.50, .94, -.20, .85)], WHITE, .13, mats=[WHITE, WHITE, PAINT, PAINT])
         for a, b in ((.75, 2.5), (2.65, 4.85)): z0, z1 = .66, .62; w.box(((a+b)/2, .80+.02*((a+b)/2-.45)+.062, .62), ((b-a)/2, .001, .003), PLASTIC)
@@ -353,33 +351,31 @@ def plane():
         return np.array([x, k[1]+k[3]*max(1-abs(x/k[2])**2.6, 0)**(1/2.6), z])
     for s in (-1, 1):
         flip = np.array([s, 1, 1.]); T = lambda pts, r=.009, m=LIGHTIN: p.tube(np.array(pts)*flip, r, m, 8)
-        edge_ = lambda z: wall(z, x=.50) if .5 < np.interp(z, kz[:, 0], kz[:, 2]) and wall(z, x=.50)[1] > .27 else wall(z, y=.27); T([edge_(z) for z in np.linspace(-.90, -.13, 30)], .012)
+        T([wall(-.865+.735*t, y=.262+.355*t**.88) for t in np.linspace(0, 1, 24)], .010, PLASTIC)   # 앞유리와 옆창 사이 기둥
         for z0, z1 in ((-.78, .28), (.38, 1.22)):
             top = min(.58, wall(z0, x=.40)[1]); T([wall(z, y=.05) for z in np.linspace(z0, z1, 8)]); T([wall(z, y=min(.58, wall(z, x=.36)[1])) for z in np.linspace(max(z0, -.14), z1, 12)])
             for z in (z0, z1): t_ = min(.58, wall(z, x=.36)[1]) if z > -.5 else .27; T([wall(z, y=y) for y in np.linspace(.05, t_, 10)])
         T([wall(z, y=.22) for z in np.linspace(1.30, 1.75, 6)])
-    for z in (-.885, -.14, 1.30, 1.75): w_ = wall(z, y=.27 if z < 0 else .22)[0]; p.tube([wall(z, x=x) for x in np.linspace(-min(.50, w_), min(.50, w_), 21)], .014, PLASTIC, 8)
-    # 조종석
-    zd = -.72; a = np.linspace(-1, 1, 13); Q = np.array([[[.50*q, y-.05*q*q, z] for q in a] for z, y in ((-1.10, .245), (-1.0, .25), (zd-.05, .275), (zd+.03, .252))]); p.grid(Q, DARK); Q = np.array([[[.50*q, y-(.05*q*q if y > 0 else 0), zd+.02] for q in a] for y in (.25, -.22)]); p.grid(Q, DARK); i = len(p.t)
-    for r_ in range(2):
-        for c_ in range(3): x, y = -.36+c_*.105, .155-r_*.105; k = r_*3+c_; q = np.array([[[x+s*.046, y-t*.092+.046, zd+.026] for s in (-1, 1)] for t in (0, 1)]); p.grid(q, SCREEN, uv=[[[10+k*2, 0], [11+k*2, 0]], [[10+k*2, 1], [11+k*2, 1]]], smooth=5); p.box((x, y, zd+.018), (.050, .050, .006), GLOSS, .004)
-    q = np.array([[[.13+s*.12, .20-t*.17, zd+.026] for s in (-1, 1)] for t in (0, 1)]); p.grid(q, SCREEN, uv=[[[30, 0], [31, 0]], [[30, 1], [31, 1]]], smooth=5); p.box((.13, .115, zd+.016), (.13, .095, .008), GLOSS, .005)
-    for x in (-.03, .03): p.tube([(x, -.02, zd), (x, -.02, zd+.10)], .006, ALLOY); p.box((x, -.02, zd+.11), (.016, .016, .012), REDP if x > 0 else GLOSS, .008)
-    Q = np.array([[[-.5, -.50, -1.0], [.5, -.50, -1.0]], [[-.5, -.50, 1.5], [.5, -.50, 1.5]]]); p.grid(Q, DARK)
-    for x in (-.27, .27): seat(p, x, .10, -.62, LIGHTIN); seat(p, x, .95, -.62, LIGHTIN)
-    return p, g
+    for z in (-.885, -.14, 1.30, 1.75): w_ = wall(z, y=.27 if z < 0 else .22)[0]; p.tube([wall(z, x=x) for x in np.linspace(-min(.50, w_), min(.50, w_), 21)], .009, PLASTIC, 8)
+    for s in (-1, 1):   # 창 아래 턱
+        S_ = []
+        for z in np.linspace(-.84, 1.28, 40): x = wall(z, y=.085)[0]; S_.append([[s*x*.992, .080, z], [s*(x-.018), .078, z], [s*(x-.036), .066, z], [s*(x-.044), .040, z], [s*(x-.044), -.035, z]])
+        cockpit.sheet(cab_, np.array(S_), cockpit.PANEL, at=np.array([0, .3, .2]), smooth=60)
+    return p, g, cab_
 def surface_v(p, secs, mats):
     """수직 날개: (y, z앞전, 시위)"""
     q = Part(); surface(q, [(y, 0, z, c) for y, z, c in secs], WHITE, .10, mats=mats, camber=0); q.t = [np.stack([-t[..., 1], t[..., 0], t[..., 2]], -1) for t in q.t]; p.add(q)
-def yoke():
-    p = Part(); p.tube([(0, 0, -.16), (0, 0, .0)], .014, ALLOY); p.box((0, 0, .01), (.05, .03, .014), DARK, .012); th = np.linspace(-.35, np.pi+.35, 20); p.tube(np.c_[.13*np.cos(th), .105*np.sin(-th)*-1*.0+np.where(np.abs(np.cos(th)) > .3, .10*np.sin(th), .0)*.9, np.full(20, .012)], .0125, DARK, 8); return p
 def prop():
     p = Part()
     for s in (1, -1):
         q = Part(); secs = []; r = np.linspace(.12, .95, 10)
         for ri in r: tw = np.radians(58-46*(ri/.95)**.6); c = .075+.055*np.sin(np.pi*min(ri/.95, 1)**.8); f = foil(c, .10, 8); f = f-[c/2, 0]; secs.append(np.c_[f[:, 0]*np.cos(tw)+f[:, 1]*np.sin(tw), np.full(len(f), ri), -f[:, 0]*np.sin(tw)+f[:, 1]*np.cos(tw)])
         P = np.array(secs); q.grid(P, PLASTIC, smooth=50); q.orient(0, P.mean((0, 1))); q.tris([[P[-1].mean(0), P[-1, i], P[-1, i+1]] for i in range(P.shape[1]-1)]+[[P[-1].mean(0), P[-1, i+1], P[-1, i]] for i in range(P.shape[1]-1)], REDP, smooth=5); p.add(q, M=np.diag([s, s, 1.0]))
-    i = len(p.t); p.lathe([(.10, .17), (.0, .165), (-.10, .13), (-.18, .075), (-.225, .0)], WHITE, 24, axis=2); p.orient(i, np.array([0, 0, 0.05])); return p
+    return p
+def spinner(): p = Part(); p.lathe([(.10, .17), (.0, .165), (-.10, .13), (-.18, .075), (-.225, .0)], WHITE, 32, axis=2); p.orient(0, np.array([0, 0, 0.05])); return p
+def disc():
+    """빠르게 도는 프로펠러가 남기는 흐릿한 원판"""
+    p = Part(); a = np.linspace(0, 2*np.pi, 73); r = np.array([.10, .3, .5, .7, .86, .95]); p.grid(np.array([np.c_[q*np.cos(a), q*np.sin(a), np.zeros(73)] for q in r]), 41, uv=np.array([[[q, k/72] for k in range(73)] for q in r]), smooth=5); return p
 def airliner():
     """공항에 서 있는 가상 항공사 여객기 (길이 39 m)"""
     p = Part(); R = 1.98; secs = [(-19.0, -.55, .05, .05, .05), (-18.5, -.45, .62, .62, .55), (-17.2, -.20, 1.32, 1.35, 1.25), (-15.2, 0, 1.86, 1.90, 1.85), (-13.0, 0, R, R, R), (0, 0, R, R, R), (8.5, 0, R, R, R), (12.5, .35, 1.65, 1.68, 1.75), (16.5, .95, .90, 1.0, 1.05), (19.6, 1.45, .22, .35, .30)]
@@ -497,10 +493,10 @@ if __name__ == "__main__":
             for z in (-a, a): p.add(wheel(r, w, n), off=(tr, r, z), mirror=bool(s))
         out[nm+"_low"] = p.bake()
     Q_ = 1.0; Part.round = True
-    out["wheel_sedan"] = wheel(.335, .225, 5, 1).bake(); out["wheel_sport"] = wheel(.345, .265, 7, 1).bake(); out["wheel_taxi"] = wheel(.335, .215, 9, 2).bake(); out["caliper"] = caliper(.24, .11, False).bake(); out["caliper_sport"] = caliper(.24, .13, True).bake(); out["steering"] = shade(steer["sedan"].bake(), (), 40); out["steering_sport"] = shade(steer["sport"].bake(), (), 40); out["yoke"] = yoke().bake(); out["prop"] = prop().bake()
-    p, g = plane(); out["plane"] = p.bake(); out["plane_glass"] = g.bake(); out["umbrella"] = umbrella().bake(); out["phone"] = phone().bake()
+    out["wheel_sedan"] = wheel(.335, .225, 5, 1).bake(); out["wheel_sport"] = wheel(.345, .265, 7, 1).bake(); out["wheel_taxi"] = wheel(.335, .215, 9, 2).bake(); out["caliper"] = caliper(.24, .11, False).bake(); out["caliper_sport"] = caliper(.24, .13, True).bake(); out["steering"] = shade(steer["sedan"].bake(), (), 40); out["steering_sport"] = shade(steer["sport"].bake(), (), 40); out["steering_yoke"] = shade(cockpit.yoke().bake(), (), 40); out["steering_throttle"] = shade(cockpit.throttle().bake(), (), 40); out["steering_flap"] = shade(cockpit.flap().bake(), (), 40); out["prop"] = prop().bake(); out["spinner"] = spinner().bake(); out["disc_glass"] = disc().bake()
+    p, g, c_ = plane(); out["plane"] = p.bake(); out["plane_in"] = shade(c_.bake(), (out["plane"],), 144); out["plane_glass"] = g.bake(); out["umbrella"] = umbrella().bake(); out["phone"] = phone().bake()
     for nm, fn in (("tug", tug), ("cart", cart), ("stairs", stairs), ("tent", tent), ("mat", mat), ("lamp", lamp)): out[nm] = fn().bake()
     out["airliner"] = airliner().bake((0, 3.60, 0))
     for k in out:   # 거리의 차와 비행기도 스스로 드리우는 그늘을 재어 둔다
-        if out[k][0].shape[1] < 10 and not k.endswith(("_glass", "_mirror", "_low")) and k not in ("lamp",): out[k] = shade(out[k], (), 32)
+        if k in out and out[k][0].shape[1] < 10 and not k.endswith(("_glass", "_mirror", "_low")) and k not in ("lamp",): out[k] = shade(out[k], (), 32)
     import os; os.makedirs(os.path.dirname(OUT), exist_ok=True); save(OUT, out)

@@ -1,7 +1,7 @@
 // 눈 앞의 빗줄기와 눈송이: 카메라를 감싼 원통에 그린다. uv=(둘레 0~1, 높이 m), 색 r=반지름/16
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
-    let w = world(); var o: FragmentOutput; let rad = vin.color.r * 16.0; let snow = ext.x > 0.5;
+    let w = world(); var o: FragmentOutput; let rad = vin.color.r * 16.0; let snow = ext.x > 0.5; if rad < ext.w { discard; }
     let amount = select(w.rain, ext.y, snow);
     let arc = vin.uv.x * rad * 6.2832; let k = select(vec2(0.055 + rad * 0.012, 0.9 + rad * 0.12), vec2(0.13 + rad * 0.035), snow);
     var a = 0.0; let n = select(1, 2, snow);

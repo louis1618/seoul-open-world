@@ -12,10 +12,15 @@ pub struct Models {
     parts: HashMap<String, Handle<Mesh>>,
     pub body: M3<Vehicle>,
     pub glass: M3<Vehicle>,
+    print: M3<Vehicle>,
 }
 impl Models {
     pub fn get(&self, name: &str) -> Handle<Mesh> {
         self.parts.get(name).unwrap_or_else(|| panic!("모형이 없습니다: {name}")).clone()
+    }
+    /// 단추 글씨와 바느질 땀: 바탕이 비쳐야 하므로 비치는 재질로 따로 그린다
+    pub fn print(&self, name: &str) -> impl Bundle + use<> {
+        (Mesh3d(self.get(&format!("{name}_print"))), self.print.clone(), Transform::default(), bevy::light::NotShadowCaster)
     }
 }
 
@@ -89,19 +94,31 @@ pub fn load(mut commands: Commands, shared: Res<Shared>, screens: Res<crate::das
         let (p, n, uv) = split(&f32s(&b[o..o + nv * 32]));
         let (m, ao) = b[o + nv * 32..o + nv * 34].split_at(nv);
         let i = o + (nv * 34).next_multiple_of(4);
-        let inside = if k.ends_with("_in") || k.starts_with("steering") { 1.0 } else { 0.0 };
-        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, p)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, n)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
-            .with_inserted_indices(Indices::U32(u32s(&b[i..i + ni * 4])));
-        // 색 자리에 부위 번호, 가려진 정도, 실내 여부를 넣는다. 거울은 보통 재질을 쓰므로 뺀다
-        if !k.ends_with("_mirror") {
-            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, m.iter().zip(ao).map(|(m, a)| [*m as f32 / 255.0, *a as f32 / 255.0, inside, 1.0]).collect::<Vec<_>>());
+        let inside = if k == "plane_in" || matches!(k.as_str(), "steering_yoke" | "steering_throttle" | "steering_flap") { 0.75 } else if k.ends_with("_in") || k.starts_with("steering") { 1.0 } else { 0.0 };
+        let (print, solid): (Vec<[u32; 3]>, Vec<[u32; 3]>) = u32s(&b[i..i + ni * 4]).chunks_exact(3).map(|t| [t[0], t[1], t[2]]).partition(|t| matches!(m[t[0] as usize], 34 | 35));
+        let mut mesh = |name: String, tri: Vec<[u32; 3]>| {
+            // 쓰는 꼭짓점만 추려 담는다
+            let mut to = HashMap::new();
+            let mut from = vec![];
+            let idx = tri.into_iter().flatten().map(|v| *to.entry(v).or_insert_with(|| { from.push(v as usize); from.len() as u32 - 1 })).collect();
+            let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, from.iter().map(|v| p[*v]).collect::<Vec<_>>())
+                .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, from.iter().map(|v| n[*v]).collect::<Vec<_>>())
+                .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, from.iter().map(|v| uv[*v]).collect::<Vec<_>>())
+                .with_inserted_indices(Indices::U32(idx));
+            // 색 자리에 부위 번호, 가려진 정도, 실내 여부를 넣는다. 거울은 보통 재질을 쓰므로 뺀다
+            if !k.ends_with("_mirror") {
+                mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, from.iter().map(|v| [m[*v] as f32 / 255.0, ao[*v] as f32 / 255.0, inside, 1.0]).collect::<Vec<_>>());
+            }
+            parts.insert(name, meshes.add(small(mesh)));
+        };
+        if !print.is_empty() {
+            mesh(format!("{k}_print"), print);
         }
-        parts.insert(k.clone(), meshes.add(small(mesh)));
+        mesh(k.clone(), solid);
     }
+    let print = mats.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, depth_bias: 4.0, base_color_texture: plate.clone(), emissive_texture: dash.clone(), metallic_roughness_texture: Some(screens.map.clone()), occlusion_texture: Some(screens.over.clone()), ..default() }, extension: Vehicle::new(&shared, Vec4::ZERO) });
     let body = mats.add(Mat { base: StandardMaterial { clearcoat: 1.0, base_color_texture: plate, emissive_texture: dash, metallic_roughness_texture: Some(screens.map.clone()), occlusion_texture: Some(screens.over.clone()), ..default() }, extension: Vehicle::new(&shared, Vec4::ZERO) });
     let glass = mats.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, clearcoat: 0.5, ..default() }, extension: Vehicle::new(&shared, Vec4::X) });
-    commands.insert_resource(Models { parts, body: MeshMaterial3d(body), glass: MeshMaterial3d(glass) });
+    commands.insert_resource(Models { parts, body: MeshMaterial3d(body), glass: MeshMaterial3d(glass), print: MeshMaterial3d(print) });
 }
