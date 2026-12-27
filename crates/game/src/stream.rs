@@ -252,7 +252,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         b.glow = to_mesh(p.glow);
         b.lamps = p.lamps;
         b.inst = p.inst;
-        b.cover = Some(t.cover.clone());
+        b.cover = Some(footing(&t.cover));
     }
     b.signs = to_mesh(c.signs);
     b.letters = to_mesh(c.letters);
@@ -503,4 +503,24 @@ fn far_ground(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, mut meshes
             }
         }
     }
+}
+
+/// 건물 발치 두 칸은 바로 앞의 바닥을 이어받는다. 벽 아래로 다른 바닥이 새어 보이지 않는다.
+fn footing(c: &[u8]) -> Vec<u8> {
+    let n = 256usize;
+    let mut out = c.to_vec();
+    for _ in 0..2 {
+        let old = out.clone();
+        for (k, v) in out.iter_mut().enumerate().filter(|(_, v)| **v & 128 != 0) {
+            let (i, j) = ((k % n) as i32, (k / n) as i32);
+            for (x, z) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)] {
+                let (a, b) = (i + x, j + z);
+                if (0..n as i32).contains(&a) && (0..n as i32).contains(&b) && old[b as usize * n + a as usize] & (128 | 32) == 0 {
+                    *v = old[b as usize * n + a as usize];
+                    break;
+                }
+            }
+        }
+    }
+    out
 }

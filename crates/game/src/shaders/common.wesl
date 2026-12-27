@@ -149,9 +149,16 @@ fn street_mirror(w: World, p: vec3<f32>, h: f32, N: vec3<f32>, R: vec3<f32>, r: 
     let t = select(select(16.0, 32.0, N.y > 0.85), 26.0 / max(dot(f, n), 0.10), flat_); let hit = gp + f * t; let u = select(atan2(f.x, f.y) * 16.0 + dot(gp, vec2(0.5, 0.5)), dot(hit, vec2(n.y, -n.x)), flat_); let face_ = select(-f, -n, flat_);
     let v = h + R.y / l * t; let dist = length(p - view.world_position); let fine = (1.0 - smoothstep(60.0, 260.0, dist)) * (1.0 - smoothstep(0.10, 0.26, r)); let wetup = N.y > 0.85; let soft = 0.4 + r * 14.0 + dist * 0.006 + select(0.0, 5.0, wetup);
     let b = u / 21.0 + 0.35 * sin(u * 0.05); let id = floor(b); let q = hash2(vec2(id, floor(dot(gp, n) / 90.0) + 3.0)); let top = 9.0 + 58.0 * q.x * q.x; let k = floor(q.y * 5.0);
-    var c = vec3(0.46, 0.43, 0.38); if k == 1.0 { c = vec3(0.30, 0.155, 0.11); } else if k == 2.0 { c = vec3(0.60, 0.59, 0.56); } else if k == 3.0 { c = vec3(0.12, 0.17, 0.20); } else if k == 4.0 { c = vec3(0.33, 0.33, 0.33); }
+    var c = vec3(0.44, 0.425, 0.395); if k == 1.0 { c = vec3(0.27, 0.165, 0.125); } else if k == 2.0 { c = vec3(0.60, 0.59, 0.56); } else if k == 3.0 { c = vec3(0.12, 0.17, 0.20); } else if k == 4.0 { c = vec3(0.33, 0.33, 0.33); }
     if wetup { c = mix(vec3(dot(c, vec3(0.333))), c, 0.30); } // 젖은 바닥은 색보다 밝기만 비춘다
     let win = band(u / 3.1, 0.2, 0.8, 0.10 + soft / 9.0) * band(v / 3.7, 0.28, 0.82, 0.10 + soft / 9.0); c = mix(c * 0.62, mix(c, vec3(0.045, 0.055, 0.065), win), fine * select(1.0, 0.0, wetup));
+    @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { if fine > 0.02 && !wetup && v < 9.0 { // (그래픽 '낮음'에서는 건너뛴다) 맞은편 1층의 유리와 간판 띠, 가로수, 지나는 차
+        let bay = floor(u / 4.2); let hb = hash2(vec2(bay, id + 3.0)); let e = 0.10 + soft * 0.4; let g = 1.0 - smoothstep(3.9 - e, 3.9 + e, v); let pier = band(u / 4.2, 0.0, 0.08, e / 4.2);
+        var gc = mix(vec3(0.045, 0.05, 0.055), vec3(0.30, 0.29, 0.27), pier); let sg = smoothstep(3.0 - e, 3.0 + e, v); gc = mix(gc, mix(vec3(0.62), vec3(hb.x, hash2(vec2(bay, 41.0))) * 0.5, step(0.35, hb.y)), sg); c = mix(c, gc, g * fine);
+        let tu = u / 7.4; let ti = floor(tu); let th = hash2(vec2(ti, 11.0)); let q2 = vec2((fract(tu) - 0.5) * 7.4 + (th.x - 0.5) * 1.6, v - 5.0 - th.y); let l = length(q2 * vec2(1.0, 0.85)) + (vnoise(vec2(u, v) * 1.7) - 0.5) * 1.5; let leaf = (1.0 - smoothstep(2.0 - e, 2.0 + e, l)) * step(0.25, th.y) * (1.0 - 0.75 * smoothstep(2.4, 2.8, w.season));
+        c = mix(c, mix(vec3(0.045, 0.070, 0.026), vec3(0.22, 0.125, 0.030), smoothstep(1.4, 1.9, w.season)) * (0.6 + 0.9 * vnoise(vec2(u, v) * 3.1)), leaf * fine); c = mix(c, vec3(0.06, 0.05, 0.04), step(0.25, th.y) * (1.0 - smoothstep(0.10, 0.10 + e, abs(q2.x))) * step(v, 4.6) * fine);
+        let cu = u / 6.4; let ch = hash2(vec2(floor(cu), 29.0)); let cx = abs(fract(cu) - 0.5) * 6.4; let car = (1.0 - smoothstep(2.1, 2.1 + e, cx)) * (1.0 - smoothstep(0.85, 0.85 + e, v)) + (1.0 - smoothstep(1.2, 1.2 + e, cx + max(v - 0.9, 0.0))) * (1.0 - smoothstep(1.4, 1.4 + e, v)); c = mix(c, vec3(0.03 + 0.62 * step(0.45, ch.y) * ch.y), clamp(car, 0.0, 1.0) * step(ch.x, 0.45) * fine);
+    } }
     let L = lights.directional_lights[0].direction_to_light; let lit = max(dot(L.xz, face_), 0.0) * smoothstep(top * 0.10, top * 0.45, v + 6.0 * (q.y - 0.5)); let wall = c * (w.sun * lit * 0.318 + w.amb * (0.42 + 0.25 * smoothstep(0.0, top, v)) + w.sun * 0.012);
     let road = vec3(0.080, 0.080, 0.082) * (w.sun * max(L.y, 0.0) * 0.318 * 0.45 + w.amb * 0.6); let low = smoothstep(soft * 0.5, -soft * 0.5, v);
     return vec4(mix(wall, road, low), max(smoothstep(top + soft, top - soft, v), low)) * vec4(vec3(1.0), 1.0);
@@ -165,6 +172,8 @@ fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ: f32, high: f32) -> 
     q.specular_occlusion = min(q.specular_occlusion, occ);
     // 고른 주변광은 비스듬한 면을 하늘보다 희게 만든다: 흐린 날과 밤에는 그 몫을 빼고 실제 하늘을 비춘다
     let k = max(clamp((w.cloud - 0.35) / 0.65, 0.0, 1.0), w.night);
+    if high > -50.0 { // 볕 든 벽과 길이 되비추는 따뜻한 빛: 건물 사이 그늘이 푸르게 가라앉지 않는다
+        q.material.emissive = vec4(q.material.emissive.rgb + c * (1.0 - m) * w.sun * vec3(1.0, 0.97, 0.93) * 0.019 * w.town * (1.0 - k) * min(vec3(occ), q.diffuse_occlusion) * q.material.base_color.a, 1.0); }
     let shiny = w.town * (1.0 - k) * max(1.0 - smoothstep(0.24, 0.42, q.material.perceptual_roughness), step(0.01, q.material.clearcoat));
     let room = high < -50.0; // 실내에는 거리가 비치지 않는다
     if shiny > 0.01 && !room {

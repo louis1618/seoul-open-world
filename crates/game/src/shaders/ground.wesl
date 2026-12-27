@@ -22,7 +22,6 @@ fn lay(k: u32, season: f32) -> Lay {
         case 17u: { l.c = vec3(0.44, 0.35, 0.245); l.layer = 4; l.scale = 0.2; }
         case 18u: { l.c = vec3(0.23, 0.205, 0.18); l.layer = 7; l.scale = 0.3; }
         case 19u: { l.c = vec3(0.155, 0.125, 0.115); l.layer = 0; l.scale = 0.33; }
-        case 20u: { l.c = vec3(0.30, 0.29, 0.27); l.layer = 7; }
         default: { l.c = vec3(0.190, 0.187, 0.180); l.layer = 0; l.scale = 0.30; }
     }
     return l;
@@ -37,6 +36,7 @@ fn canopy(p: vec2<f32>, w: World, fine: f32) -> vec4<f32> {
     let h = vnoise(p / 7.5) * 0.6 + vnoise(p / 17.0 + 3.0) * 0.4; let t = vnoise(p / 24.0 + 8.0); let mixp = smoothstep(0.42, 0.62, fbm(p / 90.0));
     let k = w.season + (t - 0.5) * 0.5; let green = mix(vec3(0.090, 0.130, 0.042), vec3(0.046, 0.088, 0.027), clamp(k, 0.0, 1.0)); let red = mix(vec3(0.150, 0.085, 0.036), vec3(0.165, 0.128, 0.045), t);
     var c = mix(mix(green, red, smoothstep(1.35, 1.95, k) * (0.45 + 0.4 * h)), vec3(0.112, 0.098, 0.082), smoothstep(2.4, 2.8, k)); c = mix(c, vec3(0.030, 0.062, 0.027), mixp * 0.8);
+    c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.76);
     return vec4(c * 0.66 * mix(1.0, 0.45 + 1.1 * h, fine) * (0.8 + 0.4 * t), h);
 }
 @fragment
@@ -50,7 +50,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         c = l.c; rough = l.rough; green = 1.0; layer = l.layer; scale = l.scale; wood = smoothstep(0.003, 0.012, slope);
         if wp.y < 1.2 { c = vec3(0.045, 0.062, 0.062); rough = 0.25; wood = 0.0; }
     } else {
-        let size = vec2<i32>(textureDimensions(cover)); let jit = (vec2(vnoise(gp * 0.55), vnoise(gp * 0.55 + 31.0)) - 0.5) * 1.1 * select(0.0, 1.0, ext.w < 0.5);
+        let size = vec2<i32>(textureDimensions(cover)); let jit = (vec2(vnoise(gp * 0.55), vnoise(gp * 0.55 + 31.0)) - 0.5) * mix(1.1, 0.30, w.town) * select(0.0, 1.0, ext.w < 0.5);
         let q = (gp - ext.xy) / ext.z - 0.5 + jit; let i = floor(q); let f = smoothstep(vec2(0.0), vec2(1.0), fract(q));
         // 바위산: 화강암이 드러난 곳 사이사이를 숲이 메운다
         let tors = 1.0 - smoothstep(0.54, 0.60, fbm(gp / 21.0) * 0.62 + 0.38 * vnoise(gp * vec2(0.13, 0.05)));
@@ -67,7 +67,9 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     }
     let flag = pave(gp, vec2(0.6, 0.3)); slab = smoothstep(0.42, 0.58, slab);
     let dx = dpdx(gp) * scale; let dy = dpdy(gp) * scale;
-    let t = texg(layer, gp * scale, dx, dy); let t2 = texg(layer, gp.yx * scale * 0.23 + 0.37, dx.yx * 0.23, dy.yx * 0.23);
+    var t = texg(layer, gp * scale, dx, dy); var t2 = texg(layer, gp.yx * scale * 0.23 + 0.37, dx.yx * 0.23, dy.yx * 0.23);
+    // 풀 사진의 얼룩덜룩한 색은 누르고 결만 쓴다
+    t = mix(t, vec3(dot(t, vec3(0.333))), 0.70 * green); t2 = mix(t2, vec3(dot(t2, vec3(0.333))), 0.85 * green);
     c *= mix(vec3(1.0), t, 0.35 + 0.4 * near) * mix(vec3(1.0), t2, 0.5);
     c *= 0.72 + 0.56 * fbm(gp * 0.021); c = mix(c, c * vec3(1.18, 1.02, 0.72), green * smoothstep(0.45, 0.75, fbm(gp * 0.06 + 9.0)) * 0.7);
     c = mix(c, flag.c * 1.10, slab); rough = mix(rough, 0.98, slab);

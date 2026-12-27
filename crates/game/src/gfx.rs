@@ -328,7 +328,8 @@ pub fn mips(mut px: Vec<u8>, mut n: usize, mut h: usize, srgb: bool, mask: bool)
         // 잎처럼 잘라 내는 그림은 멀어져도 숱이 그대로이게, 네 칸마다 남는 넓이를 원본과 맞춘다
         if mask && m >= 8 {
             for c in 0..8 {
-                let (mut lo, mut hi) = (0.5f32, 6.0f32);
+                // 겨울 가지처럼 성긴 그림은 부풀리면 점으로 뭉친다
+                let (mut lo, mut hi) = (0.5f32, if full[c] < 0.20 { 1.15 } else { 6.0f32 });
                 for _ in 0..12 {
                     let k = (lo + hi) * 0.5;
                     if cover(&q, m, c, CUT / k) < full[c] { lo = k } else { hi = k }

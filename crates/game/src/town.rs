@@ -212,6 +212,34 @@ fn live(time: Res<Time>, map: Res<Map>, roads: Res<Roads>, tiles: Res<Tiles>, co
                 }
             }
         }
+        // 구경거리 앞에 모인 사람들: 사진을 찍거나 둘러서서 이야기한다
+        if (7.0..23.0).contains(&clim.hour) {
+            for (i, s) in SIGHTS.iter().enumerate() {
+                let c = Vec2::from(map.0.from_latlon(s.0, s.1));
+                if c.distance(Vec2::new(e.x, e.z)) > 150.0 {
+                    continue;
+                }
+                let mut r = Rng::new(i as u64 * 71 + 9);
+                let mut left = s.4;
+                while left > 0 {
+                    // 한 무리는 한 명에서 네 명
+                    let n = (1 + r.below(4)).min(left);
+                    left -= n;
+                    let g = c + Vec2::new(r.range(-1.0, 1.0) * s.3, r.range(-0.6, 0.6) * s.3);
+                    let watch = r.chance(0.55);
+                    for k in 0..n {
+                        let a = k as f32 / n as f32 * std::f32::consts::TAU + r.range(-0.4, 0.4);
+                        let q = g + Vec2::new(a.sin(), -a.cos()) * if n > 1 { 0.62 } else { 0.0 };
+                        let f = col.0.ground(q.x, q.y, map.0.height(q.x, q.y) + 0.8);
+                        if matches!(f.surface, Surface::Road | Surface::Water | Surface::Roof) || col.0.push_out(q.x, q.y, f.y, 1.7, 0.3).is_some() {
+                            continue;
+                        }
+                        let yaw = if watch || n == 1 { s.2.to_radians() + r.range(-0.35, 0.35) } else { a + std::f32::consts::PI };
+                        town.posts.push(Post { pos: Vec3::new(q.x, f.y, q.y), yaw, sit: false });
+                    }
+                }
+            }
+        }
         if !town.parks.is_empty() && picnic(&clim) {
             for q in town.parks.iter().filter(|q| q.at.distance(Vec2::new(e.x, e.z)) < 500.0) {
                 for (at, yaw, k) in &q.spots {
@@ -230,6 +258,22 @@ fn live(time: Res<Time>, map: Res<Map>, roads: Res<Roads>, tiles: Res<Tiles>, co
     town.crowd.step(dt, &roads.0, &col.0, &sc, &danger, &town.posts, r);
     town.cost += (t0.elapsed().as_secs_f32() - town.cost) * 0.05;
 }
+/// 사람이 모이는 자리: 위도, 경도, 바라보는 쪽(도), 퍼진 반지름(m), 사람 수
+const SIGHTS: [(f64, f64, f32, f32, u32); 13] = [
+    (37.57272, 126.97691, 0.0, 9.0, 22),
+    (37.57082, 126.97695, 0.0, 8.0, 12),
+    (37.57555, 126.97690, 0.0, 12.0, 18),
+    (37.56922, 126.97800, 100.0, 9.0, 12),
+    (37.56972, 126.98372, 20.0, 6.0, 6),
+    (37.56565, 126.97780, 0.0, 16.0, 16),
+    (37.56700, 127.00950, 60.0, 14.0, 14),
+    (37.55125, 126.98820, 0.0, 9.0, 14),
+    (37.55560, 126.92330, 200.0, 8.0, 12),
+    (37.49820, 127.02720, 20.0, 8.0, 12),
+    (37.51180, 127.05920, 0.0, 12.0, 12),
+    (37.51300, 127.10200, 0.0, 12.0, 12),
+    (37.56370, 126.98510, 90.0, 10.0, 14),
+];
 fn picnic(c: &Climate) -> bool {
     c.season != 3 && c.now[2] < 0.2 && c.now[3] < 0.2 && c.now[0] < 18.0 && (10.0..22.5).contains(&c.hour)
 }
@@ -433,6 +477,11 @@ fn show_folk(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
         f.turn = seoul_sim::wrap(f.turn + seoul_sim::wrap(c.yaw - f.turn) * (1.0 - (-dt * 8.0).exp()));
         b.pos = c.pos.as_dvec3();
         b.rot = Quat::from_rotation_y(-f.turn);
+        // 눈앞을 가로막는 사람은 그리지 않는다
+        let near = eye - b.pos;
+        if near.x.hypot(near.z) < 0.6 && (0.0..2.4).contains(&near.y) {
+            b.pos.y -= 60.0;
+        }
         let phone = matches!(c.doing, Doing::Stand | Doing::Wait) && c.look % 5 < 3 && !wet;
         // 멀리 있는 사람은 몇 프레임에 한 번만 움직인다
         let skip = if d > 90.0 { 3 } else if d > 45.0 { 2 } else { 1 };

@@ -29,7 +29,7 @@ impl Weather {
     /// 목표값: 안개, 구름, 비, 눈
     fn target(self) -> [f32; 4] {
         match self {
-            Weather::Clear => [2.0, 0.30, 0.0, 0.0],
+            Weather::Clear => [2.7, 0.30, 0.0, 0.0],
             Weather::Cloudy => [5.0, 0.86, 0.0, 0.0],
             Weather::Dust => [34.0, 0.10, 0.0, 0.0],
             Weather::Rain => [22.0, 1.0, 1.0, 0.0],

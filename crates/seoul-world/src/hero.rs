@@ -158,7 +158,7 @@ pub fn scene(c: &Ctx, m: &mut PropMesh) {
                 signs::letters(&mut m.letters, g, south(add(p, [0.0, 1.735 + i as f32 * 0.0190]), y + 10.1 - i as f32 * 0.66), 0.60, &ch.to_string(), black(11), 0.0, 1);
             }
         } else {
-            signs::letters(&mut m.letters, g, south(add(p, [0.0, 5.62]), y + 2.35), 1.05, "세 종 대 왕", black(1), 0.0, 1);
+            signs::letters(&mut m.letters, g, south(add(p, [0.0, 5.62]), y + 2.42), 0.84, "세 종 대 왕", black(1), 0.0, 1);
         }
     }
     if let Some(p) = here(c.t, PAVILION[0], PAVILION[1]) {

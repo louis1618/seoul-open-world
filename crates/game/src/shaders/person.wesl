@@ -15,6 +15,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         if ((tag >> 3u) & 3u) != 0u { c = mix(c, b * (0.45 + lum * 2.2), vin.color.r * vin.color.g * 0.88); }
         q.material.base_color = vec4(c, um); q.material = q.material; q.material.perceptual_roughness = mix(0.52, 0.86, vin.color.r); q.material.reflectance = vec3(mix(0.42, 0.3, vin.color.r));
         q.material.base_color = alpha_discard(q.material.flags, q.material.alpha_cutoff, q.material.base_color);
+        let g0 = dot(q.material.base_color.rgb, vec3(0.3, 0.59, 0.11)); q.material.base_color = vec4(mix(q.material.base_color.rgb, vec3(g0) * vec3(1.06, 1.0, 0.93), (1.0 - vin.color.r) * 0.26), q.material.base_color.a);
     } else if kind == 1 { c = select(vec3(0.80, 0.82, 0.84), vec3(0.02), ((tag >> 8u) & 1u) != 0u); q.material.base_color = vec4(c, 1.0); q.material.perceptual_roughness = 0.9; }
     else { c = coat[(tag >> 5u) & 7u]; q.material.base_color = vec4(c * (0.8 + 0.3 * vnoise(vec2(vin.world_position.y * 30.0, gp.x * 14.0))), 1.0); q.material.perceptual_roughness = 0.48; }
     let N = q.N; let base = q.material.base_color.rgb;

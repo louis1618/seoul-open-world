@@ -10,9 +10,9 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let pine = kind == 3;
     let r = hash1(floor(vin.uv * 64.0) + floor(seed * 99.0));
     // 0 느티나무 1 벚나무 2 은행나무 3 소나무
-    var spring = vec3(0.125, 0.185, 0.050); var summer = vec3(0.065, 0.135, 0.032); var fall = mix(vec3(0.36, 0.13, 0.035), vec3(0.42, 0.24, 0.04), seed);
-    if kind == 1 { spring = mix(vec3(0.80, 0.56, 0.60), vec3(0.90, 0.74, 0.76), t.b); fall = mix(vec3(0.42, 0.07, 0.03), vec3(0.45, 0.20, 0.04), seed); }
-    if kind == 2 { summer = vec3(0.095, 0.165, 0.038); fall = mix(mix(vec3(0.52, 0.315, 0.012), vec3(0.42, 0.305, 0.028), seed), vec3(0.27, 0.27, 0.035), smoothstep(0.55, 0.95, t.b) * 0.45); }
+    var spring = vec3(0.125, 0.185, 0.050); var summer = vec3(0.065, 0.135, 0.032); var fall = mix(vec3(0.30, 0.130, 0.048), vec3(0.37, 0.235, 0.058), seed);
+    if kind == 1 { spring = mix(vec3(0.80, 0.56, 0.60), vec3(0.90, 0.74, 0.76), t.b); fall = mix(vec3(0.32, 0.080, 0.042), vec3(0.37, 0.190, 0.055), seed); }
+    if kind == 2 { summer = vec3(0.095, 0.165, 0.038); fall = mix(mix(vec3(0.49, 0.325, 0.030), vec3(0.40, 0.310, 0.045), seed), vec3(0.27, 0.27, 0.035), smoothstep(0.55, 0.95, t.b) * 0.45); }
     let k = w.season + (seed - 0.5) * 0.35;
     var c = mix(mix(spring, summer, clamp(k, 0.0, 1.0)), fall, smoothstep(1.35, 1.95, k));
     if pine { c = vec3(0.038, 0.082, 0.034) * (0.85 + 0.4 * seed); }

@@ -1077,7 +1077,10 @@ fn dress_up(mut commands: Commands, time: Res<Time>, o: Res<Origin>, models: Res
             b.rot = q;
         }
     }
-    bv.set_if_neq(vis(!p.ghost));
+    // 카메라가 몸속으로 들어오면 몸을 감춘다
+    let gap = cam.pos - b.pos;
+    let clash = p.mode == Mode::Walk && cam.view < 0.05 && gap.x.hypot(gap.z) < 0.45 && (0.0..2.2).contains(&gap.y);
+    bv.set_if_neq(vis(!p.ghost && !clash));
     if let Ok((mut t, mut v)) = tf.get_mut(mine.umbrella) {
         v.set_if_neq(vis(held && !p.ghost));
         if held {

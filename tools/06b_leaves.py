@@ -56,19 +56,24 @@ def pine(_):
             for k in range(120): t = q.random(); b = a+(1 if q.random() < .5 else -1)*(.30+.75*q.random()); l = W*(.045+.03*q.random()); x, y = x0+(x1-x0)*t, y0+(y1-y0)*t; v = .22+.62*q.random(); p.d.line([(x, y), (x+math.cos(b)*l, y+math.sin(b)*l)], fill=(int(v*255), 0, int(q.random()*255), 255), width=4)
     return p.im
 def clump(bare):
-    """중간 거리에서 쓰는 잎 뭉치: 잔가지 여러 개가 겹친 2.5 m 크기"""
+    """중간 거리에서 쓰는 잎 뭉치: 잔가지 여러 개가 겹친 2.5 m 크기. 테두리는 들쭉날쭉하고 사이로 하늘이 비친다"""
     p = Pen(7); q = p.q; tips = []
-    def go(x, y, a, l, w, n):
-        ex, ey = x+math.cos(a)*l, y+math.sin(a)*l; p.twig((x, y), (ex, ey), w, w*.7, .32); tips.append((ex, ey)); tips.append(((x+ex)/2, (y+ey)/2))
-        if n: 
-            for s in (-1, 1): go(ex, ey, a+s*(.25+.4*q.random()), l*(.66+.2*q.random()), w*.66, n-1)
-    for b in range(5): go(W/2, W*.99, -math.pi/2+(b-2)*.42+q.normal(0, .08), W*.185, 13, 5)
+    def go(x, y, a, l, w, n, sh):
+        ex, ey = x+math.cos(a)*l, y+math.sin(a)*l
+        if not (W*.07 < ex < W*.93 and W*.06 < ey): return
+        k = 5 if bare else 2; p.twig((x, y), (ex, ey), max(w, k), max(w*.7, k), .32); tips.append((ex, ey, sh)); tips.append(((x+ex)/2, (y+ey)/2, sh-.06))
+        if n:
+            for s in (-1, 1):
+                if q.random() < .90: go(ex, ey, a+s*(.20+.46*q.random()), l*(.62+.26*q.random()), w*.66, n-1, sh+q.normal(0, .035))
+    for b in range(7): go(W/2, W*.99, -math.pi/2+(b-3)*.33+q.normal(0, .07), W*(.215+.06*q.random()-.012*abs(b-3)), 13, 5, q.normal(0, .10))
     if bare: return p.im
     for layer in range(3):
         for i in q.permutation(len(tips)):
-            for j in range(16):
-                x, y = tips[i][0]+q.normal(0, W*.030), tips[i][1]+q.normal(0, W*.030); l = W*(.016+.009*q.random())
-                if 6 < x < W-6-l and 6 < y < W-6-l: p.leaf(x, y, q.random()*math.tau, l, l*.42, .30+.17*layer+.26*q.random()-.10*(y/W-.5), q.random(), OVAL, False)
+            if q.random() < .22: continue
+            x0, y0, sh = tips[i]
+            for j in range(4):
+                x, y = x0+q.normal(0, W*.017), y0+q.normal(0, W*.017); l = W*(.021+.012*q.random())
+                if W*.02 < x < W*.98 and W*.02 < y < W*.98: p.leaf(x, y, q.random()*math.tau, l, l*(.30+.22*q.random()), .26+.18*layer+.24*q.random()+sh-.22*(y/W-.4), q.random(), OVAL, False)
     return p.im
 def far(kind, bare):
     """먼 나무 한 그루: 잎 뭉치가 모인 덩어리. 위가 밝고 아래와 속이 어둡다"""
