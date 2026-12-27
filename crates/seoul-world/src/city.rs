@@ -2,6 +2,7 @@
 //!
 //! 정점 색: r=(종류*8+부위)/255, g=난수, b=높이/2/255, a=벽 길이*2/255. uv=(벽 중심에서 옆으로 m, 바닥에서 위로 m)
 use crate::{data::*, mesh::*, shine::Light, signs::{self, Face, Ink, Pen}, util::*};
+use crate::clutter::{Item, Side, Strew};
 
 pub const WALL: u8 = 0;
 pub const SHOP: u8 = 1;
@@ -34,6 +35,8 @@ pub struct CityMesh {
     /// 가게 앞의 유리 자리: shops와 차례가 같고 한 칸에 꼭짓점이 네 개씩이다
     pub bays: MeshBuf,
     pub shops: Vec<Bay>,
+    /// 가게 앞과 골목에 놓인 물건
+    pub items: Vec<Item>,
 }
 /// 가까이 가면 진짜 물건이 든 방을 놓는 가게 한 칸.
 #[derive(Clone, Copy, Debug)]
@@ -74,6 +77,23 @@ fn layout(w: &World, style: u8, h: f32, shop: bool) -> Layout {
         n = n.max(1.0);
     }
     Layout { gf, fh: (up / n.max(1.0)).max(1.8), floors: n, gtype: if swap { 1 } else { r[36] as u8 }, y0: r[5], y1: r[6] }
+}
+
+/// 벽에서 창과 문을 비킨 자리 가운데 u에 가장 가까운 곳. facade.wesl의 칸 나누기와 같은 식이다.
+fn gap(w: &World, b: &Building, len: f32, u: f32, ground: bool) -> f32 {
+    let r = &w.looks.rows[b.style as usize];
+    let (e, cw) = if ground && r[36] == 1.0 {
+        (0.0, 4.6)
+    } else {
+        let tight = len - 2.0 * r[37] < r[2] * 0.8;
+        if tight && r[37] > 0.7 {
+            return u;
+        }
+        (if tight { 0.0 } else { r[37] }, r[2])
+    };
+    let wide = len - 2.0 * e;
+    let cw = wide / (wide / cw).round().max(1.0);
+    (((u + len * 0.5 - e) / cw).round() * cw + e - len * 0.5).clamp(-len * 0.5 + 0.3, len * 0.5 - 0.3)
 }
 
 struct Wall {
@@ -255,6 +275,8 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, busy: f32, 
                 }
             }
         }
+        let open = named.clone();
+        rooms(b, &fronts, &mut m.shops);
         for (at, bay, trade) in named {
             let q = &fronts[at];
             // 불 켠 가게 창: 편의점과 옷가게는 희고, 밥집과 카페는 누렇다
@@ -268,7 +290,10 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, busy: f32, 
             };
             m.lit.push(Light { p: [f.at[0], f.at[2]], y: 1.5, n: q.out, rgb: c.map(|v| v * sw * 1.9) });
             let k = 2 + bay % 4 / 2;
-            let more = (trade as u32 * [1, 16][bay % 2]) as f32 / 255.0;
+            // 방을 놓을 자리가 없는 모퉁이 칸은 유리에 시트지를 붙인다 (13): 가까이서 그림 방이 드러나지 않게
+            let film = q.bays.is_some_and(|k| m.shops[k + bay].deep == 0.0) && trade != 12;
+            let code = if film { 13 } else { trade as u32 };
+            let more = (code * [1, 16][bay % 2]) as f32 / 255.0;
             let g = q.groups[bay / 4];
             if w.uv1[g[0]][0] >= 1.0 {
                 w.col[g[0]..g[1]].iter_mut().for_each(|c| c[k] += more);
@@ -279,9 +304,20 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, busy: f32, 
                 m.shops[first + bay].trade = trade;
             }
         }
-        rooms(b, &fronts, &mut m.shops);
-        if matches!(b.kind, 0 | 1 | 2) && !b.hero {
-            clutter(w, b, &lay, &backs, &mut rng);
+        let own = Rng::new((b.pts[0][0] * 64.0) as u64 ^ ((b.pts[0][1] * 64.0) as u64) << 22 ^ 0x5EED);
+        let mut strew = Strew { w: world, t, rng: own, list: &mut m.items };
+        let side = |q: &Wall, a: f32, z: f32| Side { mid: add(q.l, mul(sub(q.r, q.l), (a + z) * 0.5)), right: norm(sub(q.r, q.l)), out: q.out, half: q.len * (z - a) * 0.5 };
+        if b.kind < 6 && !b.hero {
+            for (at, i, trade) in &open {
+                let (q, n) = (&fronts[*at], bays(fronts[*at].len) as f32);
+                strew.shop(&side(q, *i as f32 / n, (*i as f32 + 1.0) / n), *trade, b.base, busy);
+            }
+        }
+        if matches!(b.kind, 0..=2) && !b.hero {
+            for q in backs.iter().take(8) {
+                strew.back(&side(q, 0.0, 1.0), b.kind, b.base, b.height, busy, |u| gap(world, b, q.len, u, true));
+            }
+            clutter(w, b, &lay, &backs, &mut rng, &mut strew);
         }
     }
     marks(&mut m.letters, world, b, &lay, &fronts, &ends, top, detail);
@@ -644,9 +680,11 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
             }
             // 유리에 오려 붙인 글자: 눈높이 아래, 문이 아닌 쪽
             if let Some(list) = decals(x.trade) && sw * span as f32 > 3.0 && rng.chance(0.62) {
-                let side = if x.trade == 1 { 0.6 } else { -0.6 };
+                // 문과 살을 피해 넓은 유리 한 장의 가운데에 붙인다 (facade.wesl의 살 나누기와 같은 식)
+                let glass = sw - 0.32 - 1.12;
+                let side = (sw * 0.5 - 0.16 - glass / (glass / 1.5).round().max(1.0) * 0.5) * if x.trade == 1 { 1.0 } else { -1.0 };
                 let word = list[rng.below(list.len() as u32) as usize];
-                let em = rng.range(0.13, 0.24);
+                let em = rng.range(0.13, 0.24).min(1.25 / g.width(word, 0).max(1.0));
                 let k = Ink { bg: [0; 3], ink: [0u8, 0, 0, 5, 2][rng.below(5) as usize], font: [0u8, 1, 2, 5][rng.below(4) as usize], glow: signs::DARK, seed: rng.f() };
                 signs::words(pen.l, g, &q.face((i as f32 + 0.5) * sw - q.len * 0.5 + side, b.base + rng.range(0.95, 1.45), -0.24), em, word, k);
             }
@@ -855,7 +893,7 @@ fn marks(s: &mut MeshBuf, w: &World, b: &Building, lay: &Layout, fronts: &[Wall]
 }
 
 /// 낮은 건물 옆과 뒤의 실외기, 가스관, 빗물 홈통.
-fn clutter(w: &mut MeshBuf, b: &Building, lay: &Layout, backs: &[Wall], rng: &mut Rng) {
+fn clutter(w: &mut MeshBuf, b: &Building, lay: &Layout, backs: &[Wall], rng: &mut Rng, near: &mut Strew) {
     let pipe = |w: &mut MeshBuf, f: Face, y0: f32, y1: f32, r: f32, c: [f32; 4]| {
         let p = [f.at[0] + f.out[0] * (r + 0.03), y0, f.at[2] + f.out[1] * (r + 0.03)];
         w.tube(p, [p[0], y1, p[2]], r, r, 4, c, false);
@@ -867,7 +905,7 @@ fn clutter(w: &mut MeshBuf, b: &Building, lay: &Layout, backs: &[Wall], rng: &mu
             pipe(w, q.face(q.len * 0.5 - 0.25, 0.0, 0.0), b.base, b.base + b.height - 0.1, 0.05, code(b.kind, METAL, b.seed, 1.0, 1.0));
         }
         if b.kind != 0 && rng.chance(0.6) {
-            let u = rng.range(-0.4, 0.4) * q.len;
+            let u = -(q.len * 0.5 - 0.35);
             pipe(w, q.face(u, 0.0, 0.0), b.low - 0.2, b.base + b.height - 1.6, 0.022, code(b.kind, TANK_Y, b.seed, 1.0, 1.0));
         }
         let n = (q.len / 3.4).floor() as i32;
@@ -878,14 +916,16 @@ fn clutter(w: &mut MeshBuf, b: &Building, lay: &Layout, backs: &[Wall], rng: &mu
                 }
                 let u = ((i as f32 + rng.range(0.25, 0.75)) / n as f32 - 0.5) * (q.len - 1.0);
                 let y = b.base + lay.gf + f as f32 * lay.fh + (lay.y0 * lay.fh - 0.75).max(0.05);
-                let p = q.face(u, y, 0.30);
+                // 가까이에서는 이 상자를 감싸는 진짜 모양을 세운다. 앞면은 그 날개 뒤에 숨는다
+                near.hang("ac", q.face(u, y - 0.055, 0.315).at, q.out, 1.0, b.base);
+                let p = q.face(u, y, 0.20);
                 let g = rng.below(256) as u8;
                 let (cs, cf) = (code(K_AC, 1, g, 1.0, 1.0), code(K_AC, 0, g, 1.0, 1.0));
-                w.block2(p.at, d, 0.41, 0.15, 0.60, cs, cs, true);
+                w.block2(p.at, d, 0.385, 0.18, 0.55, cs, cs, true);
                 // 앞면만 팬 무늬로
-                let m = q.face(u, y, 0.455);
+                let m = q.face(u, y, 0.385);
                 let at = |x: f32, h: f32| [m.at[0] + d[0] * x, y + h, m.at[2] + d[1] * x];
-                w.quad([at(-0.41, 0.0), at(0.41, 0.0), at(0.41, 0.6), at(-0.41, 0.6)], [[-0.41, 0.0], [0.41, 0.0], [0.41, 0.6], [-0.41, 0.6]], cf);
+                w.quad([at(-0.385, 0.0), at(0.385, 0.0), at(0.385, 0.55), at(-0.385, 0.55)], [[-0.41, 0.0], [0.41, 0.0], [0.41, 0.6], [-0.41, 0.6]], cf);
                 // 받침대
                 for x in [-0.3f32, 0.3] {
                     let a = q.face(u + x, y - 0.04, 0.0).at;

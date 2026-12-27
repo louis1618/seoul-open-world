@@ -2,6 +2,7 @@
 //!
 //! 좌표: x=동쪽, y=위, z=남쪽(미터). 원점은 여의도.
 pub mod city;
+pub mod clutter;
 pub mod collide;
 pub mod data;
 pub mod hanok;

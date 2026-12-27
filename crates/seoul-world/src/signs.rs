@@ -395,7 +395,7 @@ impl Pen<'_> {
             let l = (1.0 + up * up).sqrt();
             [(f.right[0] * s + f.out[0] * c) / l, up / l, (f.right[1] * s + f.out[1] * c) / l]
         };
-        let n = 14;
+        let n = 26;
         const TAU: f32 = std::f32::consts::TAU;
         for w in prof.windows(2) {
             let ((y0, q0), (y1, q1)) = (w[0], w[1]);

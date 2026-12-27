@@ -59,29 +59,39 @@ fn pick(g: &MeshBuf, ids: impl Iterator<Item = u32>, o: [f32; 3]) -> MeshBuf {
 /// 업종마다 폭 셋, 모양 한두 가지로 지어 둔 방.
 #[derive(Resource)]
 pub struct Rooms(HashMap<(u8, usize), Vec<Handle<Mesh>>>);
+/// 거리 물건의 모형 (seoul_world::clutter::NAMES 차례)과 보이는 거리.
+#[derive(Resource)]
+pub struct Goods(Vec<(Handle<Mesh>, f32)>);
 const NAMES: [&str; 12] = ["mart", "cafe", "bakery", "diner", "wear", "drug", "office", "pub", "salon", "tech", "goods", "empty"];
+/// 모형 묶음을 읽는다: 꼭짓점 하나가 20바이트다 (tools/21_shops.py, 22_clutter.py).
+fn read(meshes: &mut Assets<Mesh>, h: &serde_json::Value, b: &[u8], n: &str) -> Option<(Handle<Mesh>, f32)> {
+    let q: Vec<usize> = h["parts"].get(n)?.as_array()?.iter().map(|x| x.as_u64().unwrap() as usize).collect();
+    const SIZE: usize = 20;
+    let (o, nv, ni) = (q[0], q[1], q[2]);
+    let i = o + nv * SIZE;
+    let mut m = MeshBuf { exact: true, idx: b[i..i + ni * 4].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect(), ..default() };
+    let mut size = 0.0f32;
+    for v in b[o..i].chunks_exact(SIZE) {
+        let p = |k: usize| i16::from_le_bytes([v[k], v[k + 1]]) as f32 / 2000.0;
+        let n = |k: usize| v[k] as i8 as f32 / 127.0;
+        let u = |k: usize| u16::from_le_bytes([v[k], v[k + 1]]) as f32 / 65535.0;
+        let c = |k: usize| (v[k] as f32 / 255.0).powf(2.2);
+        size = size.max(p(0).abs()).max(p(2)).max(p(4).abs());
+        m.v([p(0), p(2), p(4)], [n(6), n(7), n(8)], [u(10), u(12)], [c(16), c(17), c(18), v[19] as f32 / 255.0]);
+        m.uv1.push([v[9] as f32 * 8.0 + v[14] as f32 / 255.0 * 3.0, v[15] as f32 / 255.0]);
+    }
+    Some((meshes.add(to_mesh(m)?), size))
+}
 pub fn load(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
+    let (h, b) = crate::models::pack("models/clutter.bin");
+    let list = seoul_world::clutter::NAMES.iter().map(|n| read(&mut meshes, &h, &b, &format!("{n}_0_0")).unwrap_or_else(|| panic!("clutter.bin에 {n}이 없다")));
+    // 작은 것은 가까이에서만 보인다
+    commands.insert_resource(Goods(list.map(|(m, s)| (m, (26.0 + 26.0 * s).min(64.0))).collect()));
     let (h, b) = crate::models::pack("models/shops.bin");
-    let mut read = |n: &str| {
-        let q: Vec<usize> = h["parts"].get(n)?.as_array()?.iter().map(|x| x.as_u64().unwrap() as usize).collect();
-        const SIZE: usize = 20;
-        let (o, nv, ni) = (q[0], q[1], q[2]);
-        let i = o + nv * SIZE;
-        let mut m = MeshBuf { exact: true, idx: b[i..i + ni * 4].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect(), ..default() };
-        for v in b[o..i].chunks_exact(SIZE) {
-            let p = |k: usize| i16::from_le_bytes([v[k], v[k + 1]]) as f32 / 2000.0;
-            let n = |k: usize| v[k] as i8 as f32 / 127.0;
-            let u = |k: usize| u16::from_le_bytes([v[k], v[k + 1]]) as f32 / 65535.0;
-            let c = |k: usize| (v[k] as f32 / 255.0).powf(2.2);
-            m.v([p(0), p(2), p(4)], [n(6), n(7), n(8)], [u(10), u(12)], [c(16), c(17), c(18), v[19] as f32 / 255.0]);
-            m.uv1.push([v[9] as f32 * 8.0 + v[14] as f32 / 255.0 * 3.0, v[15] as f32 / 255.0]);
-        }
-        Some(meshes.add(to_mesh(m)?))
-    };
     let mut all = HashMap::default();
     for (t, n) in NAMES.iter().enumerate() {
         for (k, w) in WIDTHS.iter().enumerate() {
-            all.insert((t as u8 + 1, k), (0..2).filter_map(|v| read(&format!("{n}_{}_{v}", (w * 10.0).round() as i32))).collect());
+            all.insert((t as u8 + 1, k), (0..2).filter_map(|v| Some(read(&mut meshes, &h, &b, &format!("{n}_{}_{v}", (w * 10.0).round() as i32))?.0)).collect());
         }
     }
     commands.insert_resource(Rooms(all));
@@ -164,5 +174,55 @@ pub fn open(
             Some(m) => commands.entity(*e).insert((Mesh3d(meshes.add(m)), Visibility::Inherited)),
             None => commands.entity(*e).insert(Visibility::Hidden),
         };
+    }
+}
+
+/// 한 번에 세우는 거리 물건의 수
+const HEAP: usize = 320;
+/// 가까운 거리 물건을 세우고 멀어진 것을 거둔다.
+pub fn strew(mut commands: Commands, eye: Res<Eye>, st: Res<Stream>, goods: Res<Goods>, mats: Res<Mats>, mut up: Local<HashMap<Key, Entity>>, mut last: Local<(DVec3, u64)>) {
+    let stamp = st.slots.values().filter_map(|s| s.entity).fold(0u64, |a, b| a.wrapping_add(b.to_bits().wrapping_mul(0x9E37_79B9_7F4A_7C15)));
+    if last.0.distance_squared(eye.pos) < 0.8 && last.1 == stamp {
+        return;
+    }
+    *last = (eye.pos, stamp);
+    let q = st.quality.clamp(0.4, 1.0).sqrt();
+    let mut want: Vec<(f32, Key, (i32, i32))> = vec![];
+    for (k, s) in &st.slots {
+        let Some(root) = s.entity.filter(|_| !s.items.is_empty()) else { continue };
+        let e = eye.pos - DVec3::new(k.0 as f64 * TILE as f64, 0.0, k.1 as f64 * TILE as f64);
+        if e.x < -70.0 || e.z < -70.0 || e.x > TILE as f64 + 70.0 || e.z > TILE as f64 + 70.0 {
+            continue;
+        }
+        let e = e.as_vec3();
+        for (i, x) in s.items.iter().enumerate() {
+            let far = goods.0[x.id as usize].1 * q;
+            let key = (root, i as u32);
+            let far = if up.contains_key(&key) { far + 3.0 } else { far };
+            let d = e.distance_squared(Vec3::from(x.at));
+            if d < far * far {
+                want.push((d / (far * far), key, *k));
+            }
+        }
+    }
+    want.sort_by(|a, b| a.0.total_cmp(&b.0));
+    want.truncate((HEAP as f32 * q) as usize);
+    let keep: HashSet<Key> = want.iter().map(|w| w.1).collect();
+    up.retain(|k, e| {
+        let stay = keep.contains(k);
+        if !stay {
+            commands.entity(*e).despawn();
+        }
+        stay
+    });
+    for (_, key, tile) in want {
+        if up.contains_key(&key) {
+            continue;
+        }
+        let x = st.slots[&tile].items[key.1 as usize];
+        let at = DVec3::new(tile.0 as f64 * TILE as f64 + x.at[0] as f64, x.at[1] as f64, tile.1 as f64 * TILE as f64 + x.at[2] as f64);
+        let turn = Transform::from_rotation(Quat::from_rotation_y(x.out[0].atan2(x.out[1]))).with_scale(Vec3::splat(x.scale));
+        let tag = x.seed as u32 | ((x.lift.max(0.0) * 4.0) as u32).min(255) << 8;
+        up.insert(key, commands.spawn((Mesh3d(goods.0[x.id as usize].0.clone()), mats.goods.clone(), turn, MeshTag::new(tag), WorldPos(at))).id());
     }
 }

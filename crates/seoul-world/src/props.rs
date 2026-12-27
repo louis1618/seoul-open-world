@@ -11,6 +11,8 @@ pub struct PropMesh {
     pub glow: MeshBuf,
     /// 가로등 위치 (실제 조명용).
     pub lamps: Vec<V3>,
+    /// 그물로만 그린 기둥 자리 (부딪힘)
+    pub masts: Vec<V3>,
     /// 같은 모양을 되풀이해 세우는 것들
     pub inst: Vec<Inst>,
     /// 숲 속 나무 자리: 가까이 가면 정밀한 나무로 바꿔 세운다
@@ -92,8 +94,40 @@ pub struct Ctx<'a> {
     pub o: V2,
     /// 이미 무언가 선 자리 (8 m 칸마다 자리와 반지름)
     busy: std::cell::RefCell<std::collections::HashMap<(i32, i32), Vec<(V2, f32)>>>,
+    /// 땅 위 차도의 토막 (16 m 칸마다 시작, 끝, 반폭)
+    lanes: std::collections::HashMap<(i32, i32), Vec<(V2, V2, f32)>>,
 }
-impl Ctx<'_> {
+impl<'a> Ctx<'a> {
+    pub fn new(w: &'a World, t: &'a TileData, roads: bool) -> Self {
+        let mut lanes: std::collections::HashMap<(i32, i32), Vec<(V2, V2, f32)>> = Default::default();
+        for e in t.edges.iter().filter(|e| roads && e.k <= 7 && !e.low()) {
+            let h = e.width * 0.5;
+            for q in e.pts.windows(2).filter(|q| q[0][1].is_nan() || q[1][1].is_nan()) {
+                let (a, b) = ([q[0][0], q[0][2]], [q[1][0], q[1][2]]);
+                let f = |v: f32| (v / 16.0).floor() as i32;
+                for i in f(a[0].min(b[0]) - h - 2.0)..=f(a[0].max(b[0]) + h + 2.0) {
+                    for j in f(a[1].min(b[1]) - h - 2.0)..=f(a[1].max(b[1]) + h + 2.0) {
+                        lanes.entry((i, j)).or_default().push((a, b, h));
+                    }
+                }
+            }
+        }
+        Self { w, t, o: t.origin(), busy: Default::default(), lanes }
+    }
+    /// 이 점이 어떤 차도 가장자리에서 얼마나 바깥인지(m). 차도 안이면 음수, 2 m 넘게 떨어지면 2.
+    pub fn kerb(&self, p: V2) -> f32 {
+        self.lanes.get(&((p[0] / 16.0).floor() as i32, (p[1] / 16.0).floor() as i32)).map_or(2.0, |v| {
+            v.iter().fold(2.0, |m, (a, b, h)| {
+                let d = sub(*b, *a);
+                let t = (dot(sub(p, *a), d) / dot(d, d).max(1e-4)).clamp(0.0, 1.0);
+                m.min(len(sub(p, add(*a, mul(d, t)))) - h)
+            })
+        })
+    }
+    /// 차도 안에 걸린 자리를 바깥쪽(out)으로 옮긴다. 자리가 없으면 None.
+    pub fn off_road(&self, p: V2, out: V2, gap: f32) -> Option<V2> {
+        (0..16).map(|k| add(p, mul(out, k as f32 * 0.5))).find(|q| self.kerb(*q) >= gap && self.cover(*q) & 32 == 0).filter(|q| self.inside(*q) && self.cover(*q) & 128 == 0)
+    }
     pub fn y(&self, p: V2) -> f32 {
         self.w.height(self.o[0] + p[0], self.o[1] + p[1])
     }
@@ -120,7 +154,7 @@ impl Ctx<'_> {
 /// detail: 거리 시설까지, 아니면 나무만 성글게.
 pub fn build(w: &World, t: &TileData, detail: bool) -> PropMesh {
     let mut m = PropMesh::default();
-    let c = Ctx { w, t, o: t.origin(), busy: Default::default() };
+    let c = Ctx::new(w, t, detail);
     let mut rng = Rng::new((t.tx as i64 * 7919 + t.tz as i64 * 104_729) as u64);
     if detail {
         crate::street::fixed(&c, &mut m);
@@ -166,10 +200,10 @@ fn greens(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
             }
             let (prob, h0, h1, kind) = match v & 31 {
                 1 if court => (0.36, 7.0, 13.0, if r < 0.42 { 3 } else if r < 0.5 { 1 } else { 0 }),
-                1 => (0.13, 5.0, 10.0, if r < 0.25 { 3 } else if r < 0.5 { 1 } else { 0 }),
-                7 => (0.15, 4.5, 9.0, if r < 0.4 { 3 } else { 0 }),
+                1 => (0.18, 5.0, 10.0, if r < 0.25 { 3 } else if r < 0.5 { 1 } else { 0 }),
+                7 => (0.32, 5.0, 10.5, if r < 0.4 { 3 } else { 0 }),
                 17 => (0.03, 5.0, 8.0, 0),
-                0 => (0.012, 4.0, 7.0, 0),
+                0 => (0.022, 4.0, 7.5, 0),
                 _ => (0.0, 1.0, 1.0, 0),
             };
             if a < prob && clear(c, p, 2.5) && c.w.runway_at(c.o[0] + p[0], c.o[1] + p[1]).is_none() && !near_runway(c, p) {
@@ -220,7 +254,7 @@ fn tree(c: &Ctx, m: &mut PropMesh, p: V2, h: f32, kind: u8, rng: &mut Rng, detai
     }
     let wood = c.cover(p) & 31 == 2;
     if !wood {
-        if !c.free(p, 0.9) {
+        if !c.free(p, 0.9) || detail && c.kerb(p) < 0.3 {
             return;
         }
         c.take(p, 0.7);
@@ -317,7 +351,18 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
             while s < total {
                 let (p, d, y, ground, vf) = at(s);
                 let side = if e.oneway() { 1.0 } else { alt };
-                let q = add(p, mul(right(d), side * (half + if ground { 0.7 } else { -0.15 })));
+                let mut q = add(p, mul(right(d), side * (half + if ground { 0.7 } else { -0.15 })));
+                // 곁길이나 넓어진 차로 안에는 세우지 않는다
+                if ground {
+                    match c.off_road(q, mul(right(d), side), 0.35) {
+                        Some(k) => q = k,
+                        None => {
+                            alt = -alt;
+                            s += step * 0.5;
+                            continue;
+                        }
+                    }
+                }
                 let v = c.cover(q);
                 if c.inside(q) && vf & 2 == 0 && (!ground || (v & (128 | 32) == 0) || half > 5.0 && v & 128 == 0) {
                     c.take(q, 0.8);
@@ -355,7 +400,7 @@ pub fn taxi_points(w: &World, t: &TileData, step: f32) -> Vec<V3> {
     v
 }
 fn along(w: &World, t: &TileData, step: f32, first: f32, pick: impl Fn(&Edge) -> bool, side: impl Fn(&Edge, usize) -> (f32, f32)) -> Vec<V3> {
-    let c = Ctx { w, t, o: t.origin(), busy: Default::default() };
+    let c = Ctx::new(w, t, false);
     let mut out = vec![];
     for e in t.edges.iter().filter(|e| pick(e)) {
         let rb = ribbon(w, c.o, e, 12.0);
@@ -394,7 +439,10 @@ fn signal_post(c: &Ctx, m: &mut PropMesh, e: &Edge, end: usize, at: &At, total: 
         return;
     }
     let d = if end == 1 { d } else { mul(d, -1.0) };
-    let q = add(p, mul(right(d), e.width * 0.5 + 0.6));
+    let mut q = add(p, mul(right(d), e.width * 0.5 + 0.6));
+    if ground && let Some(k) = c.off_road(q, right(d), 0.9) {
+        q = k;
+    }
     if !c.inside(q) || c.cover(q) & 128 != 0 {
         return;
     }
@@ -434,6 +482,11 @@ fn poles(c: &Ctx, m: &mut PropMesh, e: &Edge, at: &At, total: f32, rng: &mut Rng
                 prev = None;
                 continue;
             }
+        }
+        // 네거리 한가운데나 다른 골목 안에는 서지 않는다
+        if c.kerb(q) < -0.95 {
+            prev = None;
+            continue;
         }
         let y = c.y(q);
         let top = [q[0], y + 10.5, q[1]];

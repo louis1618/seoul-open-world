@@ -55,7 +55,7 @@ fn trip(name: &str, a: (f64, f64), b: (f64, f64), spec: CarSpec, grip: f32, cars
                 for tx in cx - 1..=cx + 1 {
                     if !net.has(&(tx, tz)) && let Some(q) = w.tile(tx, tz) {
                         net.insert((tx, tz), tile_edges(&w, &q));
-                        col.insert((tx, tz), Arc::new(TileCollider::new(&w, &q)));
+                        col.insert((tx, tz), Arc::new(TileCollider::new(&w, &q).plant(&seoul_world::props::build(&w, &q, true))));
                     }
                 }
             }

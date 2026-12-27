@@ -166,10 +166,10 @@ fn street_mirror(w: World, p: vec3<f32>, h: f32, N: vec3<f32>, R: vec3<f32>, r: 
     // 벽면은 26 m 앞의 나란한 건물 줄을, 둥근 차체는 둘레 16 m의 건물 줄을 비춘다
     let t = select(select(16.0, 32.0, N.y > 0.85), 26.0 / max(dot(f, n), 0.10), flat_); let hit = gp + f * t; let u = select(atan2(f.x, f.y) * 16.0 + dot(gp, vec2(0.5, 0.5)), dot(hit, vec2(n.y, -n.x)), flat_); let face_ = select(-f, -n, flat_);
     let v = h + R.y / l * t; let dist = length(p - view.world_position); let fine = (1.0 - smoothstep(60.0, 260.0, dist)) * (1.0 - smoothstep(0.10, 0.26, r)); let wetup = N.y > 0.85; let soft = 0.4 + r * 14.0 + dist * 0.006 + select(0.0, 5.0, wetup);
-    let b = u / 21.0 + 0.35 * sin(u * 0.05); let id = floor(b); let q = hash2(vec2(id, floor(dot(gp, n) / 90.0) + 3.0)); let top = 9.0 + 58.0 * q.x * q.x; let k = floor(q.y * 5.0);
+    let b = u / 21.0 + 0.35 * sin(u * 0.05); let id = floor(b); let row = floor(dot(gp, select(vec2(0.6, 0.8), n, flat_)) / 90.0) + 3.0; var q = hash2(vec2(id, row)); if !flat_ { q = mix(q, hash2(vec2(id + 1.0, row)), smoothstep(0.15, 0.85, b - id)); } let top = 9.0 + 58.0 * q.x * q.x; let k = select(4.0, floor(q.y * 5.0), flat_);
     var c = vec3(0.44, 0.425, 0.395); if k == 1.0 { c = vec3(0.27, 0.165, 0.125); } else if k == 2.0 { c = vec3(0.60, 0.59, 0.56); } else if k == 3.0 { c = vec3(0.12, 0.17, 0.20); } else if k == 4.0 { c = vec3(0.33, 0.33, 0.33); }
     if wetup { c = mix(vec3(dot(c, vec3(0.333))), c, 0.30); } // 젖은 바닥은 색보다 밝기만 비춘다
-    let win = band(u / 3.1, 0.2, 0.8, 0.10 + soft / 9.0) * band(v / 3.7, 0.28, 0.82, 0.10 + soft / 9.0); c = mix(c * 0.62, mix(c, vec3(0.045, 0.055, 0.065), win), fine * select(1.0, 0.0, wetup));
+    let win = band(u / 3.1, 0.2, 0.8, 0.10 + soft / 9.0) * band(v / 3.7, 0.28, 0.82, 0.10 + soft / 9.0); c = mix(c * 0.62, mix(c, vec3(0.045, 0.055, 0.065), win), fine * select(select(0.22, 1.0, flat_), 0.0, wetup)); // 둥근 차체에서는 창 줄이 나뭇결처럼 겹쳐 보이지 않게 옅게
     @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { if fine > 0.02 && !wetup && v < 9.0 { // (그래픽 '낮음'에서는 건너뛴다) 맞은편 1층의 유리와 간판 띠, 가로수, 지나는 차
         let bay = floor(u / 4.2); let hb = hash2(vec2(bay, id + 3.0)); let e = 0.10 + soft * 0.4; let g = 1.0 - smoothstep(3.9 - e, 3.9 + e, v); let pier = band(u / 4.2, 0.0, 0.08, e / 4.2);
         var gc = mix(vec3(0.045, 0.05, 0.055), vec3(0.30, 0.29, 0.27), pier); let sg = smoothstep(3.0 - e, 3.0 + e, v); gc = mix(gc, mix(vec3(0.62), vec3(hb.x, hash2(vec2(bay, 41.0))) * 0.5, step(0.35, hb.y)), sg); c = mix(c, gc, g * fine);

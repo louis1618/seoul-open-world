@@ -324,7 +324,7 @@ fn light(c: Res<Climate>, pupil: Res<Pupil>, mut st: ResMut<WorldState>, mut air
             ev = w[0].1 + (w[1].1 - w[0].1) * (low - w[0].0) / (w[1].0 - w[0].0);
         }
     }
-    ev -= cloud * (1.0 - night) * 1.45;
+    ev -= cloud * 1.45 * (1.0 - night);
     // 건물 사이 그늘에서는 눈이 조금 더 열린다
     let ev = ev - pupil.now * (1.0 - night) * (1.0 - cloud) + pupil.lamp * night;
     // 구름이 받는 빛
@@ -333,7 +333,9 @@ fn light(c: Res<Climate>, pupil: Res<Pupil>, mut st: ResMut<WorldState>, mut air
     let tau = Vec3::new(0.055, 0.115, 0.25) + Vec3::splat(0.004 * c.now[0]);
     let vis = smooth(-0.035, 0.02, d.y);
     st.sun = Vec3::new((-tau.x * mass).exp(), (-tau.y * mass).exp(), (-tau.z * mass).exp()) * 115_000.0 * vis + Vec3::new(0.34, 0.5, 1.0) * 1.2 * night;
-    let sky = ev.exp2() * (0.36 + 0.80 * cloud) * (1.0 - night) + 0.10 * night;
+    // 흐린 날과 비 오는 낮에는 사진기가 하늘이 거의 희게 될 만큼 연다 (젖은 길은 검어서 더)
+    let open = 1.0 + cloud * (0.30 * (1.0 - c.now[3].clamp(0.0, 1.0)) + 0.75 * c.now[2].clamp(0.0, 1.0));
+    let sky = ev.exp2() * (0.36 + 0.80 * cloud) * open * (1.0 - night) + 0.10 * night;
     st.amb = Vec3::new(0.62, 0.76, 1.0).lerp(Vec3::new(0.90, 0.96, 1.0), cloud) * sky;
     st.cloud = c.now[1];
     st.high = s;
@@ -347,16 +349,23 @@ fn light(c: Res<Climate>, pupil: Res<Pupil>, mut st: ResMut<WorldState>, mut air
             // (햇빛 색이 변하는 곡선을 따라 두 축을 함께 옮겨야 자줏빛이 돌지 않는다)
             let k = 0.032 * pupil.now * (1.0 - night) * (1.0 - cloud);
             (g.global.temperature, g.global.tint) = (k, -0.85 * k);
-            // 맑은 낮에는 볕과 그늘의 차이를 또렷하게
-            let c = if std::env::var("SEOUL_CON").is_ok() { g.midtones.contrast } else { 1.05 + 0.09 * (1.0 - night) * (1.0 - cloud) };
-            (g.shadows.contrast, g.midtones.contrast, g.highlights.contrast) = (c, c, c);
+            // 맑은 낮에는 볕과 그늘의 차이를 또렷하게. 엔진의 대비(0.5에서 곧게 벌리기)는 어두운 값을 모두 0으로 잘라
+            // 그늘이 새까매지므로, 필름처럼 0.4를 축으로 거듭제곱 곡선을 쓴다
+            if std::env::var("SEOUL_CON").is_err() {
+                let p = 1.06 + 0.12 * (1.0 - night) * (1.0 - cloud);
+                let gain = 0.4f32.powf((1.0 - p) / p);
+                let g = &mut *g;
+                for s in [&mut g.shadows, &mut g.midtones, &mut g.highlights] {
+                    (s.contrast, s.gamma, s.gain) = (1.0, 1.0 / p, gain);
+                }
+            }
         }
         if let Some(mut b) = b {
             b.intensity = if fx() >> 8 & 1 == 0 { 0.0 } else { BLOOM[0] + (BLOOM[1] - BLOOM[0]) * night };
         }
         // 하늘빛만으로는 그늘이 새파래서, 햇빛이 땅과 벽에 되비친 빛을 더한다
         let clear = (d.y.max(0.0) + 0.05) * 12800.0;
-        a.brightness = night * 3.2 + (1.0 - night) * (clear + (ev.exp2() * 1.65 - clear) * cloud);
+        a.brightness = night * 3.2 + (1.0 - night) * (clear + (ev.exp2() * 1.65 * open - clear) * cloud);
         a.color = if night > 0.5 { Color::srgb(0.90, 0.90, 1.0) } else { Color::srgb(1.0, 0.92 + 0.06 * cloud, 0.80 + 0.18 * cloud) };
     }
 }

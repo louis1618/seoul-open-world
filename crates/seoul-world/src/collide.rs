@@ -50,6 +50,27 @@ pub struct TileCollider {
     waters: Vec<Water>,
     gb: Vec<Vec<u16>>,
     gd: Vec<Vec<u16>>,
+    /// 가로수 줄기와 기둥: 자리, 반지름, 아래와 위
+    posts: Vec<(V2, f32, f32, f32)>,
+    gp: Vec<Vec<u16>>,
+}
+/// 부딪히는 거리 시설의 반지름과 높이(m).
+fn stout(name: &str) -> Option<(f32, f32)> {
+    Some(match name {
+        "lamp_hi" | "lamp_lo" => (0.14, 7.0),
+        "pole" | "pole_t" => (0.18, 9.0),
+        "stop_pole" | "bike_sign" | "cctv" | "exit_mast" => (0.09, 3.0),
+        "bollard" | "bollard_g" | "post" => (0.11, 0.85),
+        "hydrant" => (0.16, 0.8),
+        "bins" => (0.34, 1.1),
+        "cabinet" => (0.42, 1.5),
+        "cabinet_s" => (0.30, 1.2),
+        "planter" | "planter_r" => (0.50, 0.8),
+        "kiosk" | "stall" => (1.0, 2.4),
+        "shade_o" => (0.10, 3.0),
+        "phone" => (0.45, 2.2),
+        _ => return None,
+    })
 }
 fn cells(min: V2, max: V2) -> impl Iterator<Item = usize> {
     let f = |v: f32| (((v + M) / GC) as i32).clamp(0, GN as i32 - 1) as usize;
@@ -62,7 +83,7 @@ pub fn bounds(p: &[V2]) -> (V2, V2) {
 impl TileCollider {
     pub fn new(w: &World, t: &TileData) -> Self {
         let o = t.origin();
-        let mut c = TileCollider { o, cover: t.cover.clone(), blocks: vec![], decks: vec![], walks: t.sidewalks.clone(), waters: t.waters.clone(), gb: vec![vec![]; GN * GN], gd: vec![vec![]; GN * GN] };
+        let mut c = TileCollider { o, cover: t.cover.clone(), blocks: vec![], decks: vec![], walks: t.sidewalks.clone(), waters: t.waters.clone(), gb: vec![vec![]; GN * GN], gd: vec![vec![]; GN * GN], posts: vec![], gp: vec![vec![]; GN * GN] };
         for b in &t.buildings {
             if b.kind == 12 {
                 continue;
@@ -162,6 +183,29 @@ impl TileCollider {
             }
         }
         c
+    }
+    /// 가로수와 기둥을 세운다. 화면에 놓은 것과 같은 목록을 쓴다.
+    pub fn plant(mut self, m: &crate::props::PropMesh) -> Self {
+        let mut stand = |p: V2, r: f32, y: f32, h: f32| {
+            for k in cells([p[0] - r, p[1] - r], [p[0] + r, p[1] + r]) {
+                self.gp[k].push(self.posts.len() as u16);
+            }
+            self.posts.push((p, r, y - 0.5, y + h));
+        };
+        for p in &m.masts {
+            stand([p[0], p[2]], 0.15, p[1], 6.0);
+        }
+        for i in &m.inst {
+            let (r, h) = match (i.id as usize).checked_sub(crate::props::TREES as usize) {
+                None => (0.17 * i.scale.clamp(0.6, 1.8), 3.0),
+                Some(k) => match stout(crate::props::THINGS[k].0) {
+                    Some(v) => v,
+                    None => continue,
+                },
+            };
+            stand([i.at[0], i.at[2]], r, i.at[1], h);
+        }
+        self
     }
     fn cell(&self, p: V2) -> usize {
         let f = |v: f32| (((v + M) / GC) as i32).clamp(0, GN as i32 - 1) as usize;
@@ -320,6 +364,9 @@ impl Colliders {
     }
     /// 원통(반지름 r, y~y+h)이 건물에 파고든 만큼 밀어낼 벡터. 부딪히지 않으면 None.
     pub fn push_out(&self, x: f32, z: f32, y: f32, h: f32, r: f32) -> Option<V2> {
+        self.press(x, z, y, h, r, true)
+    }
+    fn press(&self, x: f32, z: f32, y: f32, h: f32, r: f32, posts: bool) -> Option<V2> {
         // 굴 속에서는 위에 선 건물에 부딪히지 않는다
         if y + h < self.world.height(x, z) - 1.2 && !self.world.brook.as_ref().is_some_and(|b| b.inside(x, z)) {
             return None;
@@ -355,12 +402,35 @@ impl Colliders {
                     }
                 }
             }
+            if posts {
+                let mut last = usize::MAX;
+                for (dx, dz) in [(0.0, 0.0), (r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r)] {
+                    let k = c.cell([p[0] + dx, p[1] + dz]);
+                    if k == last {
+                        continue;
+                    }
+                    last = k;
+                    for i in &c.gp[k] {
+                        let (q, pr, y0, y1) = c.posts[*i as usize];
+                        let d = sub(p, q);
+                        let l = len(d);
+                        if l >= r + pr || y > y1 - 0.15 || y + h < y0 {
+                            continue;
+                        }
+                        let v = mul(if l > 1e-3 { mul(d, 1.0 / l) } else { [1.0, 0.0] }, r + pr - l);
+                        if best.is_none_or(|b| len(v) > len(b)) {
+                            best = Some(v);
+                        }
+                    }
+                }
+            }
         });
         best
     }
     /// 이 점이 건물 안이나 땅속인지 (카메라, 비행기 충돌).
     pub fn solid(&self, x: f32, y: f32, z: f32) -> bool {
-        self.push_out(x, z, y, 0.1, 0.05).is_some()
+        // 가는 기둥과 나무줄기는 카메라를 막지 않는다
+        self.press(x, z, y, 0.1, 0.05, false).is_some()
     }
     /// p에서 s 쪽(해)을 볼 때 far 안의 건물에 가리는지.
     pub fn shaded(&self, p: V3, s: V3, far: f32) -> bool {

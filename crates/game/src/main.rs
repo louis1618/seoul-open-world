@@ -4,7 +4,9 @@ mod audio;
 mod beacon;
 mod dash;
 mod gfx;
+mod grass;
 mod input;
+mod lens;
 mod mapview;
 mod models;
 mod people;
@@ -65,7 +67,7 @@ fn main() {
         .insert_resource(player::new_player(&world))
         .insert_resource(stream::Col(Colliders::new(world)))
         .insert_resource(stream::Eye { pos: DVec3::new(0.0, 60.0, 0.0), vel: Vec3::ZERO })
-        .add_plugins((gfx::GfxPlugin, models::ModelsPlugin, people::PeoplePlugin, sky::SkyPlugin, stream::StreamPlugin, input::InputPlugin, player::PlayerPlugin, dash::DashPlugin, town::TownPlugin, ui::UiPlugin, mapview::MapPlugin, save::SavePlugin, audio::SoundPlugin, beacon::BeaconPlugin));
+        .add_plugins(((gfx::GfxPlugin, lens::LensPlugin, grass::GrassPlugin), models::ModelsPlugin, people::PeoplePlugin, sky::SkyPlugin, stream::StreamPlugin, input::InputPlugin, player::PlayerPlugin, dash::DashPlugin, town::TownPlugin, ui::UiPlugin, mapview::MapPlugin, save::SavePlugin, audio::SoundPlugin, beacon::BeaconPlugin));
     // 레이 트레이싱은 장면 가속 구조를 처음부터 쌓아야 해서 켤 때만 올린다
     let rays = std::env::var("SEOUL_RT").map_or(app.world().resource::<save::Save>().opts.rays, |v| v == "1");
     app.add_systems(PreStartup, rays::probe);

@@ -5,7 +5,7 @@ fn wave(p: vec2<f32>, t: f32, d: vec2<f32>, l: f32, a: f32) -> vec2<f32> {
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let wp = vin.world_position.xyz; let p = wp.xz + w.origin; let V = view.world_position - wp; let dist = length(V);
-    let brook = vin.color.r < 0.5; let t = w.time * select(0.7, 1.0, brook); let g = 0.55 + 0.9 * w.wind; let fw = max(fwidth(p.x), fwidth(p.y));
+    let brook = vin.color.r < 0.5; let t = w.time * select(0.7, 1.0, brook); let g = 0.55 + 0.9 * w.wind; let fw = max(fwidth(p.x), fwidth(p.y)); let px = dpdx(p); let py = dpdy(p);
     var n = vec2(0.0);
     if brook {
         // 얕은 개울: 바닥의 돌을 넘으며 잘게 부서지는 물결이 하류(동쪽)로 흐른다
@@ -13,11 +13,11 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         n += (vec2(vnoise(f1 + vec2(e0, 0.0)), vnoise(f1 + vec2(0.0, e0))) - vnoise(f1)) / e0 * vec2(0.050, 0.085) * near_;
         n += (vec2(vnoise(f2 + vec2(e0, 0.0)), vnoise(f2 + vec2(0.0, e0))) - vnoise(f2)) / e0 * vec2(0.035, 0.050) * near_;
     } else {
-    let warp = (vec2(vnoise(p * 0.05 + t * 0.03), vnoise(p * 0.05 + 40.0 - t * 0.02)) - 0.5) * 9.0; let q = p + warp;
-    n += wave(q, t, vec2(0.80, 0.60), 11.0, 0.028) * smoothstep(6.0, 2.0, fw);
-    n += wave(q, t, vec2(-0.35, 0.94), 6.3, 0.017) * smoothstep(3.5, 1.2, fw);
-    n += wave(q * 1.03, t, vec2(0.97, -0.24), 3.1, 0.0085) * smoothstep(1.6, 0.6, fw);
-    n += wave(q, t, vec2(0.31, 0.95), 1.45, 0.0040) * smoothstep(0.8, 0.3, fw);
+    // 바람 쪽으로 몰린 여러 갈래의 물결을 포갠다. 물결마다 센 곳과 잔 곳이 따로 떠다녀 같은 무늬가 이어지지 않는다
+    let warp = (vec2(vnoise(p * 0.021 + t * 0.02), vnoise(p * 0.021 + 40.0 - t * 0.015)) - 0.5) * 7.0 + (vec2(vnoise(p * 0.13), vnoise(p * 0.13 + 71.0)) - 0.5) * 2.2; let q = p + warp;
+    var l = 9.0; for (var i = 0; i < 8; i++) {
+        let fi = f32(i); let ang = 0.62 + (fract(fi * 0.618 + 0.35) - 0.5) * (2.3 + 0.35 * fi); let packet = smoothstep(0.25, 0.80, vnoise(p / (l * 2.4) + fi * 17.3 + vec2(t * 0.03, -t * 0.02))); let dir = vec2(cos(ang), sin(ang)); let keep = smoothstep(0.34, 0.09, (abs(dot(px, dir)) + abs(dot(py, dir))) / l);
+        if keep > 0.0 { n += wave(q, t + fi * 9.0, dir, l, l * 0.0024 * (1.0 + 0.24 * fi)) * keep * (0.15 + 1.25 * packet); } l *= 0.66; }
     }
     let e = 0.09; let d1 = p * 1.9 + vec2(t * 0.55, t * 0.3); let d2 = p * 3.7 - vec2(t * 0.6, -t * 0.4);
     let micro = smoothstep(0.5, 0.12, fw);
@@ -26,7 +26,9 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         n += (vec2(vnoise(d2 + vec2(e, 0.0)), vnoise(d2 + vec2(0.0, e))) - vnoise(d2)) / e * 0.032 * micro;
     }
     if w.rain > 0.0 && micro > 0.0 { let c = floor(p * 3.0); let f = fract(p * 3.0) - 0.5; let h = hash2(c); let tt = fract(w.time * 1.6 + h.x * 9.0); let d = length(f - (h - 0.5) * 0.5); n += f * sin((d - tt * 0.5) * 40.0) * smoothstep(0.12, 0.0, abs(d - tt * 0.5)) * (1.0 - tt) * 2.0 * w.rain * micro; }
-    let gust = select(0.55 + 0.9 * fbm(p * 0.009 + t * 0.01), 1.0 / g, brook); let N = normalize(vec3(-n.x * g * gust, 1.0, -n.y * g * gust));
+    let gust = select(0.55 + 0.9 * fbm(p * 0.009 + t * 0.01), 1.0 / g, brook); var N = normalize(vec3(-n.x * g * gust, 1.0, -n.y * g * gust));
+    // 멀리서는 이쪽으로 기운 물결면이 더 많이 보인다: 물가의 하늘이 아니라 조금 높은 하늘이 비친다
+    if !brook { let tilt = 0.085 * g * gust * smoothstep(0.02, 1.2, fw) * (1.0 - smoothstep(0.10, 0.45, V.y / dist)); N = normalize(N + vec3(V.x, 0.0, V.z) / dist * tilt); }
     let murk = fbm(p * 0.004); var c = mix(vec3(0.020, 0.040, 0.036), vec3(0.036, 0.055, 0.044), murk);
     if brook { let bed = fbm(p * vec2(0.55, 1.1) + n * 0.5); c = mix(vec3(0.012, 0.016, 0.011), vec3(0.040, 0.040, 0.026), smoothstep(0.30, 0.70, bed)) * (0.7 + 0.6 * vnoise(p * 3.0 + n)); }
     // 보이지 않게 된 잔물결은 거칠기로 옮긴다

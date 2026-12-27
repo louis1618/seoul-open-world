@@ -71,11 +71,13 @@ def flowers(r):
             g.lathe(x, z, [(.085, y), (.11, y+.20), (.10, y+.20), (0, y+.12)], 8, tint=(.42, .43, .44), k=METAL); h = [(.70, .08, .12), (.80, .45, .05), (.72, .30, .45), (.78, .76, .70), (.45, .16, .50), (.80, .62, .10)][int(r.integers(6))]
             for _ in range(9): a, q = r.uniform(0, 6.28), r.uniform(0, .10); X, Z, Y = x+q*np.cos(a), z+q*np.sin(a), y+r.uniform(.30, .42); g.tube((x+q*.3*np.cos(a), y+.14, z+q*.3*np.sin(a)), (X, Y-.02, Z), .006, (.05, .13, .03), 0, 3); g.lathe(X, Z, [(.008, Y-.03), (.036, Y), (.030, Y+.022), (0, Y+.028)], 6, tint=np.array(h)*r.uniform(.8, 1.15))
     return g
-@make
-def banner(r):
-    """X배너: 음식 사진 차림표"""
-    g = Kit(); c = cell(2, int(r.integers(0, 4))); g.quad((-.30, .12, .02), (.30, .12, .02), (.30, .75, .0), (-.30, .75, .0), cell(2, 4)); g.quad((-.30, .75, 0), (.30, .75, 0), (.30, 1.62, -.04), (-.30, 1.62, -.04), c); g.quad((.30, .12, .015), (-.30, .12, .015), (-.30, 1.62, -.045), (.30, 1.62, -.045), tint=(.5, .5, .5))
-    g.tube((-.30, .10, 0), (.30, 1.64, -.06), .008, (.05, .05, .05)); g.tube((.30, .10, 0), (-.30, 1.64, -.06), .008, (.05, .05, .05)); g.tube((0, .85, -.05), (0, 0, -.42), .009, (.05, .05, .05)); [g.tube((s*.30, .10, 0), (s*.34, 0, .16), .009, (.05, .05, .05)) for s in (-1, 1)]; return g
+def xban(i, sheet):
+    """X배너: 음식 사진과 차림표. 사진만 다른 네 가지"""
+    def f(r):
+        g = Kit(); c = cell(2, i); g.quad((-.30, .12, .02), (.30, .12, .02), (.30, .75, .0), (-.30, .75, .0), cell(2, sheet)); g.quad((-.30, .75, 0), (.30, .75, 0), (.30, 1.62, -.04), (-.30, 1.62, -.04), c); g.quad((.30, .12, .015), (-.30, .12, .015), (-.30, 1.62, -.045), (.30, 1.62, -.045), tint=(.5, .5, .5))
+        g.tube((-.30, .10, 0), (.30, 1.64, -.06), .008, (.05, .05, .05)); g.tube((.30, .10, 0), (-.30, 1.64, -.06), .008, (.05, .05, .05)); g.tube((0, .85, -.05), (0, 0, -.42), .009, (.05, .05, .05)); [g.tube((s*.30, .10, 0), (s*.34, 0, .16), .009, (.05, .05, .05)) for s in (-1, 1)]; return g
+    return f
+for i in range(4): N[f"banner{i}"] = xban(i, 4)
 @make
 def cafeban(r):
     g = Kit(); g.quad((-.30, .12, .02), (.30, .12, .02), (.30, .82, .0), (-.30, .82, .0), cell(2, 5)); g.quad((-.30, .82, 0), (.30, .82, 0), (.30, 1.62, -.04), (-.30, 1.62, -.04), cell(2, 8)); g.quad((.30, .12, .015), (-.30, .12, .015), (-.30, 1.62, -.045), (.30, 1.62, -.045), tint=(.5, .5, .5)); g.tube((0, .85, -.05), (0, 0, -.42), .009, (.05, .05, .05)); [g.tube((s*.28, .14, 0), (s*.34, 0, .16), .009, (.05, .05, .05)) for s in (-1, 1)]; return g
@@ -91,9 +93,7 @@ def towels(r):
 one("truck", "hand_truck"); one("broom", "plastic_broom"); one("jerry", "plastic_jerrycan"); one("set", "outdoor_table_chair_set_01"); one("hose", "garden_hose_wall_mounted_01")
 @make
 def parcels(r): g = Kit(); g.item("hand_truck", 0, -.12, 0); h = ITEMS("cardboard_box_01"); [g.item("cardboard_box_01", r.uniform(-.03, .03), .14, r.uniform(-6, 6), .06+h*.92*j, (.9, .92, .9)) for j in range(3)]; g.item("cardboard_box_01", .6, .1, 30, 0, .9); return g
-@make
-def stove(r): g = Kit(); g.box(-.55, .55, 0, .80, -.32, .32, tint=(.55, .56, .57), k=METAL, step=.5); g.box(-.50, .50, .80, .84, -.28, .28, tint=(.05, .05, .05)); [g.lathe(x, 0, [(.17, .84), (.21, .90), (.20, .90), (0, .86)], 14, tint=c) for x, c in ((-.26, (.45, .06, .02)), (.24, (.55, .30, .08)))]; g.box(-.60, .60, .84, 1.30, -.34, -.33, tint=(.6, .62, .62), k=METAL); return g   # 떡볶이 판
-def bake(g):
+def bake(g, flat=False):
     P = np.concatenate(g.P); U = np.concatenate(g.U); L = np.concatenate(g.L); C = np.concatenate(g.C); K = np.concatenate(g.K); S = np.concatenate(g.S); n = np.cross(P[:, 1]-P[:, 0], P[:, 2]-P[:, 0]); a = np.linalg.norm(n, axis=1); ok = a > 1e-9; P, U, L, C, K, S, n, a = [q[ok] for q in (P, U, L, C, K, S, n, a)]; fn = n/a[:, None]
     q = np.round(P.reshape(-1, 3), 4); u, inv = np.unique(q, axis=0, return_inverse=True); inv = inv.reshape(-1); sm = np.repeat(S == 1, 3); fv = np.repeat(fn, 3, 0); w = np.repeat(a, 3); o = np.argsort(inv, kind="stable"); st = np.r_[0, np.flatnonzero(np.diff(inv[o]))+1, len(o)]; N_ = fv.copy()
     for i, j in zip(st[:-1], st[1:]):
@@ -102,11 +102,13 @@ def bake(g):
     V = P.reshape(-1, 3); m = trimesh.Trimesh(V, np.arange(len(V)).reshape(-1, 3), process=False); _, f, back = np.unique(np.round(np.c_[V, N_*8], 2), axis=0, return_index=True, return_inverse=True); X = V[f]+(np.repeat(P.mean(1), 3, 0)[f]-V[f])*.06+N_[f]*.006; M = N_[f]; r = np.random.default_rng(1); R = 40; hit = np.zeros(len(X))
     for _ in range(R):
         s = r.normal(size=(len(X), 3)); s /= np.linalg.norm(s, axis=1)[:, None]; s = M+s*.98; s /= np.linalg.norm(s, axis=1)[:, None]; loc, ir, _ = m.ray.intersects_location(X, s, multiple_hits=False); h = np.zeros(len(X)); h[ir] = np.linalg.norm(loc-X[ir], axis=1) < .6; down = (s[:, 1] < -.05) & (X[:, 1]/np.maximum(-s[:, 1], 1e-3) < .45); hit += np.maximum(h, down*.6)
-    e = (1-hit/R)[back.reshape(-1)]; return P, U, N_, L, C, K, e
+    e = (1-hit/R)[back.reshape(-1)]
+    if flat: k = (fn[:, 2] > .99) & (P[..., 2].min(1) > .149) & (a > .002); e[np.repeat(k, 3)] = 1.0   # 앞판은 고르게
+    return P, U, N_, L, C, K, e
 def main():
     head, data = {}, b""
     for i, (name, fn) in enumerate(N.items()):
-        g = fn(np.random.default_rng(i+3)); P, U, n, L, C, K, E = bake(g); nv = len(P)*3; q = np.zeros(nv, dtype=[("p", "<i2", 3), ("n", "i1", 3), ("k", "u1"), ("u", "<u2", 2), ("e", "u1"), ("f", "u1"), ("c", "u1", 3), ("l", "u1")]); lum = np.clip(C.max(1), 1, None)
+        g = fn(np.random.default_rng(i+3)); P, U, n, L, C, K, E = bake(g, name == 'ac'); nv = len(P)*3; q = np.zeros(nv, dtype=[("p", "<i2", 3), ("n", "i1", 3), ("k", "u1"), ("u", "<u2", 2), ("e", "u1"), ("f", "u1"), ("c", "u1", 3), ("l", "u1")]); lum = np.clip(C.max(1), 1, None)
         q["p"] = np.round(P.reshape(-1, 3)*2000); q["n"] = np.round(n*127); q["k"] = np.repeat(np.where(C.max(1) > 1.5, 5, K), 3); q["l"] = np.repeat(L, 3); q["u"] = np.round(np.clip(U.reshape(-1, 2), 0, 1)*65535); q["e"] = np.clip(E*255/3, 0, 255); q["f"] = 0; C = np.where(C.max(1, keepdims=True) > 1.5, C/10, C); q["c"] = np.round(np.clip(np.repeat(C, 3, 0), 0, 1)**(1/2.2)*255)
         u, k = np.unique(q, return_inverse=True); k = k.reshape(-1).astype("<u4"); head[f"{name}_{int(0)}_0"] = [len(data), len(u), len(k)]; data += u.tobytes()+k.tobytes(); print(i, name, len(u), len(k)//3, P.reshape(-1, 3).min(0).round(2), P.reshape(-1, 3).max(0).round(2))
     h = json.dumps(dict(parts=head, names=list(N))).encode(); h += b" "*((4-len(h) % 4) % 4); open(OUT, "wb").write(struct.pack("<I", len(h))+h+data); print(len(data)//1024, "KB")

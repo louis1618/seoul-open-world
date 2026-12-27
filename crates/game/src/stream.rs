@@ -48,7 +48,7 @@ pub struct Stream {
 #[derive(Default)]
 pub struct Slot {
     have: Option<u8>,
-    entity: Option<Entity>,
+    pub entity: Option<Entity>,
     task: Option<(u8, Task<Built>)>,
     /// 이 타일의 간판과 가게가 뿌리는 빛
     shine: Option<Arc<Vec<u8>>>,
@@ -56,6 +56,8 @@ pub struct Slot {
     wild: Vec<props::Inst>,
     /// 가게 앞 유리 자리와 그것을 나눠 그리는 묶음
     pub shops: Option<crate::shops::Row>,
+    /// 가게 앞과 골목에 놓인 물건
+    pub items: Vec<seoul_world::clutter::Item>,
 }
 /// 둘레 3x3 타일의 빛을 더해 둔 빛 지도.
 #[derive(Resource, Default)]
@@ -121,6 +123,7 @@ impl Shine {
 struct Built {
     /// 가게 앞의 유리 자리
     shops: Option<(MeshBuf, Vec<city::Bay>)>,
+    items: Vec<seoul_world::clutter::Item>,
     ground: Option<Mesh>,
     walls: Option<Mesh>,
     signs: Option<Mesh>,
@@ -229,7 +232,7 @@ impl Plugin for StreamPlugin {
             .insert_resource(Origin(DVec3::ZERO))
             .add_systems(PreStartup, (kit, crate::shops::load))
             .add_systems(Startup, (far_ground, monuments))
-            .add_systems(PostUpdate, (rebase, stream, grove, crate::shops::open, place).chain().in_set(Placing).before(TransformSystems::Propagate));
+            .add_systems(PostUpdate, (rebase, stream, grove, crate::shops::open, crate::shops::strew, place).chain().in_set(Placing).before(TransformSystems::Propagate));
     }
 }
 
@@ -343,7 +346,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         seoul_world::brook::soil(w, &t, &mut ground);
     }
     let ground = to_mesh(ground);
-    let mut b = Built { shops: None, ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, leaf: None, wire: None, glow: None, beacon: None, beams: None, cover: None, inst: vec![], wild: vec![], lamps: vec![], shine: None, tile: None, collider: None, edges: vec![] };
+    let mut b = Built { shops: None, items: vec![], ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, leaf: None, wire: None, glow: None, beacon: None, beams: None, cover: None, inst: vec![], wild: vec![], lamps: vec![], shine: None, tile: None, collider: None, edges: vec![] };
     if lod == 3 {
         b.walls = to_mesh(city::build_far(&t, 24.0));
         let r = roads::build(w, &t, 2);
@@ -355,10 +358,12 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
     let r = roads::build(w, &t, lod);
     let p = if lod < 2 { props::build(w, &t, lod == 0) } else { default() };
     if lod == 0 {
+        b.collider = Some(Arc::new(TileCollider::new(w, &t).plant(&p)));
         let mut signs = c.signs.clone();
         signs.append(&p.signs);
         b.beams = crate::rays::proxy(&[(&c.walls, Sort::Wall), (&c.bays, Sort::Wall), (&r.road, Sort::Road), (&signs, Sort::Sign), (&p.solid, Sort::Solid)]);
     }
+    b.items = c.items;
     b.shops = (!c.shops.is_empty()).then_some((c.bays, c.shops));
     b.walls = to_mesh(c.walls);
     b.road = to_mesh(r.road);
@@ -384,7 +389,6 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
     b.letters = to_mesh(c.letters);
     b.beacon = to_mesh(crate::beacon::tile(w, &t, lod, &b.lamps));
     if lod == 0 {
-        b.collider = Some(Arc::new(TileCollider::new(w, &t)));
         b.edges = tile_edges(w, &t);
         b.tile = Some(Arc::new(t));
     }
@@ -536,6 +540,7 @@ fn stream(
         if let Some(old) = s.entity.replace(root) {
             commands.entity(old).despawn();
         }
+        s.items = b.items;
         s.have = Some(lod);
         s.shine = b.shine.map(Arc::new);
         s.wild = b.wild;

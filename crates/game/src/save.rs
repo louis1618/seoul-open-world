@@ -12,6 +12,8 @@ pub struct Opts {
     /// 색각 보정: 0 끔, 1 적색약, 2 녹색약, 3 청색약
     pub sight: u8,
     pub shake: bool,
+    /// 움직이는 것이 셔터처럼 번진다
+    pub blur: bool,
     pub volume: f32,
     pub mouse: f32,
     pub pad: f32,
@@ -24,7 +26,7 @@ pub struct Opts {
 }
 impl Default for Opts {
     fn default() -> Self {
-        Opts { text: 1.0, sight: 0, shake: true, volume: 0.8, mouse: 1.0, pad: 1.0, invert: false, quality: 1, rays: false, full: true, hud: true }
+        Opts { text: 1.0, sight: 0, shake: true, blur: true, volume: 0.8, mouse: 1.0, pad: 1.0, invert: false, quality: 1, rays: false, full: true, hud: true }
     }
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]

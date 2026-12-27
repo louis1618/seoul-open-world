@@ -16,7 +16,7 @@ fn setup(w: &Arc<World>, lat: f64, lon: f64) -> (Net, Colliders, Vec3) {
         for tx in cx - 1..=cx + 1 {
             if let Some(t) = w.tile(tx, tz) {
                 net.insert((tx, tz), tile_edges(w, &t));
-                col.insert((tx, tz), Arc::new(seoul_world::collide::TileCollider::new(w, &t)));
+                col.insert((tx, tz), Arc::new(seoul_world::collide::TileCollider::new(w, &t).plant(&seoul_world::props::build(w, &t, true))));
             }
         }
     }

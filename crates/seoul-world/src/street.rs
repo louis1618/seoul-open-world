@@ -667,6 +667,7 @@ pub fn signal_post(c: &Ctx, m: &mut PropMesh, e: &Edge, end: usize, q: V2, d: V2
     let half = e.width * 0.5;
     let r = right(d);
     c.take(q, 1.0);
+    m.masts.push([q[0], y, q[1]]);
     let grey = [0.075, 0.078, 0.083, 0.4];
     m.tube([q[0], y - 0.4, q[1]], [q[0], y + 6.7, q[1]], 0.14, 0.10, 10, grey, true);
     m.tube([q[0], y, q[1]], [q[0], y + 0.05, q[1]], 0.24, 0.24, 10, grey, true);
@@ -742,7 +743,7 @@ pub fn loose(c: &Ctx, m: &mut PropMesh, rng: &mut Rng) {
                     // 골목: 벽에 붙여 세운 오토바이, 고깔, 쓰레기통
                     let q = add(base, mul(n, half - 0.05));
                     let id = match r { r if r < 0.10 => ["moto0", "moto1", "moto2", "moto3", "moto_plain"][(gap * 5.0) as usize], r if r < 0.13 => "cone", r if r < 0.15 => "bins", _ => continue };
-                    if !walled(c.t, add(q, mul(n, 0.4))) && cover(c.t, q) != 255 && c.free(q, 1.1) && e.width > 4.6 {
+                    if !walled(c.t, add(q, mul(n, 0.4))) && cover(c.t, q) != 255 && c.free(q, 1.1) && e.width > 4.6 && c.kerb(q) > -0.3 {
                         c.take(q, 1.0);
                         m.put(id, [q[0], c.y(q) + ROAD_LIFT, q[1]], if gap < 0.5 { d } else { mul(d, -1.0) });
                     }
@@ -750,7 +751,7 @@ pub fn loose(c: &Ctx, m: &mut PropMesh, rng: &mut Rng) {
                 }
                 let q = add(base, mul(n, half + 1.0));
                 let wide = open(c.t, add(q, mul(n, 2.2)));
-                if !open(c.t, q) || cover(c.t, q) & 31 != 9 || !c.free(q, 1.9) || !c.inside(q) {
+                if !open(c.t, q) || cover(c.t, q) & 31 != 9 || !c.free(q, 1.9) || !c.inside(q) || c.kerb(q) < 0.5 {
                     continue;
                 }
                 let busy = c.shops(q);

@@ -294,7 +294,7 @@ fn model(k: Kind) -> &'static str {
     }
 }
 /// 바퀴 자리 (x, 반지름, z)
-fn wheels(k: Kind) -> [(f32, f32, f32); 2] {
+pub fn wheels(k: Kind) -> [(f32, f32, f32); 2] {
     match k {
         Kind::Sedan | Kind::Taxi => [(0.80, 0.335, -1.42), (0.80, 0.335, 1.42)],
         Kind::Sport => [(0.83, 0.345, -1.30), (0.83, 0.345, 1.30)],

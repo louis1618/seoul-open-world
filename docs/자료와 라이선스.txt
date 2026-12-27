@@ -45,6 +45,18 @@
    clean_asphalt, asphalt_02, concrete_pavers, leafy_grass, forest_leaves_03, coast_sand_01, brushed_concrete,
    red_brick_03, concrete_floor_02, long_white_tiles, concrete_wall_007, leather_white, rough_linen,
    dirty_carpet, snow_02   (화강석 한 장은 직접 만들었습니다)
+   가게 안팎의 물건 가운데 아래 것은 Poly Haven의 3차원 모형(CC0 1.0)을 줄이고 색을 바꿔 썼습니다.  https://polyhaven.com/models
+   CashRegister_01, bar_chair_round_01, book_encyclopedia_set_01, cardboard_box_01, carrot_cake,
+   cement_bag, ceramic_vase_01, ceramic_vase_03, classic_laptop, clipboard, compost_bags, croissant,
+   garden_hose_wall_mounted_01, hand_truck, korean_fire_extinguisher_01, metal_office_desk,
+   metal_stool_01, mid_century_lounge_chair, modern_arm_chair_01, outdoor_table_chair_set_01,
+   plastic_bottle_gallon, plastic_broom, plastic_crate_01, plastic_crate_02, plastic_crate_03,
+   plastic_jerrycan, plastic_monobloc_chair_01, power_box_01, propane_tank, security_camera_01,
+   side_table_01, standing_chalkboard_01, strawberry_chocolate_cake, tea_set_01, trashbag,
+   utility_box_01, utility_box_02, wall_clock, wicker_basket_01, wicker_basket_02,
+   wooden_display_shelves_01, wooden_ladder, wooden_stool_01
+   만든 이: Alexander Otterbeck, Arrangemonk, Benny Weimer, Dairon Sanchez, Dario Barresi, Fabi_G, Greg Zaal, James Ray Cock, Joe Seabuhr, John Malcolm, Jurita Burger, Kuutti Siitonen, L, Miroslav Turura, Mutanzom3D, Pacific Penguin, ParzivalCG, PierreB3D, ProgrammerOnCoffee, Rahul Chaudhary, Rico Cilliers, Slinc, UM JOORIN, Ulan Cabanilla, Vibrant Nordic, Yann Kervran
+   나무껍질: japanese_zelkova_bark, sakura_bark (Charlotte Baglioni), bark_brown_02 (Rob Tuytel), pine_bark (Dimitrios Savva)
    벽과 바닥의 때, 물 흐른 자국, 긁힘은 ambientCG의 스캔(CC0 1.0)을 묶어 만들었습니다.  https://ambientcg.com
    Leaking003, Leaking012A, SurfaceImperfections013
 

@@ -12,7 +12,7 @@ use seoul_world::mesh::MeshBuf;
 use std::path::{Path, PathBuf};
 
 const H_LEAF_PRE: Handle<Shader> = uuid_handle!("5b1f4c02-6d0a-4a3e-9a51-0000000000f5");
-/// 화질 기법 스위치: 0 잡음, 1 법선 지도, 2 거칠기, 3 구석 그늘, 4 부드러운 그림자, 5 빛 스밈, 6 반사, 7 안개, 8 빛 번짐, 9 톤 매핑. 견줄 때만 `SEOUL_FX`로 끈다.
+/// 화질 기법 스위치: 0 잡음, 1 법선 지도, 2 거칠기, 3 구석 그늘, 4 부드러운 그림자, 5 빛 스밈, 6 반사, 7 안개, 8 빛 번짐, 9 톤 매핑, 10 움직임 번짐, 11 렌즈. 견줄 때만 `SEOUL_FX`로 끈다.
 pub fn fx() -> u32 {
     std::env::var("SEOUL_FX").ok().and_then(|v| v.parse().ok()).unwrap_or(u32::MAX)
 }
@@ -85,6 +85,8 @@ ext!(Glow, H_GLOW, "5b1f4c02-6d0a-4a3e-9a51-000000000007", "glow.wesl", true);
 ext!(Prop, H_PROP, "5b1f4c02-6d0a-4a3e-9a51-000000000008", "prop.wesl", true);
 ext!(Mono, H_MONO, "5b1f4c02-6d0a-4a3e-9a51-000000000012", "mono.wesl", true);
 ext!(Jet, H_JET, "5b1f4c02-6d0a-4a3e-9a51-000000000013", "jet.wesl", false);
+ext!(Spray, H_SPRAY, "5b1f4c02-6d0a-4a3e-9a51-000000000015", "spray.wesl", false);
+ext!(Grass, H_GRASS, "5b1f4c02-6d0a-4a3e-9a51-000000000016", "grass.wesl", true);
 ext!(Shop, H_SHOP, "5b1f4c02-6d0a-4a3e-9a51-000000000014", "shop.wesl", true);
 ext!(FarGround, H_FAR, "5b1f4c02-6d0a-4a3e-9a51-000000000009", "far.wesl", false);
 ext!(Cloud, H_CLOUD, "5b1f4c02-6d0a-4a3e-9a51-00000000000a", "cloud.wesl", false);
@@ -125,6 +127,8 @@ pub struct Mats {
     /// 진짜 방 앞의 유리와 그 방 (stream.rs의 shops)
     pub pane: M3<Facade>,
     pub shop: M3<Shop>,
+    /// 거리에 놓인 물건
+    pub goods: M3<Shop>,
     pub road: M3<Road>,
     pub water: M3<Water>,
     pub leaf: M3<Leaf>,
@@ -137,6 +141,8 @@ pub struct Mats {
     pub prop: M3<Prop>,
     pub mono: M3<Mono>,
     pub jet: M3<Jet>,
+    pub spray: M3<Spray>,
+    pub grass: M3<Grass>,
     pub wire: M3<Wire>,
     /// 정류장과 난간의 유리
     pub glass: MeshMaterial3d<StandardMaterial>,
@@ -195,7 +201,7 @@ impl Plugin for GfxPlugin {
                 MaterialPlugin::<Mat<Sign>>::default(),
                 MaterialPlugin::<Mat<Glow>>::default(),
                 MaterialPlugin::<Mat<Prop>>::default(),
-                (MaterialPlugin::<Mat<Mono>>::default(), MaterialPlugin::<Mat<Jet>>::default(), MaterialPlugin::<Mat<Shop>>::default()),
+                (MaterialPlugin::<Mat<Mono>>::default(), MaterialPlugin::<Mat<Jet>>::default(), MaterialPlugin::<Mat<Shop>>::default(), MaterialPlugin::<Mat<Spray>>::default(), MaterialPlugin::<Mat<Grass>>::default()),
                 MaterialPlugin::<Mat<FarGround>>::default(),
                 MaterialPlugin::<Mat<Cloud>>::default(),
                 MaterialPlugin::<Mat<Fall>>::default(),
@@ -217,7 +223,7 @@ impl Plugin for GfxPlugin {
         Glow::load(&mut sh);
         Prop::load(&mut sh);
         Shop::load(&mut sh); Mono::load(&mut sh);
-        Jet::load(&mut sh);
+        Jet::load(&mut sh); Spray::load(&mut sh); Grass::load(&mut sh);
         FarGround::load(&mut sh);
         Cloud::load(&mut sh);
         Fall::load(&mut sh);
@@ -242,7 +248,7 @@ pub fn assets_dir() -> PathBuf {
     }
 }
 
-pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: Res<crate::stream::Map>, m: (ResMut<Assets<Mat<Facade>>>, ResMut<Assets<Mat<Road>>>, ResMut<Assets<Mat<Water>>>, ResMut<Assets<Mat<Leaf>>>, ResMut<Assets<Mat<Sign>>>, ResMut<Assets<Mat<Glow>>>, ResMut<Assets<Mat<Prop>>>, ResMut<Assets<Mat<Ground>>>, ResMut<Assets<Mat<FarGround>>>, ResMut<Assets<Mat<Beacon>>>, ResMut<Assets<Mat<Wire>>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Mat<Mono>>>, ResMut<Assets<Mat<Jet>>>, ResMut<Assets<Mat<Shop>>>)) {
+pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: Res<crate::stream::Map>, m: (ResMut<Assets<Mat<Facade>>>, ResMut<Assets<Mat<Road>>>, ResMut<Assets<Mat<Water>>>, ResMut<Assets<Mat<Leaf>>>, ResMut<Assets<Mat<Sign>>>, ResMut<Assets<Mat<Glow>>>, ResMut<Assets<Mat<Prop>>>, ResMut<Assets<Mat<Ground>>>, ResMut<Assets<Mat<FarGround>>>, ResMut<Assets<Mat<Beacon>>>, ResMut<Assets<Mat<Wire>>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Mat<Mono>>>, ResMut<Assets<Mat<Jet>>>, ResMut<Assets<Mat<Shop>>>, (ResMut<Assets<Mat<Spray>>>, ResMut<Assets<Mat<Grass>>>))) {
     let dir = assets_dir().join("textures");
     let w = &world.0;
     let mut par = Image::new(Extent3d { width: 10, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 160], TextureFormat::Rgba32Float, RenderAssetUsages::all());
@@ -273,13 +279,14 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
     let looks = sh.looks.clone();
     let base = || StandardMaterial { perceptual_roughness: 0.9, ..default() };
     let o = Vec2::new(w.meta.tx0 as f32, w.meta.tz0 as f32) * 512.0;
-    let (mut facade, mut road, mut water, mut leaf, mut sign, mut glow, mut prop, mut ground, mut far, mut beacon, mut wire, mut plain, mut mono, mut jet, mut shop) = m;
+    let (mut facade, mut road, mut water, mut leaf, mut sign, mut glow, mut prop, mut ground, mut far, mut beacon, mut wire, mut plain, mut mono, mut jet, mut shop, (mut spray, mut grass)) = m;
     let mask = |t: Handle<Image>| StandardMaterial { base_color_texture: Some(t), alpha_mode: AlphaMode::Mask(0.42), ..base() };
     let mut fg = FarGround::new(&sh, Vec4::new(o.x, o.y, 16.0, 1.0));
     fg.gnor = sh.gnor.clone();
     let goods = images.add(stack(&dir.join("kit.jpg")));
     commands.insert_resource(Mats {
         pane: MeshMaterial3d(facade.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Premultiplied, ..base() }, extension: Facade { cover: looks.clone(), ..Facade::new(&sh, Vec4::new(0.0, 0.0, 0.0, 7.0)) } })),
+        goods: MeshMaterial3d(shop.add(Mat { base: base(), extension: Shop { gcol: goods.clone(), ..Shop::new(&sh, Vec4::new(0.0, 0.0, 0.0, 1.0)) } })),
         shop: MeshMaterial3d(shop.add(Mat { base: base(), extension: Shop { gcol: goods, ..Shop::new(&sh, Vec4::ZERO) } })),
         facade: MeshMaterial3d(facade.add(Mat { base: base(), extension: Facade { cover: looks.clone(), ..Facade::new(&sh, Vec4::ZERO) } })),
         road: MeshMaterial3d(road.add(Mat { base: base(), extension: Road::new(&sh, Vec4::ZERO) })),
@@ -292,6 +299,8 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
         wire: MeshMaterial3d(wire.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, ..base() }, extension: Wire::new(&sh, Vec4::ZERO) })),
         glass: MeshMaterial3d(plain.add(StandardMaterial { base_color: Color::linear_rgba(0.35, 0.50, 0.47, 0.16), perceptual_roughness: 0.06, reflectance: 0.6, alpha_mode: AlphaMode::Blend, ..default() })),
         prop: MeshMaterial3d(prop.add(Mat { base: base(), extension: Prop::new(&sh, Vec4::ZERO) })),
+        grass: MeshMaterial3d(grass.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, ..base() }, extension: Grass::new(&sh, Vec4::ZERO) })),
+        spray: MeshMaterial3d(spray.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, ..base() }, extension: Spray::new(&sh, Vec4::ZERO) })),
         jet: MeshMaterial3d(jet.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, ..base() }, extension: Jet::new(&sh, Vec4::ZERO) })),
         mono: MeshMaterial3d(mono.add(Mat { base: base(), extension: Mono::new(&sh, Vec4::ZERO) })),
         ground: MeshMaterial3d(ground.add(Mat { base: base(), extension: Ground::new(&sh, Vec4::new(o.x, o.y, 16.0, 1.0)) })),
@@ -398,8 +407,8 @@ pub fn image(data: Vec<u8>, w: u32, h: u32, layers: u32, levels: u32, srgb: bool
 pub fn open(p: &Path) -> image::RgbaImage {
     image::open(p).unwrap_or_else(|e| panic!("그림을 열 수 없습니다: {} ({e})", p.display())).to_rgba8()
 }
-/// 바닥·벽 재질의 장수. tools/06_textures.py 의 차례와 같다.
-const LAYERS: u32 = 17;
+/// 바닥·벽 재질의 장수. tools/06_textures.py 의 차례와 같다 (17~20은 06d_bark.py의 나무껍질).
+const LAYERS: u32 = 21;
 fn array(dir: &Path, kind: &str, srgb: bool) -> Image {
     let parts: Vec<(Vec<u8>, u32)> = std::thread::scope(|s| {
         let h: Vec<_> = (0..LAYERS).map(|i| { let p = dir.join(format!("g{i}_{kind}.jpg")); s.spawn(move || { let a = open(&p); let (w, h) = a.dimensions(); mips(a.into_raw(), w as usize, h as usize, srgb, false) }) }).collect();

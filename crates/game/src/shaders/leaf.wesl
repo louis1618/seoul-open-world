@@ -18,18 +18,24 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 산의 참나무는 황토색과 갈색으로 물들고, 아직 푸른 나무도 섞여 있다
     if wild && kind == 0 { fall = mix(mix(vec3(0.175, 0.112, 0.050), vec3(0.245, 0.190, 0.066), fract(seed * 7.0)), vec3(0.120, 0.135, 0.045), step(0.72, seed)); }
     let k = w.season + (seed - 0.5) * 0.35;
-    var c = mix(mix(spring, summer, clamp(k, 0.0, 1.0)), fall, smoothstep(1.35, 1.95, k));
+    var c = mix(mix(spring, summer, clamp(k * 1.25, 0.0, 1.0)), fall, smoothstep(1.35, 1.95, k));
     if pine { c = mix(vec3(0.056, 0.070, 0.042), vec3(0.068, 0.076, 0.044), t.b) * (0.85 + 0.4 * seed); }
     c *= select(1.45, 2.45, wild) * (0.30 + 1.25 * t.r) * vin.color.g * mix(0.70, 1.10, up) * (0.82 + 0.36 * t.b);
+    // 먼 숲은 판 두 장이라 제 그늘이 없다: 가까운 숲이 스스로 드리우는 그늘만큼 어둡게
+    if fract(vin.color.r * 4.0) > 0.60 { c *= mix(0.30, 0.66, up); }
     if bark { c = select(vec3(0.17, 0.145, 0.120), vec3(0.165, 0.112, 0.084), pine) * (0.7 + 0.6 * t.r); }
     let N0 = normalize(vin.world_normal); let N = normalize(N0 * vec3(1.0, 0.8, 1.0) + vec3(0.0, 0.35, 0.0));
     var s = surf(c, 0.62, N); s.refl = 0.3; s.occ = mix(0.85, 1.0, up);
-    if limb { // 줄기: 세로로 갈라진 껍질. 은행은 잿빛, 벚나무는 가로 줄무늬, 소나무는 붉은 거북등
-        let wp = vin.world_position.xyz; let a = atan2(N0.z, N0.x); let q = select(vec2(a * 3.2, wp.y * 1.3), vec2(a * 1.6, wp.y * 5.0), kind == 1); let e = fwidth(q); let fade = 1.0 - smoothstep(0.3, 1.2, max(e.x, e.y));
-        let n1 = vnoise(q * 2.0 + gp.yx * 0.5); let n2 = vnoise(q * 5.0 + 7.0); let crack = smoothstep(0.42, 0.18, n1 * 0.65 + n2 * 0.35) * fade;
-        let tone = select(select(vec3(0.250, 0.225, 0.195), vec3(0.150, 0.115, 0.100), kind == 1), select(vec3(0.235, 0.215, 0.190), vec3(0.185, 0.122, 0.090), pine), kind >= 2);
-        let c2 = tone * (0.72 + 0.5 * n2) * (1.0 - 0.62 * crack) * mix(0.75, 1.0, smoothstep(0.0, 1.2, wp.y - 0.0)) * (1.0 - 0.38 * w.wet); let g = vec2(dpdx(crack), dpdy(crack));
-        s = surf(c2, 0.92, normalize(N0 + vec3(-N0.z, 0.0, N0.x) * (vnoise(q * 2.0 + vec2(0.25, 0.0) + gp.yx * 0.5) - n1) * 2.2 * fade)); s.refl = 0.25; s.occ = 0.85;
+    if limb { // 줄기: 나무마다 실제 껍질을 스캔한 재질을 둘레로 한 바퀴 두른다 (느티나무, 벚나무, 은행나무·참나무, 소나무)
+        let wp = vin.world_position.xyz; let layer = select(select(select(17, 18, kind == 1), 19, kind == 2 || (wild && kind == 0)), 20, pine);
+        let h2 = max(dot(N0.xz, N0.xz), 0.02); let lie = abs(N0.y) > 0.75; let q = select(vec2(atan2(N0.z, N0.x) / 6.2832 + seed * 5.0, -wp.y * 0.80 + seed * 3.0), wp.xz * 0.8, lie);
+        let dn = dpdx(N0); let en = dpdy(N0); let dx = select(vec2((N0.x * dn.z - N0.z * dn.x) / h2 / 6.2832, -dpdx(wp.y) * 0.80), dpdx(wp.xz) * 0.8, lie); let dy = select(vec2((N0.x * en.z - N0.z * en.x) / h2 / 6.2832, -dpdy(wp.y) * 0.80), dpdy(wp.xz) * 0.8, lie);
+        let g = texg(layer, q, dx, dy); let b = bumpg(layer, q, dx, dy);
+        let tone = select(select(vec3(0.170, 0.150, 0.128), vec3(0.130, 0.102, 0.088), kind == 1), select(vec3(0.150, 0.136, 0.120), vec3(0.150, 0.098, 0.072), pine), kind >= 2);
+        // 밑동은 흙물이 튀어 어둡고, 마을 나무는 이끼가 조금 끼었다
+        let foot = smoothstep(0.0, 0.9, vin.color.b); let moss = smoothstep(0.55, 0.8, vnoise(vec2(atan2(N0.z, N0.x) * 1.3, wp.y * 0.9 + seed * 40.0))) * 0.35;
+        var c2 = tone * mix(vec3(1.0), g, 0.92); c2 = mix(c2, vec3(0.062, 0.075, 0.034) * (0.6 + 0.6 * g.g), moss * select(1.0, 0.4, pine)) * mix(0.80, 1.0, foot) * (1.0 - 0.42 * w.wet);
+        let T = normalize(vec3(-N0.z, 0.0, N0.x) + vec3(1e-4, 0.0, 0.0)); s = surf(c2, mix(0.80, 1.0, b.z) - 0.25 * w.wet, normalize(N0 + T * b.x * 1.25 + vec3(0.0, b.y * 1.25, 0.0))); s.refl = 0.30; s.occ = 0.92 * mix(0.55, 1.0, smoothstep(0.25, 0.9, g.g));
         s.glow = vec3(0.0); s.base *= mix(1.0, 0.50, w.night * step(0.5, w.lamps));
         return shade(vin, front, weather(s, w, gp, up * 0.2, -1.0, N0));
     }
