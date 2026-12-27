@@ -9,6 +9,8 @@ use std::f32::consts::{PI, TAU};
 pub struct Shape {
     pub solid: MeshBuf,
     pub prop: MeshBuf,
+    /// 스캔 재질을 입힌 것 (uv=m, uv1=(재질 갈래, 하늘이 트인 정도), 색 a=밤 조명. mono.wesl)
+    pub mono: MeshBuf,
 }
 pub type C4 = [f32; 4];
 pub const STONE: C4 = [0.46, 0.44, 0.40, 0.0];
@@ -131,6 +133,16 @@ fn frame(l: &Landmark) -> (Frame, f32, f32) {
     (Frame { d, r: right(d) }, len(a) * 0.5, len(b) * 0.5)
 }
 
+/// 앞이 남쪽(광화문, 숭례문, 근정전)이나 동쪽(흥인지문)을 보게 돌린다
+fn south(f: Frame, id: u32) -> Frame {
+    let front = if id == 12 { [1.0, 0.0] } else { [0.0, 1.0] };
+    if dot(f.r, front) < 0.0 { Frame { d: mul(f.d, -1.0), r: mul(f.r, -1.0) } } else { f }
+}
+/// 궁궐과 문의 축: d 가로, r 앞쪽
+pub fn axes(l: &Landmark) -> Frame {
+    south(frame(l).0, l.id)
+}
+
 pub fn build(l: &Landmark) -> Shape {
     let mut s = Shape::default();
     let (f, hx, hz) = frame(l);
@@ -142,12 +154,9 @@ pub fn build(l: &Landmark) -> Shape {
         6 => nseoul(&mut s),
         7 => lotte(&mut s),
         8 => ddp(&mut s, &f),
-        9 => crate::palace::hall(&mut s, &f, hx, hz),
+        9 => crate::palace::hall(&mut s, &south(f, l.id), hx, hz),
         10..=12 => {
-            // 앞이 남쪽(광화문, 숭례문)이나 동쪽(흥인지문)을 보게 돌린다
-            let front = if l.id == 12 { [1.0, 0.0] } else { [0.0, 1.0] };
-            let f = if dot(f.r, front) < 0.0 { Frame { d: mul(f.d, -1.0), r: mul(f.r, -1.0) } } else { f };
-            crate::palace::gate(&mut s, &f, l.id);
+            crate::palace::gate(&mut s, &south(f, l.id), l.id);
         }
         14 => stadium(&mut s, true),
         15 => stadium(&mut s, false),
@@ -484,7 +493,14 @@ pub fn blocks(l: &Landmark) -> Vec<(Vec<V2>, f32, f32)> {
             .collect(),
         9 => {
             let (x, z) = (hx.min(15.0), hz.min(10.5));
-            vec![(bx(0.0, 0.0, x + 11.0, z + 11.0), y - 3.0, y + 1.5), (bx(0.0, 0.0, x + 6.5, z + 6.5), y - 3.0, y + 3.0), (bx(0.0, 0.0, x, z), y, y + 22.0)]
+            let k = if f.r[1] > 0.0 { 1.0 } else { -1.0 };
+            let mut v = vec![(bx(0.0, 0.0, x, z), y, y + 22.0)];
+            for (i, [w, z0, z1]) in crate::palace::DECKS.into_iter().enumerate() {
+                let t = y + 1.5 * (i + 1) as f32;
+                v.push((bx(0.0, k * (z0 + z1) * 0.5, w, (z1 - z0) * 0.5), y - 3.0, t));
+                v.extend((0..7).map(|j| (bx(0.0, k * (z1 + 0.17 + j as f32 * 0.34), 3.0, 0.17), y - 3.0, t - 0.2 * (j + 1) as f32)));
+            }
+            v
         }
         10 | 11 | 12 => {
             let g = crate::palace::dims(l.id);

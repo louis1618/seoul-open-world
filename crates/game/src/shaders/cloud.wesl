@@ -80,7 +80,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
                 // 여러 번 튄 빛: 깊이 들어갈수록 고르게 퍼진 빛만 남는다
                 let direct = exp(-tau) * ph1 * 0.105 + exp(-tau * 0.30) * ph2 * 0.095 + exp(-tau * 0.07) * 0.075; let powder = 1.0 - 0.12 * exp(-u.d * 9.0) * (1.0 - 0.7 * side);
                 let roof = clamp((1.0 - u.h) * mix(0.75, 0.9 * u.c, over), 0.0, 1.0); let amb = w.amb * mix(vec3(0.98), mix(vec3(0.80, 0.80, 0.805), mix(vec3(0.50, 0.515, 0.54), vec3(0.30, 0.315, 0.34), heavy), over), roof) * (1.0 + 0.35 * over * (1.0 - u.d)) * mix(1.0, 0.62, heavy) * mix(1.0, 1.18, snowy);
-                let city = warm * w.night * mix(1.0, 0.42, smoothstep(0.0, 0.8, u.h)) * (0.72 + 0.55 * u.d) * mix(mix(0.36, 0.62, dp), 1.0, over);
+                let city = warm * w.night * mix(1.0, 0.42, smoothstep(0.0, 0.8, u.h)) * (0.72 + 0.55 * u.d) * mix(mix(0.92, 0.62, dp), 1.0, over);
                 let c = sun * direct * powder + amb * (1.0 - w.night) + city + fire * mix(1.0, 0.45, u.h) * (0.5 + 0.5 * exp(-tau * 0.25));
                 let a = 1.0 - exp(-k * step_); S += T * a * c; dist += T * a * t; seen += T * a; T *= 1.0 - a;
             } else { miss++; if miss > 4 { fine = false; } }

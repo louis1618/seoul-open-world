@@ -133,6 +133,7 @@ struct Built {
     road: Option<Mesh>,
     water: Option<Mesh>,
     solid: Option<Mesh>,
+    mono: Option<Mesh>,
     leaf: Option<Mesh>,
     wire: Option<Mesh>,
     glow: Option<Mesh>,
@@ -417,7 +418,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         seoul_world::brook::soil(w, &t, &mut ground);
     }
     let ground = to_mesh(ground);
-    let mut b = Built { shops: None, items: vec![], cars: vec![], ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, leaf: None, wire: None, glow: None, beacon: None, beams: None, cover: None, inst: vec![], wild: vec![], lamps: vec![], shine: None, tile: None, collider: None, edges: vec![] };
+    let mut b = Built { shops: None, items: vec![], cars: vec![], ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, mono: None, leaf: None, wire: None, glow: None, beacon: None, beams: None, cover: None, inst: vec![], wild: vec![], lamps: vec![], shine: None, tile: None, collider: None, edges: vec![] };
     if lod == 3 {
         b.walls = to_mesh(city::build_far(&t, 24.0));
         let r = roads::build(w, &t, 2);
@@ -441,6 +442,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
     b.water = to_mesh(r.water);
     if lod < 2 {
         b.solid = to_mesh(p.solid);
+        b.mono = to_mesh(p.mono);
         b.leaf = to_mesh(p.leaf);
         b.wire = to_mesh(p.wire);
         c.signs.append(&p.signs);
@@ -588,6 +590,9 @@ fn stream(
             if let Some(m) = b.solid {
                 c.spawn((Mesh3d(meshes.add(m)), mats.prop.clone()));
             }
+            if let Some(m) = b.mono {
+                c.spawn((Mesh3d(meshes.add(m)), mats.mono.clone()));
+            }
             if let Some(m) = b.leaf {
                 let mut e = c.spawn((Mesh3d(meshes.add(m)), mats.leaf.clone()));
                 if lod > 0 {
@@ -667,7 +672,7 @@ fn stream(
 /// 랜드마크와 큰 다리. 수가 적어서 언제나 세워 둔다.
 fn monuments(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, plain: Option<Res<crate::rays::Plain>>, mut meshes: ResMut<Assets<Mesh>>) {
     use seoul_world::landmarks;
-    let put = |commands: &mut Commands, meshes: &mut Assets<Mesh>, p: DVec3, mut solid: MeshBuf, prop: MeshBuf| {
+    let put = |commands: &mut Commands, meshes: &mut Assets<Mesh>, p: DVec3, mut solid: MeshBuf, prop: MeshBuf, mono: MeshBuf| {
         solid.uv1.resize(solid.pos.len(), [0.0; 2]);
         commands.spawn((WorldPos(p), Transform::default(), Visibility::Visible)).with_children(|c| {
             if let Some(m) = to_mesh(solid) {
@@ -675,6 +680,9 @@ fn monuments(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, plain: Opti
             }
             if let Some(m) = to_mesh(prop) {
                 c.spawn((Mesh3d(meshes.add(m)), mats.prop.clone()));
+            }
+            if let Some(m) = to_mesh(mono) {
+                c.spawn((Mesh3d(meshes.add(m)), mats.mono.clone()));
             }
         });
     };
@@ -720,10 +728,10 @@ fn monuments(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, plain: Opti
     }
     for l in map.0.meta.landmarks.iter().filter(|l| !map.0.monuments.iter().any(|m| m.id == l.id as u32)) {
         let s = landmarks::build(l);
-        put(&mut commands, &mut meshes, DVec3::new(l.x as f64, l.y as f64, l.z as f64), s.solid, s.prop);
+        put(&mut commands, &mut meshes, DVec3::new(l.x as f64, l.y as f64, l.z as f64), s.solid, s.prop, s.mono);
     }
     for b in &map.0.bridges {
-        put(&mut commands, &mut meshes, DVec3::new(b.pts[0][0] as f64, 0.0, b.pts[0][2] as f64), default(), landmarks::bridge(b));
+        put(&mut commands, &mut meshes, DVec3::new(b.pts[0][0] as f64, 0.0, b.pts[0][2] as f64), default(), landmarks::bridge(b), default());
     }
 }
 

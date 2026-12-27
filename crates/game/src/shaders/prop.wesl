@@ -23,6 +23,10 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     } else if k == 9 { c = paint * mix(vec3(1.0), tex(10, q * 0.6), 0.8 * near) * (0.8 + 0.35 * grit); rough = 0.85; dirt *= 1.5;
     } else if vin.color.a > 0.05 { // 칠한 쇠: 모서리의 벗겨짐
         let chip = smoothstep(0.70, 0.76, fbm(q * 9.0 + 3.0)) * near; c = mix(c, vec3(0.16, 0.085, 0.045), chip * 0.5); rough += chip * 0.3; }
+    // 스캔한 겉결: 돌, 콘크리트와 플라스틱, 칠한 쇠. 물때와 긁힘은 옆면을 타고 흐른다
+    if near > 0.01 && !land { let iron = vin.color.a > 0.05; let ml = select(select(26, 25, iron), 9, k >= 1 && k <= 3); let sc = scan(ml, q + paint.rg * 17.0, select(select(1.7, 1.1, iron), 0.8, ml == 9)); let bare = select(near, near * 0.35, k == 4 || k == 5 || k == 6 || k == 8);
+        c *= mix(vec3(1.0), sc.c, bare * select(0.55, 0.30, ml == 9)); rough = clamp(rough + (sc.r - 0.55) * 0.5 * bare, 0.08, 1.0); let t3 = select(vec3(T.x, 0.0, T.y), vec3(1.0, 0.0, 0.0), up); let b3 = select(vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), up); n = normalize(n + (t3 * sc.n.x - b3 * sc.n.y) * bare * select(0.60, 0.40, iron));
+        let gr = grime(select(vec2(q.x / 1.9, -q.y / 2.3), q / 2.6, up)); dirt += (0.22 * gr.g * select(1.0, 0.3, up) + 0.16 * gr.b) * near; }
     c = mix(c, vec3(0.055, 0.048, 0.040), clamp(dirt + 0.30 * (1.0 - occ) * smoothstep(0.3, 0.6, grit), 0.0, 0.75) * (1.0 - select(0.0, 1.0, land)));
     var s = surf(c, rough, n); s.metal = metal; s.occ = occ; s.refl = refl;
     s.glow = c * street_glow(w, 2.0) * 0.8 * occ;

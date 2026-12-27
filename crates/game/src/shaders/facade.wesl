@@ -42,12 +42,13 @@ fn lattice(p: vec2<f32>, size: vec2<f32>, f: vec2<f32>) -> f32 {
     let rim = max(step(min(q.x, size.x - q.x), 0.055), step(min(q.y, size.y - q.y), 0.06)); let leaf = stripe(abs(q.x - size.x * 0.5), 0.0, 0.035, f.x);
     return max(mix(0.28, max(v, h), a), max(rim, leaf));
 }
+fn grime_(q: vec2<f32>, f: vec2<f32>, seed: f32) -> vec3<f32> { return stains(vec2(q.x / 3.9 + seed * 5.0, q.y / 4.7), vec2(f.x / 3.9, 0.0), vec2(0.0, f.y / 4.7)); }
 fn hanok(vin: VertexOutput, front: bool, w: World, N: vec3<f32>, part: i32, p: vec2<f32>, f: vec2<f32>, L: f32, H: f32, seed: f32) -> FragmentOutput {
     let u = p.x; let v = p.y; let wp = vin.world_position.xyz; let gp = wp.xz + w.origin; var s = surf(vec3(0.5), 0.8, N); let palace = H > 3.65; let n1 = fbm(vec2(u * 0.9 + seed * 50.0, v * 1.3)); var up = N.y; var glow = vec3(0.0);
-    let wood = select(vec3(0.145, 0.080, 0.045), vec3(0.30, 0.060, 0.035), palace) * (0.75 + 0.5 * fbm(vec2(u * 14.0, v * 2.0)));
+    let wood = select(vec3(0.145, 0.080, 0.045), vec3(0.30, 0.060, 0.035), palace) * (0.80 + 0.4 * fbm(vec2(u * 14.0, v * 2.0))) * mix(vec3(1.0), tex(23, vec2(u, v) * 0.9), 0.75);
     if part <= 1 {
         let n = max(round(L / select(2.45, 3.2, palace)), 1.0); let bw = L / n; let bx = (u + L * 0.5) / bw; let k = floor(bx); let x = fract(bx); let top = H - 0.04; let r = hash1(vec2(k + seed * 311.0, L));
-        var c = vec3(0.70, 0.675, 0.615) * (0.86 + 0.2 * n1); s.rough = 0.88;
+        let lime = scan(26, vec2(u, v) + seed * 40.0, 2.3); let gr = stains(vec2(u / 3.6 + seed * 9.0, -v / 3.4), vec2(f.x / 3.6, 0.0), vec2(0.0, f.y / 3.4)); var c = vec3(0.70, 0.675, 0.615) * (0.88 + 0.16 * n1) * mix(vec3(1.0), lime.c, 0.40) * (1.0 - 0.20 * gr.g - 0.12 * gr.b); s.rough = 0.88;
         let lo = select(0.86, 0.34, r > 0.70 || palace); let hi = select(2.25, top - 1.0, palace); let small = r < 0.36 && !palace;
         let x0 = select(0.10, 0.27, small); let y0 = select(lo, 1.62, small); let wx = band(bx, x0, 1.0 - x0, f.x / bw); let wn = wx * stripe(v, y0, hi, f.y);
         // 사괴석 담: 네모난 돌과 흰 줄눈
@@ -59,12 +60,13 @@ fn hanok(vin: VertexOutput, front: bool, w: World, N: vec3<f32>, part: i32, p: v
         let post = clamp(band(bx, 0.0, 0.085 / bw, f.x / bw) + band(bx, 1.0 - 0.085 / bw, 1.0, f.x / bw), 0.0, 1.0); let beam = max(stripe(v, hi, hi + 0.16, f.y), max(stripe(v, top - 0.24, top + 0.4, f.y), stripe(v, y0 - 0.09, y0, f.y) * wx));
         c = mix(c, wood, max(post, beam) * stripe(v, 0.22, 99.0, f.y));
         if palace { // 단청
-            let d = stripe(v, top - 0.62, top + 0.4, f.y); let m = fract(u / 0.9); let y = (v - top + 0.62) / 0.62; let ring = length(vec2((m - 0.5) * 0.9, (y - 0.45) * 0.62));
-            var t = mix(vec3(0.050, 0.200, 0.150), vec3(0.050, 0.105, 0.260), step(0.5, fract(u / 1.8))); t = mix(t, vec3(0.62, 0.22, 0.10), step(ring, 0.17)); t = mix(t, vec3(0.70, 0.66, 0.56), step(abs(ring - 0.18), 0.016)); t = mix(t, vec3(0.45, 0.10, 0.05), step(0.90, y) + step(y, 0.08));
-            c = mix(c, mix(t, vec3(0.13, 0.16, 0.15), smoothstep(0.08, 0.3, f.x)), d); }
+            let d = stripe(v, top - 0.62, top + 0.4, f.y); let y = v - top + 0.62; let lo_ = y < 0.36; let x1 = x * bw; let hd = 0.86; let uu = select(select(0.30 + (x1 - hd) / max(bw - 2.0 * hd, 0.1) * 0.40, x1 / 2.88, x1 < hd), 1.0 - (bw - x1) / 2.88, x1 > bw - hd);
+            let q = vec2(select(u / 2.08, uu, lo_), (select(3.0, 0.0, lo_) + clamp(select(1.0 - (y - 0.36) / 0.26, 1.0 - y / 0.36, lo_), 0.02, 0.98)) * 0.125); let e = min(vec2(f.x / 2.6, f.y * 0.40), vec2(0.0156)); let t = textureSampleGrad(gcol, gsam, q, 22, vec2(e.x, 0.0), vec2(0.0, e.y)).rgb;
+            c = mix(c, t, d); }
         // 기단: 다듬은 긴 돌
         let row = floor(v / 0.30); let q = vec2(u / 1.1 + 0.37 * row, v / 0.30); let jj = clamp(band(q.x, 0.0, 0.02, f.x / 1.1) + band(q.y, 0.0, 0.07, f.y / 0.30), 0.0, 1.0);
         c = mix(c, vec3(0.40, 0.385, 0.355) * (0.78 + 0.4 * hash1(vec2(floor(q.x), row))) * (1.0 - 0.5 * jj), stripe(v, -20.0, 0.26, f.y));
+        let nT = normalize(vec3(N.z, 0.0, -N.x) + vec3(1e-5, 0.0, 0.0)); let nb = select(lime.n * 0.8, bump(23, vec2(u, v) * 0.9).xy * 1.2, max(post, beam) > 0.5); s.n = normalize(N + nT * nb.x - cross(N, nT) * nb.y);
         s.base = c; s.occ = mix(1.0, 0.45, smoothstep(top - 1.3, top, v)) * mix(0.75, 1.0, smoothstep(0.0, 0.6, v)); let quiet = select(1.0, 0.20, palace); s.glow = (s.base * street_glow(w, v) * 0.8 + glow * quiet) * quiet;
     } else if part == 2 { // 합각: 전돌에 흰 줄눈, 가운데 꽃담 무늬
         let row = floor(v / 0.085); let q = vec2(u / 0.26 + 0.5 * (row % 2.0), v / 0.085); let j = clamp(band(q.x, 0.0, 0.07, f.x / 0.26) + band(q.y, 0.0, 0.18, f.y / 0.085), 0.0, 1.0); let r = length(vec2(u, v - 0.42));
@@ -73,10 +75,12 @@ fn hanok(vin: VertexOutput, front: bool, w: World, N: vec3<f32>, part: i32, p: v
         let g = u / 0.30; let x = fract(g); let far = smoothstep(0.25, 0.7, f.x / 0.30); let on = band(g, 0.25, 0.75, f.x / 0.30); let row = band(v / 0.32, 0.0, 0.10, f.y / 0.32); let h = hash1(vec2(floor(g), floor(v / 0.32)));
         var c = vec3(0.150, 0.154, 0.160) * (0.78 + 0.40 * mix(h, 0.5, far)) * mix(0.55, 1.08, on) * (1.0 - 0.38 * row); c = mix(c, vec3(0.10, 0.115, 0.07), smoothstep(0.62, 0.85, fbm(gp * 0.7 + seed * 9.0)) * 0.45);
         let T = cross(dpdy(wp), N) * dpdx(u) + cross(N, dpdx(wp)) * dpdy(u); let k = select(-sin((x - 0.5) * 6.2832) * 0.55, sin((x - 0.5) * 6.2832) * 0.95, x > 0.25 && x < 0.75);
-        s = surf(c, 0.62, normalize(N + normalize(T + vec3(1e-6, 0.0, 0.0)) * k * (1.0 - far))); s.refl = 0.35; s.glow = c * street_glow(w, 5.0) * 0.6; return shade(vin, front, weather(s, w, gp, N.y, -1.0, N));
+        let sc = scan(24, vec2(u, v) + seed * 30.0, 0.8); let ru = grime_(vec2(u, v), f, seed); let Tn = normalize(T + vec3(1e-6, 0.0, 0.0)); s = surf(c * mix(vec3(1.0), sc.c, 0.8) * (1.0 - 0.30 * ru.g) * (1.0 + 0.35 * ru.b * step(0.5, h)), clamp(0.62 + (sc.r - 0.55) * 0.4, 0.35, 0.95), normalize(N + Tn * (k * (1.0 - far) + sc.n.x * 0.6) - cross(N, Tn) * (sc.n.y * 0.6 - 0.10 * smoothstep(0.75, 1.0, fract(v / 0.32)) * (1.0 - far)))); s.refl = 0.35; s.glow = c * street_glow(w, 5.0) * 0.6; return shade(vin, front, weather(s, w, gp, N.y, -1.0, N));
     } else if part == 4 { // 막새: 처마 끝의 둥근 기와
-        let q = vec2((fract(u / 0.30) - 0.5) * 0.30, v - 0.095); let r = length(q); let far = smoothstep(0.08, 0.2, f.x); let disc_ = 1.0 - smoothstep(0.066, 0.074, r);
-        s.base = mix(mix(vec3(0.045), vec3(0.21, 0.21, 0.205) * (1.0 - 0.45 * step(abs(r - 0.04), 0.010)), disc_), vec3(0.11), far); s.glow = s.base * street_glow(w, 4.0) * 0.7;
+        // 수막새의 연꽃 무늬와 그 사이에 늘어진 암막새
+        let q = vec2((fract(u / 0.30) - 0.5) * 0.30, v - 0.108); let r = length(q); let far = smoothstep(0.08, 0.2, f.x); let disc_ = 1.0 - smoothstep(0.070, 0.074, r); let m = (fract(u / 0.30 + 0.5) - 0.5) * 0.30; let lip = 0.014 + 2.2 * m * m; let fan = step(lip, v) * step(v, 0.150); let rim = step(v, lip + 0.010);
+        let gx = vec2(f.x, 0.0) / 1.18; let gy = vec2(0.0, f.y) / 1.18; let art = textureSampleGrad(gcol, gsam, vec2((2.5 + q.x / 0.148) * 0.125, (4.5 - q.y / 0.148) * 0.125), 22, gx, gy).rgb; let wv = vnoise(vec2(m * 70.0, v * 60.0));
+        var c = mix(vec3(0.040), vec3(0.235, 0.238, 0.240) * (0.62 + 0.6 * smoothstep(0.35, 0.65, wv)) * (1.0 + 0.4 * rim), fan); c = mix(c, art * 0.95, disc_); s.base = mix(c, vec3(0.155), far) * (0.8 + 0.4 * vnoise(vec2(floor(u / 0.30) * 3.1, seed * 9.0))); s.rough = 0.55; s.glow = s.base * street_glow(w, 4.0) * 0.7;
     } else if part == 5 { // 서까래와 그 사이 흰 앙토
         let q = abs(fract(u / 0.32) - 0.5) * 0.32; let on = 1.0 - smoothstep(0.058, 0.066, q); let far = smoothstep(0.1, 0.24, f.x); let raf = select(vec3(0.27, 0.155, 0.085), vec3(0.055, 0.170, 0.125), palace); let cap = step(v, 0.10);
         s.base = mix(mix(vec3(0.55, 0.52, 0.46) * 0.8, mix(raf, vec3(0.30, 0.075, 0.045), cap * select(0.0, 1.0, palace)) * (1.0 - 5.0 * q), on), raf * 0.9, far); s.occ = 0.55; s.glow = s.base * street_glow(w, 2.5);
@@ -208,10 +212,12 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let q = vec2(u / rl + 0.5 * (row % 2.0) + 0.3 * hash1(vec2(row, 7.0)), v / rh); let e = vec2(fu / rl, fv / rh); let h = hash1(vec2(floor(q.x), row));
         let joint = clamp(band(q.x, 0.0, 0.02, e.x) + band(q.y, 0.0, 0.04, e.y), 0.0, 1.0);
         let slab_ = raw == 18 && part == 1; var c = select(mix(vec3(0.335, 0.325, 0.30) * mix(0.62, 1.0, smoothstep(0.24, 0.42, seed)), vec3(0.56, 0.525, 0.455), smoothstep(0.45, 0.92, seed)), vec3(0.56, 0.54, 0.50), raw == 19) * (0.80 + 0.32 * h) * grime * (1.0 - 0.45 * joint);
+        if raw == 18 && !slab_ { let fq = max(vec2(fu, fv), vec2(1e-4)); let m = courses(vec2(u, v), fq, c / ((0.80 + 0.32 * h) * grime * (1.0 - 0.45 * joint)) * 1.12, 1.0 - smoothstep(0.30, 0.80, seed), 1.0 - smoothstep(0.012, 0.07, max(fq.x, fq.y)), select(0.0, 1.0, vert)); c = mix(m.c, vec3(dot(m.c, vec3(0.33))) * vec3(0.50, 0.46, 0.40), clamp(m.soot, 0.0, 0.75));
+            let T = normalize(vec3(N.z, 0.0, -N.x) + vec3(1e-5, 0.0, 0.0)); s = surf(c, m.rough, normalize(N + T * m.n.x - cross(N, T) * m.n.y)); s.glow = c * vec3(1.0, 0.80, 0.55) * 14.0 * w.lamps * exp(-max(v, 0.0) / 14.0) * 0.6; return shade(vin, front, weather(s, w, vec2(u, v), N.y, 0.0, N)); }
         if slab_ { let j2 = band(u / 2.4, 0.0, 0.008, fu / 2.4); c = vec3(0.43, 0.42, 0.395) * (0.55 + seed) * (0.90 + 0.14 * hash1(vec2(floor(u / 2.4), 3.0))) * grime * (1.0 - 0.4 * j2); }
-        c *= mix(vec3(1.0), tex(5, vec2(u, v) * 0.35), 0.5);
+        let sc = scan(9, vec2(u, v), 1.2); let sp = scan(26, vec2(u, v), 3.1); let gr = stains(vec2(u / 4.4 + seed * 7.0, -v / 5.6), vec2(fu / 4.4, 0.0), vec2(0.0, fv / 5.6)); c *= sc.c * mix(vec3(1.0), sp.c, 0.45) * (1.0 - select(0.0, 0.30, vert) * gr.g); let T = normalize(vec3(N.z, 0.0, -N.x) + vec3(1e-5, 0.0, 0.0)); let nn = normalize(N + T * (sc.n.x * 0.35 + sp.n.x * 0.3) - cross(N, T) * (sc.n.y * 0.35 + sp.n.y * 0.3));
         if raw == 19 { let wn_ = band(u / 6.4, 0.30, 0.70, fu / 6.4) * band((v - 4.0) / 5.6, 0.16, 0.86, fv / 5.6); c = mix(c, vec3(0.05, 0.055, 0.06), wn_); s.glow = vec3(1.0, 0.84, 0.6) * wn_ * 16.0 * w.night * step(0.5, h); }
-        let gl = s.glow; s = surf(c, 0.86, N); s.glow = gl + c * vec3(1.0, 0.80, 0.55) * 14.0 * w.lamps * exp(-max(v, 0.0) / 14.0);
+        let gl = s.glow; s = surf(c, 0.86, nn); s.glow = gl + c * vec3(1.0, 0.80, 0.55) * 14.0 * w.lamps * exp(-max(v, 0.0) / 14.0);
         return shade(vin, front, weather(s, w, vec2(u, v), N.y, 0.0, N));
     }
     if raw == 20 { return hanok(vin, front, w, N, part, vec2(u, v), vec2(fu, fv), L, H / 20.0, seed); }
@@ -259,6 +265,9 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     var wrough = mix(st.rough, clamp(st.rough + (nb.z - 0.5) * 0.5, 0.05, 1.0), 0.6); var wmetal = st.metal;
     var wn = normalize(N + (T * nb.x + vec3(0.0, 1.0, 0.0) * nb.y) * select(0.14, 0.45, brick));
     let clean = clamp(st.metal * 1.3 + st.mirror * 0.4, 0.0, 0.85); // 금속과 유리 건물은 덜 더럽다
+    // 가까이에서는 스캔한 겉결을 한 겹 더: 칠한 쇠판, 거친 돌, 미장과 콘크리트
+    let near0 = 1.0 - smoothstep(0.012, 0.05, max(length(du), length(dv)));
+    if near0 > 0.01 && !brick { let ml = select(select(26, 24, st.layer == 9), 25, st.metal > 0.3); let sc = scang(ml, vec2(u + seed * 31.0, v), select(select(2.6, 1.3, st.layer == 9), 1.7, st.metal > 0.3), du, dv); wall *= mix(vec3(1.0), sc.c, near0 * select(0.55, 0.40, ml == 24)); wrough = clamp(wrough + (sc.r - 0.55) * 0.45 * near0, 0.05, 1.0); wn = normalize(wn + (T * sc.n.x - cross(N, T) * sc.n.y) * near0 * select(0.55, 0.30, st.metal > 0.3)); }
     if kind == 6 { let c = band(u / 0.25, 0.0, 0.5, fu / 0.25); wall *= 0.82 + 0.3 * c; }
 
     // 층과 칸 나누기: city.rs 의 layout()과 같은 식

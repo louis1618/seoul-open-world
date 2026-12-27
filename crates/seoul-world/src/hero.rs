@@ -44,6 +44,45 @@ pub fn patch(w: &World, t: &mut TileData) {
             }
         }
     }
+    // 궁궐과 도성의 문 둘레, 근정전 마당은 돌을 깐 바닥이다
+    for l in w.meta.landmarks.iter().filter(|l| (9..=12).contains(&l.id) && l.rect.len() == 4) {
+        let (mut c, f) = (sub([l.x, l.z], o), crate::landmarks::axes(l));
+        let d = f.d;
+        let (hx, hz) = if l.id == 9 { (36.0, 58.0) } else { let e = [len(sub(l.rect[1], l.rect[0])), len(sub(l.rect[2], l.rect[1]))]; (e[0].max(e[1]) * 0.5 + 9.0, e[0].min(e[1]) * 0.5 + 9.0) };
+        if l.id == 9 {
+            c = add(c, mul(f.r, 36.0));
+        }
+        if c[0] < -90.0 || c[1] < -90.0 || c[0] > TILE + 90.0 || c[1] > TILE + 90.0 {
+            continue;
+        }
+        for (k, v) in t.cover.iter_mut().enumerate() {
+            let q = sub([(k % 256) as f32 * 2.0 + 1.0, (k / 256) as f32 * 2.0 + 1.0], c);
+            if *v & 160 == 0 && dot(q, d).abs() < hx && dot(q, right(d)).abs() < hz {
+                *v = 6;
+            }
+        }
+    }
+    // 랜드마크 모형의 바닥: 떠 있는 지붕 밑에도 잔디와 나무가 아니라 돌을 깐 광장이 있다
+    for b in w.monuments.iter().filter(|m| !matches!(m.part.as_str(), "ntower" | "mast" | "sevit" | "banpo")).flat_map(|m| &m.blocks) {
+        let p: Vec<V2> = b.0.iter().map(|q| sub(*q, o)).collect();
+        let (lo, hi) = p.iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(l, h), q| ([l[0].min(q[0]), l[1].min(q[1])], [h[0].max(q[0]), h[1].max(q[1])]));
+        if lo[0] > TILE || lo[1] > TILE || hi[0] < 0.0 || hi[1] < 0.0 {
+            continue;
+        }
+        for (k, v) in t.cover.iter_mut().enumerate() {
+            let q = [(k % 256) as f32 * 2.0 + 1.0, (k / 256) as f32 * 2.0 + 1.0];
+            if *v & 160 == 0 && q[0] > lo[0] && q[1] > lo[1] && q[0] < hi[0] && q[1] < hi[1] && crate::util::inside(&p, q) {
+                *v = 6;
+            }
+        }
+    }
+    // 63빌딩의 낮은 별관은 본관과 같은 금빛 유리다
+    if let Some(p) = here(t, 1348.0, 655.0) {
+        let gold = w.looks.names.get("gold63").copied().unwrap_or(0);
+        for b in t.buildings.iter_mut().filter(|b| len(sub(obb(&b.pts).0, p)) < 14.0) {
+            (b.kind, b.style) = (5, gold);
+        }
+    }
     // 고종 즉위 40년 칭경기념비전: 단청을 칠한 한 칸짜리 전각
     if let Some(p) = here(t, PAVILION[0], PAVILION[1]) {
         for (k, v) in t.cover.iter_mut().enumerate() {
@@ -163,9 +202,25 @@ pub fn scene(c: &Ctx, m: &mut PropMesh) {
     }
     if let Some(p) = here(c.t, PAVILION[0], PAVILION[1]) {
         let y = c.t.buildings.iter().find(|b| b.kind == 9 && len(sub(obb(&b.pts).0, p)) < 3.0).map_or(28.0, |b| b.base);
-        m.solid.append(&crate::palace::pavilion().prop.moved([p[0], y, p[1]]));
+        m.mono.append(&crate::palace::pavilion().mono.moved([p[0], y, p[1]]));
         let f = signs::Face { at: [p[0], y + 4.05, p[1] + 5.1], right: [1.0, 0.0], out: [0.0, 1.0] };
         signs::plate(&mut m.signs, g, f, 2.2, 0.80, 0.08, 0.58, "殿碑念紀", signs::Ink { bg: [24, 26, 30], ink: 5, font: 3, glow: signs::DARK, seed: 0.3 });
+    }
+    // 근정전: 나무가 전각을 뚫고 서지 않게 자리를 비우고 앞마당을 깐다
+    for l in c.w.meta.landmarks.iter().filter(|l| l.id == 9) {
+        let f = crate::landmarks::axes(l);
+        let o = c.t.origin();
+        let at = |a: f32, b: f32| [l.x + f.d[0] * a + f.r[0] * b - o[0], l.z + f.d[1] * a + f.r[1] * b - o[1]];
+        for i in -6..=6 {
+            for j in -4..=18 {
+                let p = at(i as f32 * 6.0, j as f32 * 6.0);
+                if p[0] > -20.0 && p[1] > -20.0 && p[0] < TILE + 20.0 && p[1] < TILE + 20.0 {
+                    c.take(p, 4.6);
+                }
+            }
+        }
+        // 칸의 가운데가 이 타일 안에 든 것만 (이웃 타일과 겹치지 않게)
+        crate::palace::court(&mut m.mono, &f, &|a, b| { let p = at(a, b); (p[0] >= -1.5 && p[1] >= -1.5 && p[0] <= TILE + 1.5 && p[1] <= TILE + 1.5).then(|| [p[0], c.y(p), p[1]]) });
     }
     // 궁궐과 도성 문의 현판 (오른쪽에서 왼쪽으로 읽는다)
     for l in c.w.meta.landmarks.iter().filter(|l| (10..=12).contains(&l.id)) {

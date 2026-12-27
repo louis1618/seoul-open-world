@@ -209,7 +209,8 @@ impl Traffic {
                     c.back = 3.2;
                 }
             }
-            c.wait = if c.v < 0.4 { c.wait + dt } else { 0.0 };
+            // 한 뼘씩 움찔거리는 것은 기다림이 끝난 것이 아니다: 실제로 나아간 만큼만 줄인다
+            c.wait = if c.v < 0.4 { c.wait + dt } else { (c.wait.min(14.0) - 3.0 * c.v * dt).max(0.0) };
             c.blink = if c.hurt > 0.0 { 2 } else { blink };
             c.advance(dt, net, &mut rng);
             c.lane_change(dt, net, &lanes, i);
@@ -338,7 +339,8 @@ impl Traffic {
             }
             // 교차로에서 내 앞을 지나갈 것 같으면 먼저 보낸다
             let bv = b.vel.length();
-            if bv > 3.0 && (c.curve.is_some() || to_end < 26.0) && ahead > -2.0 {
+            let beside = (b.vel / bv.max(0.1)).dot(f) > 0.85;
+            if bv > 3.0 && (c.curve.is_some() || to_end < if beside { 75.0 } else { 26.0 }) && ahead > -2.0 {
                 let turning = c.curve.as_ref().map_or(0.0, turn_angle);
                 for n in 1..=8 {
                     let t = n as f32 * 0.4;
@@ -355,8 +357,13 @@ impl Traffic {
                         None => c.pos + f * go,
                     };
                     let q = b.pos + b.vel * t - p;
-                    let same = (b.vel / bv).dot(f) > 0.85 && turning.abs() < 0.4;
-                    if !same && Vec2::new(q.x, q.z).length() < half * 0.75 + b.radius + 1.3 && !(c.curve.is_some() && c.v > 2.0 && n <= 2) {
+                    let same = beside && turning.abs() < 0.4;
+                    // 나란히 달리다 한 길로 모이는 자리: 앞선 쪽을 먼저 보낸다
+                    if same && n <= 5 && ahead > 0.0 && d.dot(r).abs() > w + b.radius * 0.5 && Vec2::new(q.x, q.z).length() < half * 0.5 + b.radius + 0.9 && c.v > bv - 4.0 {
+                        acc = acc.min(if n <= 3 { -3.4 } else { -1.8 });
+                        break;
+                    }
+                    if !same && to_end.min(if c.curve.is_some() { 0.0 } else { to_end }) < 26.0 && Vec2::new(q.x, q.z).length() < half * 0.75 + b.radius + 1.3 && !(c.curve.is_some() && c.v > 2.0 && n <= 2) {
                         acc = acc.min(if to_end < f32::MAX { idm((to_end - 1.0 - half).max(0.0) + 1.5, 0.0, vmax) } else { -4.5 });
                         break;
                     }
@@ -761,6 +768,10 @@ impl Vehicle {
         let f = Vec3::new(self.yaw.sin(), 0.0, -self.yaw.cos());
         let n = (h / w).ceil().max(1.0) as i32;
         (0..n).map(|i| (self.pos + f * ((i as f32 + 0.5) / n as f32 * 2.0 - 1.0) * (h - w * 0.15) * if n > 1 { (n - 1) as f32 / n as f32 * 1.35 } else { 1.0 }.min(1.0), w)).collect()
+    }
+    /// 시험에서 들여다보는 상태 한 줄.
+    pub fn tell(&self) -> String {
+        format!("길 {}{} 차로 {} s {:.1} 곡선 {:?} 다음 {:?} 기다림 {:.0} 가속 {:.1} 비킴 {:.1}→{:.1} 뒤 {:.1}", self.edge, if self.fwd { "+" } else { "-" }, self.lane, self.s, self.curve.as_ref().map(|k| k.len), self.next, self.wait, self.acc, self.side, self.side_to, self.back)
     }
     /// 교차로를 건너는 중인지.
     pub fn crossing(&self) -> bool {

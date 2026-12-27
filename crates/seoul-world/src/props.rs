@@ -5,6 +5,8 @@ use crate::{data::*, mesh::*, roads::*, util::*};
 pub struct PropMesh {
     /// 정점 색으로 칠하는 단단한 물체 (a=금속성).
     pub solid: MeshBuf,
+    /// 스캔 재질을 입힌 전각 (landmarks.rs의 Shape::mono와 같은 꼴)
+    pub mono: MeshBuf,
     /// 잎 (uv=잎 판, 색 rgb=색조, a=난수).
     pub leaf: MeshBuf,
     /// 밤에 빛나는 등: 색 r=종류(0 가로등 0.25 빨강 0.5 노랑 0.75 초록 1 간판형) g=신호 위상 b=방향 묶음.

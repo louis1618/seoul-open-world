@@ -414,7 +414,7 @@ pub fn open(p: &Path) -> image::RgbaImage {
     image::open(p).unwrap_or_else(|e| panic!("그림을 열 수 없습니다: {} ({e})", p.display())).to_rgba8()
 }
 /// 바닥·벽 재질의 장수. tools/06_textures.py 의 차례와 같다 (17~20은 06d_bark.py의 나무껍질, 21은 25_sky.py의 구름 자리).
-const LAYERS: u32 = 22;
+const LAYERS: u32 = 27;
 fn array(dir: &Path, kind: &str, srgb: bool) -> Image {
     let parts: Vec<(Vec<u8>, u32)> = std::thread::scope(|s| {
         let h: Vec<_> = (0..LAYERS).map(|i| { let p = dir.join(format!("g{i}_{kind}.jpg")); s.spawn(move || { let a = open(&p); let (w, h) = a.dimensions(); mips(a.into_raw(), w as usize, h as usize, srgb, false) }) }).collect();

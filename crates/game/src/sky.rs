@@ -100,6 +100,18 @@ struct Air {
     haze: f32,
 }
 /// 낮(1)~밤(0) 사이를 셰이더와 게임이 함께 쓴다.
+/// 햇빛이 지나는 공기의 두께(머리 위가 1). el은 해 높이의 사인. 한여름 한낮에는 더해 준 몫 때문에 1을 넘는다
+fn air_mass(el: f32) -> f32 {
+    let el = el.clamp(0.0, 1.0);
+    1.0 / (el + 0.15 * (el.asin().to_degrees() + 3.885).powf(-1.253))
+}
+#[test]
+fn air_mass_is_finite_at_every_height() {
+    for i in -20..=120 {
+        let m = air_mass(i as f32 * 0.01);
+        assert!(m.is_finite() && m > 0.9 && m < 45.0, "{i} {m}");
+    }
+}
 pub fn night_of(sun: f32) -> f32 {
     1.0 - ((sun + 0.10) / 0.16).clamp(0.0, 1.0)
 }
@@ -304,6 +316,8 @@ fn light(c: Res<Climate>, pupil: Res<Pupil>, at: Res<crate::player::CamState>, m
     let d = c.sun_dir();
     // 구름층 위로 올라가면 흐린 날에도 해와 푸른 하늘이 나온다
     st.deck = crate::clouds::deck(c.now);
+    // 맑은 날의 뭉게구름은 해가 지면 가라앉는다
+    st.deck[2] *= 1.0 - 0.55 * night_of(c.gloom()) * (1.0 - smooth(0.45, 0.9, c.now[1]));
     st.haze = c.now[0];
     st.above = smooth(st.deck[0] + st.deck[1] * 0.55, st.deck[0] + st.deck[1] + 60.0, at.pos.y as f32);
     let cloud = ((c.now[1] - 0.35) / 0.65).clamp(0.0, 1.0) * (1.0 - st.above);
@@ -333,13 +347,13 @@ fn light(c: Res<Climate>, pupil: Res<Pupil>, at: Res<crate::player::CamState>, m
     let ev = ev - pupil.now * (1.0 - night) * (1.0 - cloud) + pupil.lamp * night;
     // 구름이 받는 빛
     let el = (d.y + 0.03).max(0.0);
-    let mass = 1.0 / (el + 0.15 * (el.asin().to_degrees() + 3.885).powf(-1.253));
+    let mass = 1.0 * air_mass(el);
     let tau = Vec3::new(0.055, 0.115, 0.25) + Vec3::splat(0.004 * c.now[0]);
     let vis = smooth(-0.035, 0.02, d.y);
     st.sun = Vec3::new((-tau.x * mass).exp(), (-tau.y * mass).exp(), (-tau.z * mass).exp()) * 115_000.0 * vis + Vec3::new(0.34, 0.5, 1.0) * 1.2 * night;
     // 새털구름은 8 km 위에 있어 땅의 해넘이보다 3도쯤 늦게까지 볕을 받는다
     let el = (d.y + 0.052).max(0.0);
-    let mass = 0.55 / (el + 0.15 * (el.asin().to_degrees() + 3.885).powf(-1.253));
+    let mass = 0.55 * air_mass(el);
     st.high_sun = Vec3::new((-0.045 * mass).exp(), (-0.10 * mass).exp(), (-0.22 * mass).exp()) * 118_000.0 * smooth(-0.075, -0.01, d.y) + Vec3::new(0.34, 0.5, 1.0) * 1.2 * night;
     // 흐린 날과 비 오는 낮에는 사진기가 하늘이 거의 희게 될 만큼 연다 (젖은 길은 검어서 더)
     let open = 1.0 + cloud * (0.30 * (1.0 - c.now[3].clamp(0.0, 1.0)) + 0.75 * c.now[2].clamp(0.0, 1.0));

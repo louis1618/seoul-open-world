@@ -28,7 +28,7 @@ pub fn build(w: &World, t: &TileData, detail: bool, m: &mut MeshBuf) {
         let u = [f.s, f.s + l];
         let (c, style) = match f.k {
             0 => (code(STONE, 0, 215, f.h, l), None),
-            1 => (code(STONE, 0, 58, f.h, l), None),
+            1 => (code(STONE, 0, if f.h > 6.8 { 150 } else { 72 }, f.h, l), None),
             2 => (code(STONE, 0, 110 + seed, f.h, l), None),
             4 => (code(STONE, 0, 150, f.h, l), None),
             3 => (code(5, WALL, 90, f.h, 60.0), Some(styles[2])),
@@ -87,7 +87,7 @@ pub fn build(w: &World, t: &TileData, detail: bool, m: &mut MeshBuf) {
             // 성곽 위의 여장: 토막마다 타구 하나
             if f.k == 1 {
                 let q = add(f.a, mul(sub(f.b, f.a), 0.5));
-                m.block([q[0] + r[0] * (h - 0.25), (ga + gb) * 0.5 + f.h - 0.2, q[1] + r[1] * (h - 0.25)], d, l * 0.5 - 0.14, 0.25, 1.25, code(STONE, 0, 55, 1.2, l));
+                m.block([q[0] + r[0] * (h - 0.25), (ga + gb) * 0.5 + f.h - 0.2, q[1] + r[1] * (h - 0.25)], d, l * 0.5 - 0.14, 0.25, 1.25, code(STONE, 0, if f.h > 6.8 { 165 } else { 70 }, 1.2, l));
             }
         }
         m.uv1.resize(m.pos.len(), [0.0; 2]);

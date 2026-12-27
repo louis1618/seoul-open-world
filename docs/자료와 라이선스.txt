@@ -57,6 +57,8 @@
    wooden_display_shelves_01, wooden_ladder, wooden_stool_01
    만든 이: Alexander Otterbeck, Arrangemonk, Benny Weimer, Dairon Sanchez, Dario Barresi, Fabi_G, Greg Zaal, James Ray Cock, Joe Seabuhr, John Malcolm, Jurita Burger, Kuutti Siitonen, L, Miroslav Turura, Mutanzom3D, Pacific Penguin, ParzivalCG, PierreB3D, ProgrammerOnCoffee, Rahul Chaudhary, Rico Cilliers, Slinc, UM JOORIN, Ulan Cabanilla, Vibrant Nordic, Yann Kervran
    나무껍질: japanese_zelkova_bark, sakura_bark (Charlotte Baglioni), bark_brown_02 (Rob Tuytel), pine_bark (Dimitrios Savva)
+   나뭇결, 다듬은 돌, 긁힌 쇠, 얼룩진 콘크리트: fine_grained_wood (Rob Tuytel), quarry_wall (Dimitrios Savva), blue_metal_plate (Rob Tuytel), grey_plaster (Rob Tuytel)
+   단청 무늬는 사진을 보고 직접 그렸습니다 (tools/26_dancheong.py)
    벽과 바닥의 때, 물 흐른 자국, 긁힘은 ambientCG의 스캔(CC0 1.0)을 묶어 만들었습니다.  https://ambientcg.com
    Leaking003, Leaking012A, SurfaceImperfections013
 

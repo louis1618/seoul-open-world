@@ -86,6 +86,33 @@ fn bumpg(layer: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
     let t = textureSampleGrad(gnor, gsam, uv, layer, dx, dy).rgb;
     return vec3((t.xy * 2.0 - 1.0) * select(0.0, 1.0, fx(1u)), t.b);
 }
+// 스캔 재질 한 벌: 색(평균 1), 요철 xy, 거칠기(평균 0.55). q는 m로 잰 자리, z는 한 장의 크기(m). 크기와 방향이 다른 두 장을 얼룩으로 섞어 되풀이가 보이지 않는다
+struct Scan { c: vec3<f32>, n: vec2<f32>, r: f32 };
+fn scan(layer: i32, q: vec2<f32>, z: f32) -> Scan {
+    let u = q / z; let v = vec2(u.x * 0.545 - u.y * 0.480, u.x * 0.480 + u.y * 0.545) + 0.37; let m = smoothstep(0.35, 0.65, vnoise(u * 1.7 + 3.0) * 0.7 + vnoise(u * 5.3) * 0.3); let a = bump(layer, u); let b = bump(layer, v); var o: Scan;
+    o.c = mix(tex(layer, u), tex(layer, v), m); o.n = mix(a.xy, vec2(b.x * 0.75 - b.y * 0.66, b.x * 0.66 + b.y * 0.75), m); o.r = mix(a.z, b.z, m); return o;
+}
+fn scang(layer: i32, q: vec2<f32>, z: f32, dx: vec2<f32>, dy: vec2<f32>) -> Scan { // 미분을 밖에서 구해 갈래 안에서도 쓰는 꼴
+    let u = q / z; let v = vec2(u.x * 0.545 - u.y * 0.480, u.x * 0.480 + u.y * 0.545) + 0.37; let m = smoothstep(0.35, 0.65, vnoise(u * 1.7 + 3.0) * 0.7 + vnoise(u * 5.3) * 0.3); let x1 = dx / z; let y1 = dy / z; let x2 = x1 * 0.726; let y2 = y1 * 0.726; let a = bumpg(layer, u, x1, y1); let b = bumpg(layer, v, x2, y2); var o: Scan;
+    o.c = mix(texg(layer, u, x1, y1), texg(layer, v, x2, y2), m); o.n = mix(a.xy, vec2(b.x * 0.75 - b.y * 0.66, b.x * 0.66 + b.y * 0.75), m); o.r = mix(a.z, b.z, m); return o;
+}
+// 결이 한 방향인 재질(나뭇결)은 돌리지 않고 자리만 옮긴다
+fn grain(layer: i32, q: vec2<f32>, z: f32, seed: f32) -> Scan { let u = q / z + vec2(seed * 7.3, seed * 3.1); let b = bump(layer, u); var o: Scan; o.c = tex(layer, u); o.n = b.xy; o.r = b.z; return o; }
+// 성돌 쌓기: 줄마다 높이가, 돌마다 길이와 빛깔이 다르다. q는 m(y는 땅에서 뜬 높이), old 0 새 돌 → 1 묵은 돌, wall 1 벽 0 윗면
+struct Course { c: vec3<f32>, n: vec2<f32>, rough: f32, soot: f32, j: f32 };
+fn courses(q: vec2<f32>, f: vec2<f32>, paint: vec3<f32>, old: f32, near: f32, wall: f32) -> Course {
+    let grit = fbm(q * 0.55 + 7.0);
+    let t = q.y / 1.62; let b = floor(t); let y = fract(t) * 1.62; let i = select(select(0.0, 1.0, y > 0.46), 2.0, y > 1.08); let y0 = select(select(0.0, 0.46, i > 0.5), 1.08, i > 1.5); let hh = select(select(0.46, 0.62, i > 0.5), 0.54, i > 1.5); let row = b * 3.0 + i; let rh = hash2(vec2(row, 17.0));
+    let u0 = q.x / (0.92 + 0.55 * rh.x) + rh.y * 7.0; let u = u0 + 0.13 * sin(u0 * 2.4 + rh.x * 40.0) + 0.07 * sin(u0 * 5.1 + rh.y * 30.0); let ex = f.x / (0.92 + 0.55 * rh.x); let id = vec2(floor(u), row); let h = hash2(id); let far = smoothstep(0.35, 1.2, ex);
+    let m = vec2(fract(u) * (0.92 + 0.55 * rh.x), y - y0); let z = vec2(0.92 + 0.55 * rh.x, hh); let c = z - m; let edge = min(min(m.x, c.x), min(m.y, c.y)) - 0.030 * old * vnoise(q * 5.0 + h * 9.0) * vnoise(q * 17.0); let e = max(f.x, f.y); let j = (1.0 - smoothstep(0.004, 0.010 + e, edge)) / (1.0 + e * 40.0);
+    let hw = scan(24, q + h * 13.0, mix(1.9, 1.3, h.x)); let sc = scan(9, q + h * 5.0, 0.9); let gr = grime(vec2(q.x / 4.6, -q.y / 5.7)); let low = (smoothstep(0.075, 0.0, m.x) - smoothstep(0.075, 0.0, c.x)); let lowy = (smoothstep(0.075, 0.0, m.y) - smoothstep(0.075, 0.0, c.y));
+    var c0 = paint * mix(mix(0.90, 0.62, old) + mix(0.18, 0.62, old) * h.x, mix(0.99, 0.93, old), far); let warm = mix(vec3(1.0), mix(vec3(0.93, 0.97, 1.02), vec3(1.10, 0.96, 0.78), smoothstep(0.30, 0.75, h.y)), mix(0.30, 1.0, old)); c0 *= mix(warm, vec3(1.03, 0.97, 0.88), far);
+    c0 *= mix(vec3(1.0), hw.c, mix(0.55, 0.95, old)) * mix(vec3(1.0), sc.c, 0.45) * (0.84 + 0.30 * grit); let moss = smoothstep(0.50, 0.75, fbm(q * 1.3 + 21.0)) * (j * 0.8 + 0.7 * exp(-max(q.y, 0.0) * 1.1)) * mix(0.35, 1.0, old); c0 = mix(c0, vec3(0.060, 0.070, 0.035), clamp(moss, 0.0, 0.8));
+    var o: Course; o.j = j; o.c = c0 * (1.0 - 0.72 * j); o.rough = clamp(0.84 + (hw.r - 0.55) * 0.3, 0.5, 0.95); o.n = hw.n * mix(0.75, 1.25, old) + sc.n * 0.3 - vec2(low, -lowy) * 0.30 * near + (h - 0.5) * 0.06 * vec2(1.0, 1.0) * old;
+    o.soot = (0.34 * gr.g * smoothstep(0.30, 0.65, grit) + 0.22 * gr.b + 0.45 * gr.r * smoothstep(4.6, 7.8, q.y)) * mix(0.75, 1.0, old) * wall + 0.30 * exp(-max(q.y, 0.0) * 2.0); return o;
+}
+// 스캔한 때를 벽에 바로 쓰는 꼴: v는 위에서 아래로
+fn grime(uv: vec2<f32>) -> vec3<f32> { return textureSample(gcol, gsam, uv, 16).rgb; }
 fn ground_normal(n: vec3<f32>, b: vec2<f32>, k: f32) -> vec3<f32> {
     return normalize(vec3(n.x + b.x * k, n.y, n.z - b.y * k));
 }
@@ -277,7 +304,7 @@ fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ_: f32, high: f32) ->
     // 흐린 날과 미세먼지 낀 날의 먼 풍경: 뿌연 공기가 쌓여 지평선 빛깔에 묻힌다 (맑은 날은 엔진의 대기가 맡는다)
     let mk = murk(w); if mk.w > 0.0 && !room && fx(7u) { let d = length(vin.world_position.xyz - view.world_position); let y0 = exp(-max(view.world_position.y, 0.0) / 1500.0); let y1 = exp(-max(vin.world_position.y, 0.0) / 1500.0);
         let air = (1.0 - exp(-max(d - 300.0, 0.0) * mk.w * 0.5 * (y0 + y1))) * (1.0 - w.night); o.color = vec4(mix(o.color.rgb, mk.rgb * view.exposure, air * q.material.base_color.a), o.color.a); }
-    o.color = main_pass_post_lighting_processing(q, o.color);
+    o.color = main_pass_post_lighting_processing(q, vec4(clamp(o.color.rgb, vec3(0.0), vec3(65000.0)), o.color.a)); // 한 점이라도 셈이 어긋나면 둘레까지 검게 번진다
     return o;
 }
 fn shade(vin: VertexOutput, front: bool, s: Surf) -> FragmentOutput {

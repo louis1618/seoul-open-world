@@ -195,6 +195,18 @@ impl Driver {
         }
         if self.back > 0.0 {
             self.back -= dt;
+            // 물러나는 동안에도 뒤를 본다
+            let f = car.forward();
+            let room = half + 0.7 + v * v / 5.0;
+            if things.iter().any(|o| {
+                let d = o.pos - car.pos.as_vec3();
+                let (al, near) = (-d.dot(f), (-o.vel.dot(f)).min(0.0).abs());
+                d.y.abs() < 3.0 && al > 0.0 && al < room + o.radius + near * 0.8 && d.dot(car.right()).abs() < car.spec.half_wid + o.radius + 0.1
+            }) {
+                self.back = 0.0;
+                c.handbrake = true;
+                return c;
+            }
             c.brake = 0.7;
             c.steer = -c.steer;
             return c;

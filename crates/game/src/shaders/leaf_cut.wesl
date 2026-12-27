@@ -11,7 +11,9 @@ fn leaf_gone(alpha: f32, uv: vec2<f32>, wp: vec3<f32>, eye: vec3<f32>, px: vec2<
     if uv.x < 0.004 && uv.y < 0.008 { return false; } // 줄기
     let n = cross(dpdx(wp), dpdy(wp));
     let face = abs(dot(n, d)) / max(length(n) * l, 1e-12);
-    let keep = smoothstep(1.2, 2.4, l) * smoothstep(0.05, 0.24, face);
+    // 숲 속 나무의 우듬지 판은 위에서 내려다볼 때만 쓴다. 옆에서는 납작한 모자처럼 보인다
+    let lid = select(1.0, smoothstep(0.10, 0.36, abs(d.y) / l), merged && abs(n.y) > 0.62 * length(n));
+    let keep = smoothstep(1.2, 2.4, l) * smoothstep(0.05, 0.24, face) * lid;
     let h = fract(52.9829189 * fract(dot(floor(px), vec2(0.06711056, 0.00583715))));
     return alpha < 0.42 || h > keep;
 }

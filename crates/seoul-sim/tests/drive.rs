@@ -34,7 +34,7 @@ fn trip(name: &str, a: (f64, f64), b: (f64, f64), spec: CarSpec, grip: f32, cars
     car.place(&CityEnv { col: &col, grip, wind: Vec3::ZERO }, r.lane[i0][0] as f64, r.lane[i0][1] as f64, r.line[0][1] + 1.0, lane_yaw(&r, i0));
     let mut d = Driver::start(&r, car.pos.as_vec3());
     let mut tr = Traffic::default();
-    tr.want = cars;
+    tr.want = std::env::var("CARS").map_or(cars, |v| v.parse().unwrap());
     tr.reset();
     let dt = 1.0 / 60.0;
     let (mut off, mut bump, mut t, mut top, mut far, mut slow) = (0.0f32, 0, 0.0f32, 0.0f32, 0.0f32, 0.0f32);
@@ -101,6 +101,13 @@ fn trip(name: &str, a: (f64, f64), b: (f64, f64), spec: CarSpec, grip: f32, cars
         top = top.max(car.speed());
         if n % std::env::var("V").map_or(600, |v| v.parse().unwrap()) == 0 && std::env::var("V").is_ok() {
             println!("  {name} {t:.0}초 {:.0} m 속도 {:.1} {:?} 입력 {:.2}/{:.2} ({:.0}, {:.0}, {:.0}) 주변 {}", d.progress(&r), car.speed(), d.why, inp.throttle, inp.brake, pos.x, pos.y, pos.z, obs.len());
+        }
+        if let Ok(v) = std::env::var("DBG") && let Some((a, b)) = v.split_once(',') && t > a.parse().unwrap() && t < b.parse().unwrap() && n % 300 == 0 {
+            println!("== {t:.0}초 ({:.1}, {:.1}) 방향 {:.0} 속도 {:.1} {:?} 남은 신호 {:?}", pos.x, pos.z, car.yaw().to_degrees(), car.speed(), d.why, r.stops.iter().filter(|q| (q.0 - d.progress(&r)).abs() < 60.0).map(|q| (q.0 - d.progress(&r), seoul_world::props::signal_state(q.1, q.2, t as f64))).collect::<Vec<_>>());
+            for c in tr.list.iter().filter(|c| (c.pos - pos).length() < 32.0) {
+                let q = c.pos - pos;
+                println!("   {} {:?} 앞 {:.1} 옆 {:.1} 방향차 {:.0} 속도 {:.1} {}", c.id, c.kind, q.dot(car.forward()), q.dot(car.right()), seoul_sim::wrap(c.yaw - car.yaw()).to_degrees(), c.v, c.tell());
+            }
         }
         t += dt;
         n += 1;
