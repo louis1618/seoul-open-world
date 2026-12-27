@@ -86,6 +86,11 @@ S("jtower", wall=(.40,.435,.44), rough=.3, metal=.6, fh=4.1, gf=9, cw=1.6, x0=.0
 S("sejong", wall=(.60,.585,.55), layer=9, scale=.3, rough=.6, fh=6.0, gf=0, cw=3.2, x0=.30, x1=.70, y0=.10, y1=.90, dep=.5, glass=(.025,.028,.03), nx=2, jx=1.6, jy=1.0, office=1, lit=.35, ends=2, top=2)
 S("ymca", wall=(.40,.20,.13), layer=6, scale=.55, fh=3.7, gf=4.2, cw=3.0, x0=.18, x1=.82, y0=.28, y1=.84, dep=.22, nx=2, ny=2, frame=(.56,.56,.54), office=1, gtype=1, lit=.4, ends=1.0, top=1.6)
 S("citi", wall=(.33,.30,.27), layer=9, scale=.3, rough=.32, fh=4.0, gf=8, cw=1.55, x0=.05, x1=.95, y0=0, y1=1, dep=.12, glass=(.024,.034,.040), mirror=.55, pat=1, s0=0, s1=.34, acc=(.22,.20,.18), office=1, gtype=2, lit=.42, ends=2.0, top=5)
+S("jt_base", wall=(.42,.46,.46), rough=.3, metal=.6, fh=4.1, gf=9, cw=1.5, x0=.03, x1=.97, y0=0, y1=1, dep=.10, glass=(.030,.078,.080), mirror=.6, pat=1, s0=.76, s1=.99, acc=(.075,.125,.125), office=1, gtype=2, lit=.5, top=2, crown=1)
+S("jt_shaft", wall=(.50,.52,.53), rough=.34, metal=.7, fh=4.1, gf=0, cw=2.4, x0=.36, x1=.64, y0=.12, y1=.9, dep=.12, glass=(.03,.05,.055), mirror=.5, office=1, lit=.3, jx=1.2, jy=1.36, top=.5)
+S("jt_ring", wall=(.56,.58,.59), rough=.34, metal=.6, fh=3.5, gf=0, cw=3.5, x0=.12, x1=.88, y0=.12, y1=.88, dep=.6, glass=(.035,.055,.06), mirror=.45, nx=2, ny=2, fw=.28, frame=(.50,.52,.53), lit=.5, top=.2)
+S("gran", wall=(.66,.67,.67), rough=.32, metal=.4, fh=4.1, gf=9.5, cw=1.5, x0=.13, x1=.99, y0=0, y1=1, dep=.40, glass=(.024,.040,.050), mirror=.55, pat=1, s0=.80, s1=.99, acc=(.11,.125,.135), office=1, gtype=2, lit=.55, top=5, crown=2)
+S("g1", wall=(.44,.37,.30), rough=.35, metal=.55, fh=4.1, gf=9.5, cw=1.5, x0=.10, x1=.99, y0=0, y1=1, dep=.34, glass=(.026,.042,.050), mirror=.6, pat=1, s0=.80, s1=.99, acc=(.10,.11,.115), office=1, gtype=2, lit=.55, top=5, crown=2)
 # 종류별로 고를 수 있는 양식
 KINDS = {0: ["shop_tile_white","shop_tile_brown","shop_granite","shop_brick","shop_metal","shop_ribbon","shop_glass","shop_conc_dark"], 1: ["villa_red","villa_red","villa_yellow","villa_granite","villa_dark"], 2: ["house_red","house_stucco","villa_yellow","house_red"],
     3: ["apt_white","apt_beige","apt_grey","apt_white"], 4: ["curtain_blue","curtain_green","curtain_dark","curtain_fin","curtain_grid"], 5: ["stone_beige","stone_grey","stone_white","ribbon_beige","ribbon_white","pier_brown","conc_old"],
@@ -100,12 +105,17 @@ HERO = [
  (5108,-5048,"sc",99,[("SC제일은행",3.0,(10,120,80),0,"t"),("SC제일은행",1.4,WH,0,"g")]), (4809,-5046,"dtower",105,[("D TOWER",1.6,WH,0,"g")]), (4893,-5035,"lemeil",87,[("르메이에르",1.6,WH,0,"g")]),
  (4947,-5011,"tower8",105,[("TOWER 8",1.6,WH,0,"g")]), (5209,-5127,"centro",120,[("CENTROPOLIS",1.4,WH,0,"g")]), (5270,-5090,"centro",120,[]), (4753,-4764,"sfc",124,[("SEOUL FINANCE CENTER",1.3,GD,3,"g")]),
  (4607,-4744,"koreana",84,[("조선일보",3.4,NV,3,"t"),("KOREANA HOTEL",1.4,NV,0,"g")]), (5533,-4787,"samil",111,[("삼일빌딩",1.2,WH,0,"g")]), (4816,-5463,"ktwin",64,[]), (4868,-5469,"ktwin",64,[]),
- (4949,-5549,"twintree",61,[]), (4883,-5545,"twintree",64,[]), (5223,-5023,"jtower",None,[]), (4516,-5224,"sejong",None,[]), (4524,-5156,"sejong",None,[]), (4563,-5143,"sejong",None,[]),
+ (4949,-5549,"twintree",61,[]), (4883,-5545,"twintree",64,[]), (4516,-5224,"sejong",None,[]), (4524,-5156,"sejong",None,[]), (4563,-5143,"sejong",None,[]),
  (5373,-5005,"ymca",26,[("서울YMCA",1.5,WH,0,"t")]), (4920,-4784,"citi",106,[("citibank",2.4,WH,0,"t")]), (4970,-4780,"citi",102,[("예금보험공사",2.0,WH,0,"t")]), (4900,-5171,"curtain_fin",104,[("SIGNATURE TOWER",1.2,WH,0,"g")]),
  (4801,-4919,"stone_beige",70,[("한국무역보험공사",1.9,WH,0,"t")]), (5047,-4778,"stone_white",70,[("HiKR GROUND",1.4,WH,0,"g")]), (5022,-4867,"curtain_blue",82,[]), (5102,-4757,"curtain_green",68,[]), (4945,-5320,"pier_brown",50,[("코리안리",1.8,WH,0,"t")]),
  (4948,-5422,"stone_grey",69,[("연합뉴스",2.2,WH,0,"t")]), (5005,-5445,"curtain_dark",70,[]), (4812,-5375,"ribbon_beige",57,[("이마빌딩",1.4,WH,0,"g")]), (4815,-5331,"ribbon_white",52,[]), (5000,-5242,"stone_white",67,[("신라스테이",1.6,WH,0,"t")]),
  (5063,-5224,"mixed_bronze",45,[]), (5190,-4756,"stone_beige",52,[("신한은행",2.2,WH,0,"t")]), (5333,-5162,"stone_grey",50,[("태화빌딩",1.2,WH,0,"g")]), (4796,-4884,"ribbon_beige",72,[]), (4743,-4811,"stone_white",65,[("서울특별시",1.8,WH,0,"t")]),
  (5030,-4919,"curtain_grid",80,[("서울글로벌센터",1.4,WH,0,"t")]), (5350,-4815,"mixed_blue",65,[]), (5215,-5438,"stone_white",45,[("NINE TREE",1.4,WH,0,"t")]), (5551,-5275,"mixed_bronze",91,[("ORAKAI",1.6,WH,0,"t")])]
+# 지도 자료에 아직 없는 건물 (꼭짓점 [x,z], 양식, 높이, 뜬 높이, 간판). 터는 둘레 길에서 쟀고, G1서울의 층수와 높이(25층 104 m, 12층)는 준공 보도와 서울시 자료를 따랐다
+def R4(x, z, w, d, a=0.0):
+    import math; c, s_ = math.cos(a), math.sin(a); return [[round(x+u*c-v*s_, 2), round(z+u*s_+v*c, 2)] for u, v in ((-w/2, -d/2), (w/2, -d/2), (w/2, d/2), (-w/2, d/2))]
+EXTRA = [(R4(5042, -5014, 78, 37), "gran", 106, 0, [("GRAN SEOUL", 1.5, WH, 0, "g")]), (R4(5024, -5086, 72, 37), "gran", 106, 0, []), (R4(5033, -5050, 40, 36), "gran", 92, 14, []),
+ (R4(5449, -5043, 66, 58), "g1", 104, 0, [("G1 SEOUL", 1.5, WH, 0, "g")]), (R4(5539, -5044, 38, 42), "g1", 52, 0, [])]
 # 앞쪽 글자색 차례는 게임 안의 배색표(city.rs)가 쓴다
 INK = [(250,250,246), (22,22,24), (196,24,32), (20,56,130), (10,104,66), (240,196,40), (236,110,30), (70,44,30), (226,206,164), (120,60,150), (90,200,220), (60,66,74)]
 # 자료에는 건물로 적혀 있지만 실제로는 건물이 아닌 것: 세종대왕상 받침, 광장 시설 (동상은 landmarks.rs가 세운다)

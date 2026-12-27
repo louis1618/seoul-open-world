@@ -77,6 +77,8 @@ pub fn build(w: &World, t: &TileData, detail: bool) -> CityMesh {
         building(w, t, b, detail, &mut m);
         m.walls.uv1.resize(m.walls.pos.len(), [0.0; 2]);
     }
+    crate::hero::build(t, &mut m);
+    m.walls.uv1.resize(m.walls.pos.len(), [0.0; 2]);
     m
 }
 
@@ -112,6 +114,9 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, m: &mut Cit
     let y0 = if b.lift > 0.1 { b.base + b.lift } else { b.low - 1.2 };
     let canopy = b.kind == 12;
     if b.kind == 9 {
+        if b.hero {
+            return; // hero.rs가 따로 세운다
+        }
         for q in walls(&b.pts) {
             wall_quad(w, &q, y0, top + 0.06, b.base, code(crate::hanok::K_HAN, 0, b.seed, b.height * 20.0, q.len));
         }
@@ -328,6 +333,7 @@ impl Wall {
 }
 
 /// 가게마다 1층 간판, 위층 간판, 돌출 간판을 단다. 상호는 그 건물에 실제로 든 곳들이다.
+const TRADES: [&str; 36] = ["커피", "카페", "김밥", "약국", "안경", "편의점", "꽃집", "식당", "분식", "네일", "부동산", "임대문의", "치킨", "호프", "노래방", "당구장", "미용실", "세탁소", "포차", "국수", "만두", "인쇄", "사진관", "학원", "족발 보쌈", "순대국", "해장국", "칼국수", "냉면", "돈까스", "떡볶이", "문구", "철물점", "고기집", "횟집", "헤어"];
 fn shop_signs(s: &mut MeshBuf, w: &World, b: &Building, lay: &Layout, fronts: &[Wall], rng: &mut Rng) {
     if fronts.is_empty() || b.height < 2.8 || (b.hero && lay.gtype != 1) || (lay.gtype != 1 && b.shops.is_empty()) {
         return;
@@ -352,7 +358,14 @@ fn shop_signs(s: &mut MeshBuf, w: &World, b: &Building, lay: &Layout, fronts: &[
             gi += 1;
             let Some(x) = one else {
                 // 남는 칸
-                if rng.chance(0.35) {
+                if q.len > 2.4 && rng.chance(0.62) {
+                    // 상호를 모르는 칸은 지어내지 않고 업종 이름만 적는다
+                    let up = b.kind < 3;
+                    let word = TRADES[rng.below(if up { TRADES.len() as u32 } else { 12 }) as usize];
+                    let (bg, ink) = [([236, 236, 230], 1), ([24, 58, 130], 0), ([180, 30, 34], 0), ([16, 104, 66], 0), ([240, 196, 40], 1), ([46, 47, 50], 0), ([92, 60, 40], 8), ([232, 232, 226], 2)][rng.below(8) as usize];
+                    let k = Ink { bg, ink, font: rng.below(3) as u8, glow: signs::scheme(w, &Shop { name: word.into(), brand: None, level: 0 }).glow, seed: rng.f() };
+                    signs::plate(s, g, q.face((i as f32 + 0.5) * sw - q.len * 0.5, y, 0.0), sw * 0.97, hh, 0.15, hh * 0.6, word, k);
+                } else if rng.chance(0.35) {
                     let k = Ink { bg: [[46, 47, 50], [210, 208, 200], [92, 70, 52], [70, 82, 92]][rng.below(4) as usize], ink: 0, font: 0, glow: signs::DARK, seed: 0.0 };
                     signs::plate(s, g, q.face((i as f32 + 0.5) * sw - q.len * 0.5, y, 0.0), sw * 0.97, hh, 0.14, 0.1, "", k);
                 }

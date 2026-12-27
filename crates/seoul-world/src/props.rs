@@ -41,7 +41,7 @@ pub const THINGS: &[(&str, f32)] = &[
     ("lamp_hi", 620.0), ("lamp_lo", 420.0), ("sig3", 380.0), ("sig4", 380.0), ("walksig", 160.0), ("shelter_s", 320.0), ("shelter_l", 340.0), ("shelter_c", 420.0), ("stop_pole", 180.0),
     ("exit", 260.0), ("exit_r", 320.0), ("exit_sign", 240.0), ("bike", 90.0), ("dock", 90.0), ("bike_sign", 160.0), ("moto0", 130.0), ("moto1", 130.0), ("moto2", 130.0), ("moto3", 130.0), ("moto_plain", 130.0),
     ("bollard", 110.0), ("bollard_g", 110.0), ("hydrant", 110.0), ("bins", 130.0), ("cabinet", 190.0), ("cabinet_s", 170.0), ("bench_g", 130.0), ("bench_w", 130.0), ("planter", 160.0), ("planter_r", 130.0),
-    ("kiosk", 240.0), ("stall", 240.0), ("shade_o", 260.0), ("fence", 200.0), ("post", 150.0), ("cone", 110.0), ("cctv", 200.0), ("phone", 200.0), ("pole", 330.0), ("pole_t", 330.0),
+    ("kiosk", 240.0), ("stall", 240.0), ("shade_o", 260.0), ("fence", 200.0), ("post", 150.0), ("cone", 110.0), ("cctv", 200.0), ("phone", 200.0), ("pole", 330.0), ("pole_t", 330.0), ("yi", 1600.0), ("sejong", 1300.0),
 ];
 thread_local! {
     /// 숲에 빽빽이 심는 나무는 타일 메시에 합친다

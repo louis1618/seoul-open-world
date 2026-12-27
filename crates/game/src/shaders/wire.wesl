@@ -6,7 +6,7 @@ fn vertex(vin: Vertex) -> VertexOutput {
     let c = mesh_functions::mesh_position_local_to_world(m, vec4(v.position, 1.0)).xyz; let to = view.world_position - c; let d = max(length(to), 0.01); let L = to / d;
     let t = normalize(mesh_functions::mesh_normal_local_to_world(v.normal, vin.instance_index)); let s = normalize(cross(t, L) + vec3(1e-5));
     let unit = 2.0 * d / (view.clip_from_view[1][1] * view.viewport.w); let half = max(v.uv.x, unit * 0.62); let a = v.uv.x / half * smoothstep(330.0, 180.0, d);
-    let p = c + s * half * v.uv.y; o.world_position = vec4(p, 1.0); o.position = position_world_to_clip(p); o.world_normal = L; o.uv = vec2(v.uv.y, half / unit); o.color = vec4(v.color.rgb, a);
+    let p = c + s * half * v.uv.y; o.world_position = vec4(p, 1.0); o.position = position_world_to_clip(p); o.world_normal = normalize(L + vec3(0.0, 0.35, 0.0)); o.uv = vec2(v.uv.y, half / unit); o.color = vec4(v.color.rgb, a);
     @if(VERTEX_OUTPUT_INSTANCE_INDEX) { o.instance_index = vin.instance_index; }
     return o;
 }

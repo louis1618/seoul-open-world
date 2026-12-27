@@ -5,6 +5,7 @@ pub mod city;
 pub mod collide;
 pub mod data;
 pub mod hanok;
+pub mod hero;
 pub mod landmarks;
 pub mod mesh;
 pub mod net;

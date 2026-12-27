@@ -157,7 +157,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let rh = select(0.62, 1.4, raw == 19); let row = floor(v / rh); let rl = select(1.35, 2.6, raw == 19);
         let q = vec2(u / rl + 0.5 * (row % 2.0) + 0.3 * hash1(vec2(row, 7.0)), v / rh); let e = vec2(fu / rl, fv / rh); let h = hash1(vec2(floor(q.x), row));
         let joint = clamp(band(q.x, 0.0, 0.02, e.x) + band(q.y, 0.0, 0.04, e.y), 0.0, 1.0);
-        var c = select(vec3(0.42, 0.39, 0.345), vec3(0.56, 0.54, 0.50), raw == 19) * (0.80 + 0.32 * h) * grime * (1.0 - 0.45 * joint);
+        let slab_ = raw == 18 && part == 1; var c = select(vec3(0.42, 0.39, 0.345), vec3(0.56, 0.54, 0.50), raw == 19) * (0.80 + 0.32 * h) * grime * (1.0 - 0.45 * joint);
+        if slab_ { let j2 = band(u / 2.4, 0.0, 0.008, fu / 2.4); c = vec3(0.43, 0.42, 0.395) * (0.55 + seed) * (0.90 + 0.14 * hash1(vec2(floor(u / 2.4), 3.0))) * grime * (1.0 - 0.4 * j2); }
         c *= mix(vec3(1.0), tex(5, vec2(u, v) * 0.35), 0.5);
         if raw == 19 { let wn_ = band(u / 6.4, 0.30, 0.70, fu / 6.4) * band((v - 4.0) / 5.6, 0.16, 0.86, fv / 5.6); c = mix(c, vec3(0.05, 0.055, 0.06), wn_); s.glow = vec3(1.0, 0.84, 0.6) * wn_ * 16.0 * w.night * step(0.5, h); }
         let gl = s.glow; s = surf(c, 0.86, N); s.glow = gl + c * vec3(1.0, 0.80, 0.55) * 14.0 * w.lamps * exp(-max(v, 0.0) / 14.0);
@@ -308,7 +309,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let curtain = select(select(0.42, 0.30, office), 0.0, mode > 0); let cy = q.y / size.y; let cover_ = step(r3, curtain * 1.6) * step(mix(0.15, 0.75, r.y), cy) * (1.0 - sp);
     let cur = mix(vec3(0.60, 0.57, 0.50), vec3(0.42, 0.45, 0.48), r.y) * (0.86 + 0.14 * select(sin(q.x * 42.0), sin(q.y * 120.0), office) * (1.0 - far));
     var see = mix(inside_, cur, cover_ * (1.0 - far) + curtain * 0.5 * far);
-    var pane = glass + see * 0.10 * (1.0 - w.night * 0.6) + cur * cover_ * 0.10 * (1.0 - far); var prough = 0.05; var pmetal = 0.0; var refl = 0.5 + 0.5 * st.mirror; var pn = N;
+    var pane = glass * 0.8 + see * mix(select(0.055, 0.030, mode >= 2), 0.04, w.night) + cur * cover_ * 0.12 * (1.0 - far); var prough = 0.05; var pmetal = 0.0; var refl = 0.5 + 1.05 * st.mirror; var pn = N;
     pane = mix(pane, st.acc * tone_, sp); prough = mix(prough, 0.22, sp); refl = mix(refl, 0.5, sp); on *= 1.0 - sp;
     // 가게 유리에 붙은 전단과 색띠, 내려진 셔터
     var shutter = 0.0;
@@ -322,7 +323,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     s.base = mix(s.base, pane, seen); s.base = mix(s.base, fcol, seen * bar);
     s.rough = mix(mix(s.rough, prough, seen), 0.42, seen * bar); s.metal = mix(mix(s.metal, pmetal, seen), 0.35, seen * bar); s.refl = mix(mix(s.refl, refl, seen), 0.5, seen * bar);
     // 유리는 판마다 아주 조금 기울어 반사가 자연스럽게 갈라진다
-    let pid = cc * 2.3 + floor(vec2(g.x / pw, g.y / ph)) * 0.37; let tilt = (hash2(pid + 4.0) - 0.5) * 0.016 * (1.0 - far) + (vec2(vnoise(vec2(u, v) * 0.9 + cc), vnoise(vec2(v, u) * 0.8 + cc * 2.0)) - 0.5) * 0.010 * (1.0 - far);
+    let pid = cc * 2.3 + floor(vec2(g.x / pw, g.y / ph)) * 0.37; let tilt = (hash2(pid + 4.0) - 0.5) * 0.016 * (1.0 - far) + (vec2(vnoise(vec2(u, v) * 0.5 + cc), vnoise(vec2(v, u) * 0.4 + cc * 2.0)) - 0.5) * 0.004 * (1.0 - far);
     s.n = normalize(mix(s.n, normalize(pn + T * tilt.x + vec3(0.0, tilt.y, 0.0)), seen * (1.0 - bar)));
     s.occ = mix(s.occ, s.occ * mix(1.0, 0.80, clamp(dep * 2.0, 0.0, 1.0)) * select(1.0, 0.45, mode == 3), seen);
     // 가까이에서는 방 안이 보이도록 눈부심을 줄이고, 멀리서는 불빛 한 점으로 또렷하게
@@ -331,5 +332,5 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     s.glow = see * (tone * il * lum * on + dayin) * seen * (1.0 - bar) + s.base * street_glow(w, v) * (1.0 - seen) * 0.9;
     // 고층 사옥 상부 경관 조명
     if (kind == 4 || kind == 10) && HH > 90.0 && part <= 1 { s.glow += vec3(0.90, 0.92, 1.0) * stripe(v, HH - 1.0, HH - 0.5, fv) * 40.0 * w.night * step(0.45, seed); }
-    return shade(vin, front, weather(s, w, vec2(u, v), 0.0, 0.0, N));
+    s.h = max(v, 0.5); return shade(vin, front, weather(s, w, vec2(u, v), 0.0, 0.0, N));
 }

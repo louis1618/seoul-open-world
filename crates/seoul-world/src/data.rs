@@ -59,6 +59,16 @@ pub struct Looks {
     /// 체인별 간판 바탕색과 글자색 번호
     pub brands: Vec<([u8; 3], u8)>,
     pub inks: Vec<[u8; 3]>,
+    /// 지도 자료에 아직 없는 건물
+    pub extra: Vec<Extra>,
+}
+#[derive(Deserialize, Clone, Debug)]
+pub struct Extra {
+    pub p: Vec<V2>,
+    pub s: u8,
+    pub h: f32,
+    pub lift: f32,
+    pub m: Vec<(String, f32, u8, u8, bool)>,
 }
 /// 글자판의 차례와 글꼴별 글자 폭 (글자 크기에 대한 비).
 #[derive(Deserialize, Clone, Debug)]
@@ -375,6 +385,7 @@ impl World {
             return None;
         }
         let mut t = TileData { tx, tz, cover, buildings, edges, sidewalks, waters, points, exits: vec![], stops: vec![] };
+        crate::hero::patch(self, &mut t);
         crate::street::locate(self, &mut t);
         Some(t)
     }

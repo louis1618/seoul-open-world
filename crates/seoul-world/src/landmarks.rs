@@ -371,7 +371,7 @@ fn ddp(s: &mut Shape, f: &Frame) {
 /// 우진각·팔작 기와지붕. 처마 끝이 살짝 들린다.
 #[allow(clippy::too_many_arguments)]
 fn roof(s: &mut Shape, f: &Frame, hx: f32, hz: f32, y: f32, rise: f32, lift: f32, gable: bool, top: f32) {
-    let ridge = hx - hz * if gable { 0.55 } else { 0.86 };
+    let ridge = hx - hz * if gable { 0.55 } else if hx - hz < 0.1 { 0.97 } else { 0.86 };
     let s0 = if gable { 0.55 } else { 1.0 };
     // top<1 이면 윗부분이 잘린 아래층 지붕
     let prof = |v: f32| rise * (0.55 * v + 0.45 * v.powf(1.9));
@@ -409,7 +409,7 @@ fn roof(s: &mut Shape, f: &Frame, hx: f32, hz: f32, y: f32, rise: f32, lift: f32
             s.prop.tube(q(i), q(i + 1), 0.2, 0.2, 4, [0.10, 0.22, 0.16, 0.0], false);
         }
     }
-    if top > 0.99 {
+    if top > 0.99 && ridge > 1.5 {
         let p = f.p(0.0, 0.0, y + rise - 0.1);
         s.prop.block(p, f.d, ridge + 0.4, 0.34, 1.0, [0.52, 0.52, 0.49, 0.0]);
         for k in [-1.0, 1.0] {
@@ -489,6 +489,69 @@ fn stone(s: &mut Shape, f: &Frame, hx: f32, hz: f32, h: f32, arches: &[(f32, f32
         s.solid.block(f.p(0.0, k * (hz - 0.35), h), f.d, hx, 0.35, 1.3, c2);
         s.solid.block(f.p(k * (hx - 0.35), 0.0, h), f.d, 0.35, hz - 0.7, 1.3, c2);
     }
+}
+/// 기념비전: 네 면이 트인 한 칸 전각. 사모지붕에 절병통을 얹고 안에 비석이 선다.
+pub fn pavilion() -> Shape {
+    let mut s = Shape::default();
+    let f = Frame { d: [1.0, 0.0], r: [0.0, 1.0] };
+    let h = 3.9;
+    for i in 0..4 {
+        for j in 0..4 {
+            if (1..3).contains(&i) && (1..3).contains(&j) {
+                continue;
+            }
+            let k = [-4.0, -1.5, 1.5, 4.0f32];
+            s.prop.tube([k[i], 0.0, k[j]], [k[i], 0.75, k[j]], 0.36, 0.33, 10, STONE, true);
+            s.prop.tube([k[i], 0.75, k[j]], [k[i], h, k[j]], 0.27, 0.25, 10, RED, false);
+        }
+    }
+    for (a, b, o, c) in [(0.78f32, 0.88f32, 0.12f32, GREEN), (0.88, 0.92, 0.24, [0.34, 0.07, 0.03, 0.0]), (0.92, 1.02, 0.60, [0.03, 0.10, 0.20, 0.0]), (1.02, 1.14, 1.15, GREEN), (1.14, 1.20, 1.5, [0.34, 0.07, 0.03, 0.0])] {
+        for k in [-1.0f32, 1.0] {
+            s.prop.block2([0.0, h * a, k * 4.0], [1.0, 0.0], 4.0 + o, 0.22 + o * 0.5, h * (b - a), c, c, true);
+            s.prop.block2([k * 4.0, h * a, 0.0], [1.0, 0.0], 0.22 + o * 0.5, 4.0 + o, h * (b - a), c, c, true);
+        }
+    }
+    // 포의 쇠서: 바깥으로 겹겹이 내민 나무
+    for i in 0..13 {
+        let t = -4.2 + i as f32 * 0.7;
+        for k in [-1.0f32, 1.0] {
+            for (y, l) in [(0.93f32, 0.55f32), (1.02, 0.95), (1.11, 1.35)] {
+                s.prop.block2([t, h * y, k * (4.0 + l * 0.5)], [1.0, 0.0], 0.07, l * 0.5, 0.17, GREEN, GREEN, true);
+                s.prop.block2([k * (4.0 + l * 0.5), h * y, t], [1.0, 0.0], l * 0.5, 0.07, 0.17, GREEN, GREEN, true);
+            }
+        }
+    }
+    // 붉은 난간과 문살
+    for k in [-1.0f32, 1.0] {
+        for i in 0..23 {
+            let t = -3.8 + i as f32 * 0.345;
+            if k > 0.0 && t.abs() < 1.3 {
+                continue;
+            }
+            s.prop.block([t, 0.0, k * 4.0], [1.0, 0.0], 0.035, 0.035, 1.65, RED);
+            s.prop.block([k * 4.0, 0.0, t], [1.0, 0.0], 0.035, 0.035, 1.65, RED);
+        }
+        for y in [0.12f32, 0.85, 1.6] {
+            s.prop.block2([k * 4.0, y, 0.0], [1.0, 0.0], 0.05, 4.0, 0.09, RED, RED, true);
+            if k < 0.0 {
+                s.prop.block2([0.0, y, -4.0], [1.0, 0.0], 4.0, 0.05, 0.09, RED, RED, true);
+            } else {
+                for q in [-2.75f32, 2.75] {
+                    s.prop.block2([q, y, 4.0], [1.0, 0.0], 1.25, 0.05, 0.09, RED, RED, true);
+                }
+            }
+        }
+    }
+    // 비석: 거북 받침과 몸돌, 머릿돌
+    s.prop.block([0.0, 0.0, 0.0], [1.0, 0.0], 0.95, 1.3, 0.55, STONE);
+    s.prop.block([0.0, 0.55, 0.0], [1.0, 0.0], 0.55, 0.22, 2.0, [0.30, 0.30, 0.29, 0.1]);
+    s.prop.block([0.0, 2.55, 0.0], [1.0, 0.0], 0.68, 0.30, 0.5, STONE);
+    roof(&mut s, &f, 7.4, 7.4, h * 1.18, 4.3, 1.05, false, 1.0);
+    lathe(&mut s.prop, [0.0, h * 1.18 + 4.2, 0.0], &[(0.42, 0.0), (0.42, 0.3), (0.22, 0.4), (0.38, 0.7), (0.20, 1.0), (0.26, 1.2), (0.10, 1.4), (0.14, 1.6), (0.01, 2.0)], 12, [0.12, 0.12, 0.13, 0.0]);
+    for u in &mut s.prop.uv {
+        *u = [1000.15, 14.0];
+    }
+    s
 }
 /// 광화문, 숭례문, 흥인지문
 fn gate(s: &mut Shape, f: &Frame, hx: f32, hz: f32, arches: i32) {

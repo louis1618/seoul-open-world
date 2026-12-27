@@ -94,6 +94,12 @@ impl MeshBuf {
             self.idx.extend([b, b + 1, b + 2]);
         }
     }
+    pub fn moved(mut self, d: V3) -> Self {
+        for p in &mut self.pos {
+            *p = [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
+        }
+        self
+    }
     /// 위에서 본 네모(가운데 c, 방향 d, 반크기 hx·hz) 안을 도려낸다.
     pub fn cut(&mut self, c: V2, d: V2, hx: f32, hz: f32) {
         #[derive(Clone, Copy)]

@@ -23,7 +23,7 @@ fn lay(k: u32, season: f32) -> Lay {
         case 18u: { l.c = vec3(0.23, 0.205, 0.18); l.layer = 7; l.scale = 0.3; }
         case 19u: { l.c = vec3(0.155, 0.125, 0.115); l.layer = 0; l.scale = 0.33; }
         case 20u: { l.c = vec3(0.30, 0.29, 0.27); l.layer = 7; }
-        default: { l.c = vec3(0.235, 0.228, 0.215); l.layer = 5; l.scale = 0.21; }
+        default: { l.c = vec3(0.190, 0.187, 0.180); l.layer = 0; l.scale = 0.30; }
     }
     return l;
 }
@@ -35,8 +35,8 @@ fn cls(p: vec2<i32>, size: vec2<i32>) -> u32 {
 // 나무를 세우지 않는 먼 숲: 나무 갓이 겹친 결을 바닥에 그린다. xyz=색, w=갓의 높이
 fn canopy(p: vec2<f32>, w: World, fine: f32) -> vec4<f32> {
     let h = vnoise(p / 7.5) * 0.6 + vnoise(p / 17.0 + 3.0) * 0.4; let t = vnoise(p / 24.0 + 8.0); let mixp = smoothstep(0.42, 0.62, fbm(p / 90.0));
-    let k = w.season + (t - 0.5) * 0.5; let green = mix(vec3(0.090, 0.130, 0.042), vec3(0.046, 0.088, 0.027), clamp(k, 0.0, 1.0)); let red = mix(vec3(0.20, 0.080, 0.028), vec3(0.24, 0.150, 0.035), t);
-    var c = mix(mix(green, red, smoothstep(1.35, 1.95, k)), vec3(0.120, 0.100, 0.078), smoothstep(2.4, 2.8, k)); c = mix(c, vec3(0.030, 0.062, 0.027), mixp * 0.8);
+    let k = w.season + (t - 0.5) * 0.5; let green = mix(vec3(0.090, 0.130, 0.042), vec3(0.046, 0.088, 0.027), clamp(k, 0.0, 1.0)); let red = mix(vec3(0.150, 0.085, 0.036), vec3(0.165, 0.128, 0.045), t);
+    var c = mix(mix(green, red, smoothstep(1.35, 1.95, k) * (0.45 + 0.4 * h)), vec3(0.120, 0.100, 0.078), smoothstep(2.4, 2.8, k)); c = mix(c, vec3(0.030, 0.062, 0.027), mixp * 0.8);
     return vec4(c * mix(1.0, 0.45 + 1.1 * h, fine) * (0.8 + 0.4 * t), h);
 }
 @fragment

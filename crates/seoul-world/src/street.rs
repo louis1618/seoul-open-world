@@ -218,6 +218,7 @@ fn line_color(c: char) -> [u8; 3] {
 
 /// 자리가 정해진 것들: 출입구, 정류장, 신호등, 건널목, 표지판.
 pub fn fixed(c: &Ctx, m: &mut PropMesh) {
+    crate::hero::scene(c, m);
     let g = &c.w.glyphs;
     for e in &c.t.exits {
         let q = &e.place;

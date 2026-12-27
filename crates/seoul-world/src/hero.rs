@@ -1,0 +1,173 @@
+//! 광화문~종각의 이름난 곳. 지도 자료만으로는 모양이 나오지 않는 건물을 사진에 맞춰 고친다.
+use crate::{city::{CityMesh, code}, collide::bounds, data::*, props::*, signs, util::*};
+
+const STONE: u8 = 18;
+/// 월드 좌표의 점이 이 타일 안에 있으면 타일 좌표로.
+fn here(t: &TileData, x: f32, z: f32) -> Option<V2> {
+    let p = sub([x, z], t.origin());
+    (p[0] >= 0.0 && p[1] >= 0.0 && p[0] < TILE && p[1] < TILE).then_some(p)
+}
+const SEJONG_HALL: V2 = [4515.1, -5222.5];
+const PAVILION: V2 = [4684.0, -4994.0];
+
+pub fn patch(w: &World, t: &mut TileData) {
+    let o = t.origin();
+    // 지도 자료에 아직 없는 건물
+    for e in &w.looks.extra {
+        let c = mul(e.p.iter().fold([0.0; 2], |a, p| add(a, *p)), 1.0 / e.p.len() as f32);
+        if here(t, c[0], c[1]).is_none() {
+            continue;
+        }
+        let pts: Vec<V2> = e.p.iter().map(|p| sub(*p, o)).collect();
+        let base = w.height(c[0], c[1]) + 0.12;
+        let marks = e.m.iter().map(|(text, size, ink, font, top)| Mark { size: *size, ink: *ink, font: *font, top: *top, text: text.clone() }).collect();
+        if e.lift < 0.1 {
+            let (min, max) = bounds(&pts);
+            for i in (min[0] / 2.0) as i32..=(max[0] / 2.0) as i32 {
+                for j in (min[1] / 2.0) as i32..=(max[1] / 2.0) as i32 {
+                    if (0..256).contains(&i) && (0..256).contains(&j) && inside(&pts, [i as f32 * 2.0 + 1.0, j as f32 * 2.0 + 1.0]) {
+                        t.cover[(j * 256 + i) as usize] |= 128;
+                    }
+                }
+            }
+        }
+        t.buildings.push(Building { kind: 5, floors: (e.h / 4.1) as u8, height: e.h, base, low: base - 0.5, lift: e.lift, label: 0, seed: 90, pts, style: e.s, hero: true, shops: vec![], marks });
+    }
+    // 종로타워: 유리 몸통, 금속 원기둥 셋, 꼭대기의 열린 고리
+    if let Some(p) = here(t, 5223.0, -5022.0) {
+        let n = |s: &str| w.looks.names.get(s).copied().unwrap_or(0);
+        for b in t.buildings.iter_mut().filter(|b| b.kind == 5 && len(sub(obb(&b.pts).0, p)) < 36.0) {
+            b.style = n(if b.lift > 100.0 { "jt_ring" } else if b.height > 110.0 { "jt_shaft" } else { "jt_base" });
+            b.hero = true;
+            if b.lift < 1.0 && b.height < 60.0 {
+                b.marks = vec![Mark { size: 1.5, ink: 0, font: 0, top: false, text: "종로타워".into() }];
+            }
+        }
+    }
+    // 고종 즉위 40년 칭경기념비전: 단청을 칠한 한 칸짜리 전각
+    if let Some(p) = here(t, PAVILION[0], PAVILION[1]) {
+        t.buildings.retain(|b| !(b.kind == 12 && len(sub(obb(&b.pts).0, p)) < 6.0));
+        if let Some(b) = t.buildings.iter_mut().find(|b| len(sub(obb(&b.pts).0, p)) < 6.0 && b.height < 10.0) {
+            b.kind = 9;
+            b.height = 5.2;
+            b.base += 0.95;
+            b.pts = [[-4.6f32, -4.6], [4.6, -4.6], [4.6, 4.6], [-4.6, 4.6]].map(|q| add(p, q)).to_vec();
+            b.shops.clear();
+            b.hero = true;
+        }
+    }
+    // 세종문화회관: 앞면을 물려 열주와 처마가 설 자리를 만든다
+    if let Some(p) = here(t, SEJONG_HALL[0], SEJONG_HALL[1]) {
+        if let Some(b) = t.buildings.iter_mut().find(|b| len(sub(obb(&b.pts).0, p)) < 12.0 && b.height < 40.0) {
+            let edge = b.pts.iter().map(|q| q[0]).fold(f32::MIN, f32::max) - 9.0;
+            for q in &mut b.pts {
+                q[0] = q[0].min(edge);
+            }
+            b.pts.dedup_by(|a, b| len(sub(*a, *b)) < 0.05);
+            b.height = 18.0;
+            b.hero = true;
+        }
+    }
+}
+
+/// 건물 재질로 그리는 덧붙임.
+pub fn build(t: &TileData, m: &mut CityMesh) {
+    let w = &mut m.walls;
+    if let Some(p) = here(t, SEJONG_HALL[0], SEJONG_HALL[1]) {
+        let Some(b) = t.buildings.iter().find(|b| b.hero && len(sub(obb(&b.pts).0, p)) < 14.0 && b.kind != 9) else { return };
+        let (min, max) = bounds(&b.pts);
+        let (c, h) = ([(min[0] + max[0] + 9.0) * 0.5, (min[1] + max[1]) * 0.5], [(max[0] + 9.0 - min[0]) * 0.5, (max[1] - min[1]) * 0.5]);
+        let y = b.base;
+        let d = [1.0, 0.0];
+        let st = |h: f32, l: f32| code(STONE, 1, 130, h, l);
+        let dark = |h: f32, l: f32| code(STONE, 1, 40, h, l);
+        // 처마: 아래로 갈수록 들어가는 세 겹의 넓은 판
+        for (a, k, out) in [(15.6f32, 1.3f32, 1.0f32), (16.9, 0.9, 3.0), (17.8, 1.9, 5.2), (19.7, 0.8, 3.6)] {
+            let s = if out > 5.0 { st(k, h[0] * 2.0) } else { dark(k, h[0] * 2.0) };
+            w.block2([c[0], y + a, c[1]], d, h[0] + out, h[1] + out, k, s, st(k, 40.0), true);
+        }
+        // 뒤로 물러난 무대 탑
+        w.block2([c[0] - 16.0, y + 20.4, c[1]], d, 24.0, 22.0, 10.5, st(10.5, 48.0), st(3.0, 40.0), false);
+        w.block2([c[0] - 16.0, y + 30.9, c[1]], d, 25.2, 23.2, 1.2, dark(1.2, 48.0), st(1.2, 40.0), true);
+        // 열주와 들보
+        let x = c[0] + h[0] - 1.6;
+        for i in 0..6 {
+            let z = c[1] + (i as f32 - 2.5) * (h[1] * 2.0 - 6.0) / 5.0;
+            for k in [-1.3f32, 1.3] {
+                w.block([x, y - 1.6, z + k], d, 0.95, 0.72, 17.4, st(17.4, 1.9));
+            }
+            w.block2([x - 4.0, y + 14.6, z], d, 5.0, 2.3, 1.1, dark(1.1, 8.0), dark(1.1, 8.0), true);
+            w.block([x, y - 1.6, z], d, 1.6, 2.6, 2.0, st(2.0, 3.0));
+        }
+        // 계단
+        for i in 0..9 {
+            w.block([x - 3.0 + i as f32 * 0.42, y - 2.4, c[1]], d, 5.4, h[1] - 4.0, 2.4 - i as f32 * 0.16 + 0.05, st(1.0, 60.0));
+        }
+    }
+    if let Some(p) = here(t, PAVILION[0], PAVILION[1]) {
+        // 돌로 쌓은 두 단의 기단과 난간
+        let y = t.buildings.iter().find(|b| b.kind == 9 && len(sub(obb(&b.pts).0, p)) < 3.0).map_or(28.0, |b| b.base);
+        let c = |h: f32, l: f32| code(STONE, 0, 120, h, l);
+        w.block([p[0], y - 1.9, p[1]], [1.0, 0.0], 8.2, 8.2, 1.35, c(1.4, 16.0));
+        w.block([p[0], y - 1.9, p[1]], [1.0, 0.0], 6.6, 6.6, 1.88, c(1.9, 13.0));
+        for i in 0..24 {
+            let (s, k) = (i / 6, (i % 6) as f32 / 6.0 * 15.6 - 7.8);
+            let q = match s { 0 => [k, -7.8], 1 => [7.8, k], 2 => [-k, 7.8], _ => [-7.8, -k] };
+            if q[1] > 7.0 && q[0].abs() < 1.6 {
+                continue;
+            }
+            w.block([p[0] + q[0], y - 0.6, p[1] + q[1]], [1.0, 0.0], 0.20, 0.20, 1.25, c(1.2, 0.4));
+            let n = match s { 0 | 2 => [1.0, 0.0], _ => [0.0, 1.0] };
+            let e = add(q, mul(n, if s < 2 { 1.3 } else { -1.3 }));
+            w.block2([p[0] + e[0], y + 0.10, p[1] + e[1]], n, 1.1, 0.11, 0.24, c(0.3, 2.0), c(0.3, 2.0), true);
+        }
+        let k = crate::landmarks::pavilion();
+        w.append(&k.solid.moved([p[0], y, p[1]]));
+        // 남쪽의 홍예문
+        for k in [-1.0f32, 1.0] {
+            w.block([p[0] + k * 1.55, y - 1.9, p[1] + 9.0], [1.0, 0.0], 0.45, 0.45, 3.6, c(3.6, 0.9));
+        }
+        for i in 0..9 {
+            let a = |i: i32| { let a = i as f32 / 9.0 * std::f32::consts::PI; [p[0] + 1.55 * a.cos(), y + 1.7 + 1.35 * a.sin(), p[1] + 9.0] };
+            w.tube(a(i), a(i + 1), 0.42, 0.42, 6, c(1.0, 1.0), true);
+        }
+    }
+}
+
+/// 동상과 전광판.
+pub fn scene(c: &Ctx, m: &mut PropMesh) {
+    let g = &c.w.glyphs;
+    let black = |i: u8| signs::Ink { bg: [0; 3], ink: i, font: 3, glow: signs::DARK, seed: 0.4 };
+    let south = |p: V2, y: f32| signs::Face { at: [p[0], y, p[1]], right: [1.0, 0.0], out: [0.0, 1.0] };
+    for (lat, lon, id) in [(37.5709682, 126.9769505, "yi"), (37.5729184, 126.9769125, "sejong")] {
+        let q = c.w.from_latlon(lat, lon);
+        let Some(p) = here(c.t, q[0], q[1]) else { continue };
+        let y = c.y(p) + 0.05;
+        m.put(id, [p[0], y, p[1]], [1.0, 0.0]);
+        for a in 0..9 {
+            c.take(add(p, [(a % 3) as f32 * 5.0 - 5.0, (a / 3) as f32 * 5.0 - 5.0]), 3.4);
+        }
+        if id == "yi" {
+            for (i, ch) in "충무공이순신장군상".chars().enumerate() {
+                signs::letters(&mut m.letters, g, south(add(p, [0.0, 2.02 - i as f32 * 0.004]), y + 9.7 - i as f32 * 0.62), 0.50, &ch.to_string(), black(11), 0.0, 1);
+            }
+        } else {
+            signs::letters(&mut m.letters, g, south(add(p, [0.0, 5.62]), y + 2.35), 1.15, "세종대왕", black(1), 0.0, 1);
+        }
+    }
+    if let Some(p) = here(c.t, PAVILION[0], PAVILION[1]) {
+        let y = c.t.buildings.iter().find(|b| b.kind == 9 && len(sub(obb(&b.pts).0, p)) < 3.0).map_or(28.0, |b| b.base);
+        m.solid.append(&crate::landmarks::pavilion().prop.moved([p[0], y, p[1]]));
+        let f = signs::Face { at: [p[0], y + 4.05, p[1] + 5.1], right: [1.0, 0.0], out: [0.0, 1.0] };
+        signs::plate(&mut m.signs, g, f, 2.2, 0.72, 0.08, 0.5, "기념비전", signs::Ink { bg: [24, 26, 30], ink: 5, font: 3, glow: signs::DARK, seed: 0.3 });
+    }
+    // 건물 벽의 대형 전광판: 빛깔이 흐르는 화면 (실제 광고는 싣지 않는다)
+    for (x, z, out, y, w, h) in [(4692.6f32, -4885.5f32, [-1.0f32, 0.0f32], 22.0f32, 16.0f32, 26.0f32), (4684.4, -5196.0, [-1.0, 0.0], 14.0, 34.0, 22.0), (4627.0, -4727.0, [0.0, -1.0], 24.0, 14.0, 22.0)] {
+        let Some(p) = here(c.t, x, z) else { continue };
+        let r = [out[1], -out[0]];
+        let y = c.y(p) + y;
+        let v = |a: f32, b: f32, o: f32| [p[0] + r[0] * a * w * 0.5 + out[0] * o, y + b * h, p[1] + r[1] * a * w * 0.5 + out[1] * o];
+        m.solid.block2([p[0] + out[0] * 0.25, y - 0.4, p[1] + out[1] * 0.25], r, w * 0.5 + 0.4, 0.3, h + 0.8, [0.03, 0.03, 0.032, 0.4], [0.03, 0.03, 0.032, 0.4], true);
+        m.glow.quad([v(-1.0, 0.0, 0.58), v(1.0, 0.0, 0.58), v(1.0, 1.0, 0.58), v(-1.0, 1.0, 0.58)], [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]], [1.0, 1.0, 0.5, 1.0]);
+    }
+}

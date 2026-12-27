@@ -5,6 +5,11 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if k == 0 { s.base = vec3(0.8); s.glow = SODIUM * 1700.0 * w.lamps; }
     else if k == 4 { // 안내판과 정류장 등: g=밝기 b=빛깔 (0.95면 도착 안내기)
         let wp = vin.world_position.xyz; let h = wp.xz + w.origin; let on = dim(260.0, 24.0, w.night) * c.g;
+        if c.b > 0.4 && c.b < 0.6 { // 대형 전광판: 천천히 바뀌는 추상 화면과 LED 알갱이
+            let p = vin.uv / 9.0; let t = w.time * 0.10; let k = floor(t); let f = smoothstep(0.85, 1.0, fract(t)); let a = vec2(fbm(p * 1.3 + vec2(w.time * 0.05, k * 7.0)), fbm(p * 1.1 - vec2(0.0, w.time * 0.04) + k * 3.0));
+            let h0 = 0.5 + 0.5 * cos(6.2832 * (hash1(vec2(k, 1.0)) + a.x * 0.8 + vec3(0.0, 0.22, 0.45))); let h1 = 0.5 + 0.5 * cos(6.2832 * (hash1(vec2(k + 1.0, 1.0)) + a.x * 0.8 + vec3(0.0, 0.22, 0.45)));
+            var col = mix(h0, h1, f) * (0.35 + 0.9 * a.y); let r = abs(length(p - vec2(0.9 + 0.3 * sin(k), 1.3)) - 0.5 - 0.1 * sin(w.time * 0.4)); col += vec3(0.9) * smoothstep(0.03, 0.0, r); let g = abs(fract(vin.uv * 16.0) - 0.5); let far = smoothstep(0.3, 0.8, fwidth(vin.uv.x) * 16.0);
+            s.base = vec3(0.02); s.glow = col * col * dim(2400.0, 60.0, w.night) * mix(1.9 * step(max(g.x, g.y), 0.36), 1.0, far); return shade(vin, front, s); }
         if c.b > 0.9 { let row = floor(wp.y / 0.085); let col = floor(dot(h, vec2(0.71, 0.71)) / 0.035); let t = step(0.42, hash1(vec2(col, row) + floor(h / 9.0))) * step(0.22, fract(wp.y / 0.085)); s.base = vec3(0.01); s.glow = mix(vec3(1.0, 0.42, 0.05), vec3(0.15, 1.0, 0.25), step(0.6, hash1(vec2(row, 3.0) + floor(h / 9.0)))) * t * on * 1.6; }
         else if c.b > 0.1 && c.b < 0.3 { // 광고판: 자리마다 다른 색면과 큰 도형, 글줄
             let id = floor(h / 3.0); let a = hash2(id); let b = hash2(id + 17.0); let y = wp.y; let q = dot(h - id * 3.0, vec2(0.7, 0.7)); let p0 = 0.5 + 0.5 * cos(6.2832 * (a.x + vec3(0.0, 0.33, 0.67))); let p1 = 0.5 + 0.5 * cos(6.2832 * (b.x + 0.5 + vec3(0.0, 0.2, 0.5)));

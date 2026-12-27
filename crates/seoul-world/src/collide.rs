@@ -56,7 +56,7 @@ fn cells(min: V2, max: V2) -> impl Iterator<Item = usize> {
     let (i0, i1, j0, j1) = (f(min[0]), f(max[0]), f(min[1]), f(max[1]));
     (j0..=j1).flat_map(move |j| (i0..=i1).map(move |i| j * GN + i))
 }
-fn bounds(p: &[V2]) -> (V2, V2) {
+pub fn bounds(p: &[V2]) -> (V2, V2) {
     p.iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(a, b), q| ([a[0].min(q[0]), a[1].min(q[1])], [b[0].max(q[0]), b[1].max(q[1])]))
 }
 impl TileCollider {
