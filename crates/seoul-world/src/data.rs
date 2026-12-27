@@ -49,8 +49,43 @@ pub struct Meta {
     pub names: Vec<String>,
 }
 
+/// 외벽 양식표와 간판 배색 (tools/looks.py).
+#[derive(Deserialize, Clone, Debug)]
+pub struct Looks {
+    /// 셰이더로 그대로 보내는 값들
+    pub rows: Vec<Vec<f32>>,
+    pub names: std::collections::HashMap<String, u8>,
+    kinds: std::collections::HashMap<String, Vec<u8>>,
+    /// 체인별 간판 바탕색과 글자색 번호
+    pub brands: Vec<([u8; 3], u8)>,
+    pub inks: Vec<[u8; 3]>,
+}
+/// 글자판의 차례와 글꼴별 글자 폭 (글자 크기에 대한 비).
+#[derive(Deserialize, Clone, Debug)]
+struct GlyphFile {
+    chars: String,
+    adv: Vec<Vec<f32>>,
+}
+pub struct Glyphs {
+    at: std::collections::HashMap<char, u32>,
+    adv: Vec<Vec<f32>>,
+}
+impl Glyphs {
+    /// 글자판에서의 번호와 폭.
+    pub fn get(&self, c: char, font: usize) -> Option<(u32, f32)> {
+        let i = *self.at.get(&c)?;
+        Some((i, self.adv[font][i as usize]))
+    }
+    pub fn width(&self, t: &str, font: usize) -> f32 {
+        t.chars().map(|c| if c == ' ' { 0.3 } else { self.get(c, font).map_or(0.0, |g| g.1) }).sum()
+    }
+}
+
 pub struct World {
     pub meta: Meta,
+    pub looks: Looks,
+    pub glyphs: Glyphs,
+    shops: (Vec<(u32, u32)>, Vec<u8>),
     pub heights: Vec<f32>,
     pub far: Vec<f32>,
     /// 16 m 간격 지표 분류 (먼 지형과 지도용). 타일당 32×32.
@@ -75,6 +110,30 @@ pub struct Building {
     pub seed: u8,
     /// 월드 좌표가 아니라 타일 안의 좌표.
     pub pts: Vec<V2>,
+    /// 외벽 양식 번호
+    pub style: u8,
+    /// 사진을 보고 따로 맞춘 건물인가
+    pub hero: bool,
+    pub shops: Vec<Shop>,
+    pub marks: Vec<Mark>,
+}
+/// 건물에 든 실제 상호.
+#[derive(Clone, Debug)]
+pub struct Shop {
+    pub name: String,
+    pub brand: Option<u8>,
+    /// 0 길가 1층, 1 낮은 층, 2 위층
+    pub level: u8,
+}
+/// 이름난 건물에 붙은 큰 글자.
+#[derive(Clone, Debug)]
+pub struct Mark {
+    pub text: String,
+    pub size: f32,
+    pub ink: u8,
+    pub font: u8,
+    /// 꼭대기면 true, 1층 위면 false
+    pub top: bool,
 }
 #[derive(Clone, Debug)]
 pub struct Edge {
@@ -165,6 +224,14 @@ impl TileData {
     }
 }
 
+impl Looks {
+    /// 이름 없는 건물은 종류 안에서 난수로 고른다.
+    fn pick(&self, kind: u8, seed: u8) -> u8 {
+        let v = self.kinds.get(&kind.to_string()).map_or(&[][..], |v| v);
+        v.get(seed as usize * 37 % 251 % v.len().max(1)).copied().unwrap_or(0)
+    }
+}
+
 struct Rd<'a>(&'a [u8], usize);
 impl Rd<'_> {
     fn n<const N: usize>(&mut self) -> [u8; N] {
@@ -232,7 +299,12 @@ impl World {
             return Err("지도 자료의 크기가 맞지 않습니다. 자료를 다시 내려받아 주세요.".into());
         }
         let bridges = serde_json::from_slice(&rd("bridges.json")?).map_err(|e| e.to_string())?;
-        Ok(World { meta, heights, far, cover16, bridges, index, blob: rd("tiles.bin")? })
+        let looks = serde_json::from_slice(&rd("looks.json")?).map_err(|e| e.to_string())?;
+        let g: GlyphFile = serde_json::from_slice(&rd("glyphs.json")?).map_err(|e| e.to_string())?;
+        let glyphs = Glyphs { at: g.chars.chars().enumerate().map(|(i, c)| (c, i as u32)).collect(), adv: g.adv };
+        let sb = rd("signs.bin")?;
+        let at = sb.get(..n * 8).ok_or("간판 자료의 크기가 맞지 않습니다.")?.chunks_exact(8).map(|c| (u32::from_le_bytes([c[0], c[1], c[2], c[3]]), u32::from_le_bytes([c[4], c[5], c[6], c[7]]))).collect();
+        Ok(World { meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, far, cover16, bridges, index, blob: rd("tiles.bin")? })
     }
     pub fn has_tile(&self, tx: i32, tz: i32) -> bool {
         let m = &self.meta;
@@ -248,7 +320,7 @@ impl World {
         let mut r = Rd(&raw, COVER * COVER);
         let cover = raw.get(..COVER * COVER)?.to_vec();
         let nb = r.u32();
-        let buildings = (0..nb)
+        let mut buildings: Vec<Building> = (0..nb)
             .map(|_| {
                 let (kind, floors, h, base, lift, label, seed, n) = (r.u8(), r.u8(), r.u16(), r.i16(), r.u16(), r.u16(), r.u8(), r.u8());
                 let pts = r.ring(n as usize);
@@ -258,9 +330,11 @@ impl World {
                 let mut g: Vec<f32> = (0..pts.len()).flat_map(|i| { let (a, b) = (pts[i], pts[(i + 1) % pts.len()]); [a, [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]] }).map(|p| self.height(o[0] + p[0], o[1] + p[1])).collect();
                 g.sort_by(f32::total_cmp);
                 let base = g.get(g.len() * 7 / 10).copied().unwrap_or(low).clamp(low, low + 4.0) + 0.12;
-                Building { kind, floors, height: h as f32 / 16.0, base, low: low.min(base), lift: lift as f32 / 16.0, label, seed, pts }
+                Building { kind, floors, height: h as f32 / 16.0, base, low: low.min(base), lift: lift as f32 / 16.0, label, seed, pts, style: self.looks.pick(kind, seed), hero: false, shops: vec![], marks: vec![] }
             })
             .collect();
+        self.dress(tx, tz, &mut buildings);
+        buildings.retain(|b| b.height > 0.0);
         let ne = r.u32();
         let edges = (0..ne)
             .map(|_| {
@@ -290,6 +364,37 @@ impl World {
             return None;
         }
         Some(TileData { tx, tz, cover, buildings, edges, sidewalks, waters, points })
+    }
+    /// 이름난 건물의 양식과 큰 글자, 건물마다 든 상호를 붙인다.
+    fn dress(&self, tx: i32, tz: i32, b: &mut [Building]) -> Option<()> {
+        let m = &self.meta;
+        let (o, l) = self.shops.0[((tz - m.tz0) * (m.tx1 - m.tx0) + tx - m.tx0) as usize];
+        if l == 0 {
+            return None;
+        }
+        let raw = inflate(self.shops.1.get(o as usize..(o + l) as usize)?).ok()?;
+        let mut r = Rd(&raw, 0);
+        let text = |r: &mut Rd| { let n = r.u8() as usize; let t = raw.get(r.1..r.1 + n).map_or(String::new(), |b| String::from_utf8_lossy(b).into_owned()); r.1 += n; t };
+        for _ in 0..r.u16() {
+            let (i, style, h, n) = (r.u16() as usize, r.u8(), r.u16(), r.u8());
+            let marks = (0..n).map(|_| { let (size, ink, font, place) = (r.u8() as f32 / 20.0, r.u8(), r.u8(), r.u8()); Mark { size, ink, font, top: place == 0, text: text(&mut r) } }).collect();
+            let b = b.get_mut(i)?;
+            if style == 255 {
+                b.height = 0.0;
+                continue;
+            }
+            (b.style, b.hero, b.marks) = (style, true, marks);
+            if h > 0 {
+                b.height = h as f32 / 16.0;
+                b.floors = (b.height / 3.9) as u8;
+            }
+        }
+        for _ in 0..r.u16() {
+            let (i, brand, level) = (r.u16() as usize, r.u8(), r.u8());
+            let name = text(&mut r);
+            b.get_mut(i)?.shops.push(Shop { name, brand: (brand != 255).then_some(brand), level });
+        }
+        Some(())
     }
     pub fn name(&self, i: u16) -> &str {
         self.meta.names.get(i as usize).map_or("", |s| s)

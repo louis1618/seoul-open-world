@@ -11,7 +11,7 @@ fn leaf_alpha(vin: VertexOutput) -> f32 {
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     var out: FragmentOutput;
-    let a = leaf_alpha(vin); if leaf_gone(a, vin.world_position.xyz, view.world_position, vin.position.xy) { discard; }
+    let a = leaf_alpha(vin); if leaf_gone(a, vin.uv, vin.world_position.xyz, view.world_position, vin.position.xy) { discard; }
     @if(NORMAL_PREPASS) { out.normal = vec4(normalize(normalize(vin.world_normal) * vec3(1.0, 0.8, 1.0) + vec3(0.0, 0.35, 0.0)) * 0.5 + 0.5, 1.0); }
     @if(MOTION_VECTOR_PREPASS) { out.motion_vector = calculate_motion_vector(vin.world_position, vin.previous_world_position); }
     return out;

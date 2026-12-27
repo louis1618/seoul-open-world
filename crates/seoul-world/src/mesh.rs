@@ -9,6 +9,8 @@ pub struct MeshBuf {
     pub uv1: Vec<V2>,
     pub col: Vec<[f32; 4]>,
     pub idx: Vec<u32>,
+    /// uv1을 줄이지 않고 그대로 보낸다
+    pub exact: bool,
 }
 impl MeshBuf {
     pub fn is_empty(&self) -> bool {

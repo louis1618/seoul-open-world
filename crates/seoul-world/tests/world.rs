@@ -17,7 +17,7 @@ fn every_tile_builds() {
                 let Some(&(x, z)) = jobs.get(i) else { break };
                 let t = w.tile(x, z).unwrap_or_else(|| panic!("타일 {x},{z} 손상"));
                 let full = i % 8 == 0;
-                let c = city::build(&t, full);
+                let c = city::build(&w, &t, full);
                 let r = roads::build(&w, &t, if full { 0 } else { 1 });
                 c.walls.check().and(c.signs.check()).and(r.road.check()).and(r.water.check()).unwrap_or_else(|e| panic!("타일 {x},{z}: {e}"));
                 if full {
@@ -59,7 +59,7 @@ fn orientation() {
     // 위를 보는 면은 법선이 +y 이고 삼각형 감김도 위쪽이어야 한다.
     let w = world();
     let t = w.tile(0, 0).unwrap();
-    for m in [roads::build(&w, &t, 0).road, city::build(&t, true).walls] {
+    for m in [roads::build(&w, &t, 0).road, city::build(&w, &t, true).walls] {
         let mut bad = 0;
         for k in m.idx.chunks_exact(3) {
             let p = [0, 1, 2].map(|i| m.pos[k[i] as usize]);

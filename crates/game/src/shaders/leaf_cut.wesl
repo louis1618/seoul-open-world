@@ -4,7 +4,8 @@ fn leaf_uv(uv: vec2<f32>, gp: vec2<f32>, time: f32, wind: f32) -> vec2<f32> {
     return uv + vec2(a, a * 0.5) * 0.0012 * (0.4 + wind);
 }
 // 눈앞을 가리는 잎과 옆날만 보이는 잎은 점점이 사라진다
-fn leaf_gone(alpha: f32, wp: vec3<f32>, eye: vec3<f32>, px: vec2<f32>) -> bool {
+fn leaf_gone(alpha: f32, uv: vec2<f32>, wp: vec3<f32>, eye: vec3<f32>, px: vec2<f32>) -> bool {
+    if uv.x < 0.004 && uv.y < 0.008 { return false; } // 줄기
     let d = wp - eye; let l = max(length(d), 1e-3); let n = cross(dpdx(wp), dpdy(wp));
     let face = abs(dot(n, d)) / max(length(n) * l, 1e-12);
     let keep = smoothstep(1.2, 2.4, l) * smoothstep(0.05, 0.24, face);

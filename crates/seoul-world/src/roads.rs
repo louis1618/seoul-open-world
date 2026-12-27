@@ -112,7 +112,7 @@ pub fn build(w: &World, t: &TileData, lod: u8) -> RoadMesh {
             }
         }
         for p in &t.sidewalks {
-            sidewalk(w, o, p, &mut r.road);
+            sidewalk(w, t, o, p, &mut r.road);
         }
     }
     for rw in &w.meta.runways {
@@ -305,7 +305,7 @@ fn crossing(w: &World, o: V2, p: &Point, m: &mut MeshBuf) {
     }
 }
 
-fn sidewalk(w: &World, o: V2, p: &Poly, m: &mut MeshBuf) {
+fn sidewalk(w: &World, t: &TileData, o: V2, p: &Poly, m: &mut MeshBuf) {
     let y = |q: V2| w.height(o[0] + q[0], o[1] + q[1]) + WALK_LIFT;
     let rings: Vec<Vec<V2>> = p.rings.iter().enumerate().map(|(i, r)| {
         let mut r = densify(r, 7.0);
@@ -317,11 +317,48 @@ fn sidewalk(w: &World, o: V2, p: &Poly, m: &mut MeshBuf) {
     m.polygon(&rings, y, mat(M_WALK, 0, 1.0, 0));
     sync(m);
     for r in &rings {
+        edging(r, t, &y, m);
+    }
+    for r in &rings {
         for i in 0..r.len() {
             let (a, b) = (r[i], r[(i + 1) % r.len()]);
             let l = len(sub(b, a));
             quad1(m, [[b[0], y(b) - 0.32, b[1]], [a[0], y(a) - 0.32, a[1]], [a[0], y(a), a[1]], [b[0], y(b), b[1]]], [[0.0, 0.0], [l, 0.0], [l, 0.3], [0.0, 0.3]], mat(M_CONC, 0, 7.0, 0));
         }
+    }
+}
+/// 찻길 쪽 가장자리의 화강석 경계석과 노란 점자블록 띠.
+fn edging(r: &[V2], t: &TileData, y: &dyn Fn(V2) -> f32, m: &mut MeshBuf) {
+    let n = r.len();
+    let dir = |i: usize| norm(sub(r[(i + 1) % n], r[i % n]));
+    // 안쪽을 보는 꼭짓점 법선
+    let inn: Vec<V2> = (0..n).map(|i| {
+        let (a, b) = (dir(i + n - 1), dir(i));
+        let h = norm(add(a, b));
+        let k = dot(h, b).max(0.6);
+        mul([-h[1], h[0]], 1.0 / k)
+    }).collect();
+    let cover = |p: V2| if p[0] > 0.0 && p[1] > 0.0 && p[0] < TILE && p[1] < TILE { t.cover_at(p[0], p[1]) } else { 128 };
+    let mut s = 0.0;
+    for i in 0..n {
+        let (a, b) = (r[i], r[(i + 1) % n]);
+        let l = len(sub(b, a));
+        let d = dir(i);
+        let side = [-d[1], d[0]];
+        let mid = mul(add(a, b), 0.5);
+        let road = cover(sub(mid, mul(side, 1.6))) & 160 == 32;
+        let deep = cover(add(mid, mul(side, 2.2))) & 32 == 0;
+        for (x0, x1, kind, on) in [(0.0, 0.24, 2, road), (0.50, 1.10, 1, road && deep)] {
+            if !on {
+                continue;
+            }
+            let q = |j: usize, x: f32| {
+                let p = add(r[j % n], mul(inn[j % n], x));
+                [p[0], y(p) + 0.012, p[1]]
+            };
+            quad1(m, [q(i, x0), q(i + 1, x0), q(i + 1, x1), q(i, x1)], [[0.0, s], [0.0, s + l], [x1 - x0, s + l], [x1 - x0, s]], mat(M_WALK, kind, 1.0, 0));
+        }
+        s += l;
     }
 }
 fn densify(r: &[V2], step: f32) -> Vec<V2> {

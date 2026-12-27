@@ -1,6 +1,8 @@
 //! 타일 스트리밍. 가까울수록 자세한 메시를 백그라운드에서 만들어 바꿔 끼우고, 로딩 화면은 없다.
 use crate::gfx::*;
 use bevy::{
+    camera::visibility::VisibilityRange,
+    mesh::MeshTag,
     light::{NotShadowCaster, NotShadowReceiver},
     math::DVec3,
     prelude::*,
@@ -53,6 +55,7 @@ struct Built {
     ground: Option<Mesh>,
     walls: Option<Mesh>,
     signs: Option<Mesh>,
+    letters: Option<Mesh>,
     road: Option<Mesh>,
     water: Option<Mesh>,
     solid: Option<Mesh>,
@@ -60,11 +63,36 @@ struct Built {
     glow: Option<Mesh>,
     beacon: Option<Mesh>,
     cover: Option<Vec<u8>>,
+    inst: Vec<props::Inst>,
     lamps: Vec<[f32; 3]>,
     tile: Option<Arc<TileData>>,
     collider: Option<Arc<TileCollider>>,
     edges: Vec<(EdgeId, NetEdge)>,
 }
+/// 되풀이해 세우는 나무와 거리 시설의 메시.
+#[derive(Resource)]
+pub struct Kit {
+    /// 가까이서 보는 나무와 조금 떨어져 보는 나무
+    trees: Vec<[Handle<Mesh>; 2]>,
+}
+/// 이 거리(m)까지 잎이 촘촘한 나무를 쓴다.
+const NEAR_TREE: f32 = 70.0;
+fn kit(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
+    use seoul_world::trees::*;
+    let trees = (0..KINDS).flat_map(|k| (0..VARIANTS as u32).map(move |v| (k, v))).map(|(k, v)| [0, 1].map(|l| meshes.add(to_mesh(grow(k, v, l)).unwrap()))).collect();
+    commands.insert_resource(Kit { trees });
+}
+fn plant(c: &mut ChildSpawnerCommands, list: &[props::Inst], kit: &Kit, mats: &Mats, near: f32) {
+    for i in list {
+        let t = Transform::from_xyz(i.at[0], i.at[1], i.at[2]).with_rotation(Quat::from_rotation_y((-i.dir[1]).atan2(i.dir[0]))).with_scale(Vec3::splat(i.scale));
+        if let Some([a, b]) = kit.trees.get(i.id as usize) {
+            let range = |a: f32, b: f32| VisibilityRange { start_margin: a..a, end_margin: b..b, use_aabb: false };
+            c.spawn((Mesh3d(a.clone()), mats.leaf.clone(), t, MeshTag::new(i.tag), range(0.0, near)));
+            c.spawn((Mesh3d(b.clone()), mats.leaf.clone(), t, MeshTag::new(i.tag), range(near, 1e6)));
+        }
+    }
+}
+
 #[derive(Component)]
 pub struct TileRoot {
     pub key: (i32, i32),
@@ -91,6 +119,7 @@ impl Plugin for StreamPlugin {
             .init_resource::<Tiles>()
             .init_resource::<Roads>()
             .insert_resource(Origin(DVec3::ZERO))
+            .add_systems(PreStartup, kit)
             .add_systems(Startup, (far_ground, monuments))
             .add_systems(PostUpdate, (rebase, stream, place).chain().in_set(Placing).before(TransformSystems::Propagate));
     }
@@ -157,7 +186,7 @@ fn ground_mesh(w: &World, tx: i32, tz: i32, n: usize) -> MeshBuf {
 fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
     let t = w.tile(tx, tz).unwrap();
     let ground = to_mesh(ground_mesh(w, tx, tz, [32, 32, 16, 8][lod as usize]));
-    let mut b = Built { ground, walls: None, signs: None, road: None, water: None, solid: None, leaf: None, glow: None, beacon: None, cover: None, lamps: vec![], tile: None, collider: None, edges: vec![] };
+    let mut b = Built { ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, leaf: None, glow: None, beacon: None, cover: None, inst: vec![], lamps: vec![], tile: None, collider: None, edges: vec![] };
     if lod == 3 {
         b.walls = to_mesh(city::build_far(&t, 24.0));
         let r = roads::build(w, &t, 2);
@@ -165,9 +194,10 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         b.beacon = to_mesh(crate::beacon::tile(w, &t, lod, &[]));
         return b;
     }
-    let c = city::build(&t, lod == 0);
+    let c = city::build(w, &t, lod == 0);
     b.walls = to_mesh(c.walls);
     b.signs = to_mesh(c.signs);
+    b.letters = to_mesh(c.letters);
     let r = roads::build(w, &t, lod);
     b.road = to_mesh(r.road);
     b.water = to_mesh(r.water);
@@ -177,6 +207,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         b.leaf = to_mesh(p.leaf);
         b.glow = to_mesh(p.glow);
         b.lamps = p.lamps;
+        b.inst = p.inst;
         b.cover = Some(t.cover.clone());
     }
     b.beacon = to_mesh(crate::beacon::tile(w, &t, lod, &b.lamps));
@@ -202,7 +233,7 @@ fn stream(
     mut tiles: ResMut<Tiles>,
     (mut col, mut roads): (ResMut<Col>, ResMut<Roads>),
     mats: Res<Mats>,
-    shared: Res<Shared>,
+    (shared, kit): (Res<Shared>, Res<Kit>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut grounds: ResMut<Assets<Mat<Ground>>>,
@@ -301,6 +332,9 @@ fn stream(
             if let Some(m) = b.signs {
                 c.spawn((Mesh3d(meshes.add(m)), mats.sign.clone(), NotShadowCaster));
             }
+            if let Some(m) = b.letters {
+                c.spawn((Mesh3d(meshes.add(m)), mats.letters.clone(), NotShadowCaster));
+            }
             if let Some(m) = b.solid {
                 c.spawn((Mesh3d(meshes.add(m)), mats.prop.clone()));
             }
@@ -316,6 +350,7 @@ fn stream(
             if let Some(m) = b.beacon {
                 c.spawn((Mesh3d(meshes.add(m)), mats.beacon.clone(), NotShadowCaster));
             }
+            plant(c, &b.inst, &kit, &mats, NEAR_TREE * (0.4 + 0.6 * q));
         });
         if let Some(old) = s.entity.replace(root) {
             commands.entity(old).despawn();
@@ -362,7 +397,8 @@ fn stream(
 /// 랜드마크와 큰 다리. 수가 적어서 언제나 세워 둔다.
 fn monuments(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, mut meshes: ResMut<Assets<Mesh>>) {
     use seoul_world::landmarks;
-    let mut put = |p: DVec3, solid: MeshBuf, prop: MeshBuf| {
+    let mut put = |p: DVec3, mut solid: MeshBuf, prop: MeshBuf| {
+        solid.uv1.resize(solid.pos.len(), [0.0; 2]);
         commands.spawn((WorldPos(p), Transform::default(), Visibility::Visible)).with_children(|c| {
             if let Some(m) = to_mesh(solid) {
                 c.spawn((Mesh3d(meshes.add(m)), mats.facade.clone()));

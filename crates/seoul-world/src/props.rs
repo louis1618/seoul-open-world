@@ -11,6 +11,25 @@ pub struct PropMesh {
     pub glow: MeshBuf,
     /// 가로등 위치 (실제 조명용).
     pub lamps: Vec<V3>,
+    /// 같은 모양을 되풀이해 세우는 것들
+    pub inst: Vec<Inst>,
+}
+/// 되풀이해 세우는 물건 하나. 나무는 id=수종*VARIANTS+모양, 거리 시설은 TREES부터.
+#[derive(Clone, Copy, Debug)]
+pub struct Inst {
+    pub id: u16,
+    pub at: V3,
+    /// 모델의 +x가 향하는 방향
+    pub dir: V2,
+    pub scale: f32,
+    pub tag: u32,
+}
+pub const TREES: u16 = (crate::trees::KINDS * crate::trees::VARIANTS) as u16;
+/// 거리 시설 모형의 이름 (models/street.bin). 차례가 곧 번호다.
+pub const THINGS: [&str; 0] = [];
+thread_local! {
+    /// 숲에 빽빽이 심는 나무는 타일 메시에 합친다
+    static WILD: Vec<MeshBuf> = (0..crate::trees::KINDS).flat_map(|k| (0..crate::trees::VARIANTS as u32).map(move |v| crate::trees::grow(k, v, 2))).collect();
 }
 
 const GREY: [f32; 4] = [0.42, 0.44, 0.45, 0.6];
@@ -60,7 +79,7 @@ pub fn build(w: &World, t: &TileData, detail: bool) -> PropMesh {
             continue;
         }
         match p.t {
-            5 if c.cover(q) & (128 | 32) == 0 => tree(&c, &mut m, q, rng.range(6.0, 10.0), rng.below(3) as u8, &mut rng, detail),
+            5 if c.cover(q) & (128 | 32) == 0 => tree(&c, &mut m, q, rng.range(6.0, 10.0), [0, 0, 1, 2, 0, 3][rng.below(6) as usize], &mut rng, detail),
             6 => pylon(&c, &mut m, q, p.ang),
             1 if detail => bus_stop(&c, &mut m, p, &mut rng),
             4 if detail && c.cover(q) & 160 == 0 => bikes(&c, &mut m, p),
@@ -118,61 +137,42 @@ fn clear(c: &Ctx, p: V2, r: f32) -> bool {
     })
 }
 
-/// kind 0 넓은잎 1 벚나무 2 은행 3 소나무
+/// kind 0 느티나무 1 벚나무 2 은행나무 3 소나무
 fn tree(c: &Ctx, m: &mut PropMesh, p: V2, h: f32, kind: u8, rng: &mut Rng, detail: bool) {
-    // 숲 속 나무는 가로등 빛을 받지 않는다
-    let wild = if c.cover(p) & 31 == 2 { 0.3 } else { 0.0 };
-    let y = c.y(p) - 0.15;
-    let pine = kind == 3;
-    let r = h * if pine { 0.24 } else { rng.range(0.30, 0.40) };
-    let cy = y + h * if pine { 0.58 } else { 0.62 };
-    let seed = rng.f();
-    // 색 r=수종/4 g=밝기 b=위쪽 정도 a=난수
-    let tint = |up: f32, s: f32| [(kind as f32 + 0.35 + wild) / 4.0, 0.55 + 0.45 * s, up, seed];
-    if detail {
-        let k = [0.17, 0.13, 0.10, 0.0];
-        let tr = (h * 0.018).clamp(0.07, 0.2);
-        m.solid.tube([p[0], y, p[1]], [p[0], cy, p[1]], tr * 1.3, tr * 0.6, 5, k, false);
-        let cards = if h > 9.0 { 15 } else { 12 };
-        for i in 0..cards {
-            let a = rng.f() * std::f32::consts::TAU;
-            let v = (i as f32 + 0.5) / cards as f32 * 2.0 - 1.0;
-            let s = (1.0 - v * v).sqrt() * if pine { (1.0 - v) * 0.62 } else { 0.72 };
-            let q = [p[0] + a.cos() * r * s, cy + v * h * if pine { 0.36 } else { 0.27 }, p[1] + a.sin() * r * s];
-            let size = r * rng.range(0.62, 0.85) * if pine { 1.0 - v * 0.35 } else { 1.0 };
-            let (tilt, bright) = (rng.range(-0.55, 0.55), rng.f());
-            card(&mut m.leaf, q, a, tilt, size, [p[0], cy - h * 0.12, p[1]], if pine { 1 } else { 0 }, rng, tint(v * 0.5 + 0.5, bright));
-        }
+    let wood = c.cover(p) & 31 == 2;
+    let y = c.y(p);
+    let scale = h / crate::trees::HEIGHT;
+    let v = rng.below(crate::trees::VARIANTS as u32) as usize;
+    let (yaw, seed) = (rng.f() * std::f32::consts::TAU, rng.f());
+    let (sn, cs) = yaw.sin_cos();
+    let id = kind as usize * crate::trees::VARIANTS + v;
+    if detail && !wood {
+        m.inst.push(Inst { id: id as u16, at: [p[0], y, p[1]], dir: [cs, sn], scale, tag: 1 + (seed * 254.0) as u32 });
+    } else if detail {
+        WILD.with(|w| {
+            let (t, b) = (&w[id], m.leaf.pos.len() as u32);
+            for i in 0..t.pos.len() {
+                let (q, n, mut k) = (t.pos[i], t.nor[i], t.col[i]);
+                // 숲 속 나무는 가로등 빛을 받지 않는다
+                (k[0], k[3]) = (k[0] + 0.075, seed);
+                m.leaf.v([p[0] + (q[0] * cs - q[2] * sn) * scale, y + q[1] * scale, p[1] + (q[0] * sn + q[2] * cs) * scale], [n[0] * cs - n[2] * sn, n[1], n[0] * sn + n[2] * cs], t.uv[i], k);
+            }
+            m.leaf.idx.extend(t.idx.iter().map(|i| i + b));
+        });
     } else {
+        let (u, r) = match kind { 3 => (0.5, 0.30), 2 => (0.25, 0.38), _ => (0.75, 0.42) };
         for k in 0..2 {
-            let a = seed * 3.1 + k as f32 * 1.57;
+            let a = yaw + k as f32 * 1.57;
             let d = [a.cos(), a.sin()];
-            let w = r * 1.15;
-            let (y0, y1) = (y + h * 0.12, y + h * 1.0);
-            let u = if pine { 0.75 } else { 0.5 };
+            let w = h * r * 1.15;
             let b = m.leaf.pos.len() as u32;
-            for (s, yy, uu, vv, up) in [(-1.0, y0, u, 1.0, 0.1), (1.0, y0, u + 0.25, 1.0, 0.1), (1.0, y1, u + 0.25, 0.0, 1.0), (-1.0, y1, u, 0.0, 1.0)] {
+            for (s, yy, uu, vv, up) in [(-1.0, y - 0.1, u, 1.0, 0.1), (1.0, y - 0.1, u + 0.25, 1.0, 0.1), (1.0, y + h, u + 0.25, 0.5, 1.0), (-1.0, y + h, u, 0.5, 1.0)] {
                 let nr = norm3([d[0] * s * 0.6, 0.35 + up * 0.8, d[1] * s * 0.6]);
-                m.leaf.v([p[0] + d[0] * w * s, yy, p[1] + d[1] * w * s], nr, [uu, vv], tint(up, seed));
+                m.leaf.v([p[0] + d[0] * w * s, yy, p[1] + d[1] * w * s], nr, [uu, vv], [(kind as f32 + if wood { 0.65 } else { 0.35 }) / 4.0, 1.0, up, seed]);
             }
             m.leaf.idx.extend([b, b + 1, b + 2, b, b + 2, b + 3]);
         }
     }
-}
-#[allow(clippy::too_many_arguments)]
-fn card(m: &mut MeshBuf, q: V3, a: f32, tilt: f32, s: f32, center: V3, tex: u32, rng: &mut Rng, col: [f32; 4]) {
-    let (sa, ca) = (a + 1.57 + rng.range(-0.5, 0.5)).sin_cos();
-    let (st, ct) = tilt.sin_cos();
-    let r = [ca, 0.0, sa];
-    let u = [-sa * st, ct, ca * st];
-    let (u0, u1) = (tex as f32 * 0.25, tex as f32 * 0.25 + 0.25);
-    let half = rng.below(2) as f32 * 0.5;
-    let b = m.pos.len() as u32;
-    for (x, y, uu, vv) in [(-1.0, -1.0, u0, half + 0.5), (1.0, -1.0, u1, half + 0.5), (1.0, 1.0, u1, half), (-1.0, 1.0, u0, half)] {
-        let p = [q[0] + (r[0] * x + u[0] * y) * s, q[1] + (r[1] * x + u[1] * y) * s, q[2] + (r[2] * x + u[2] * y) * s];
-        m.v(p, norm3(sub3(p, center)), [uu, vv], col);
-    }
-    m.idx.extend([b, b + 1, b + 2, b, b + 2, b + 3]);
 }
 
 fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
@@ -192,7 +192,7 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
             (add(a.p, mul(sub(b.p, a.p), t)), norm(sub(b.p, a.p)), lerp(a.y, b.y, t), a.on_ground && b.on_ground, a.vf | b.vf)
         };
         let half = e.width * 0.5;
-        let kind = [0u8, 2, 0, 1, 2][(e.name as usize) % 5];
+        let kind = crate::trees::street_kind(c.w.name(e.name));
         let major = (1..=5).contains(&e.k) && half > 2.6;
         if major {
             let step = 8.0;
@@ -206,7 +206,7 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
                         }
                         let q = add(p, mul(right(d), side * (half + 1.0)));
                         if c.inside(q) && c.cover(q) & 128 == 0 && c.cover(q) & 31 == 9 {
-                            tree(c, m, q, rng.range(6.5, 9.5), kind, rng, detail);
+                            tree(c, m, q, if kind == 2 { rng.range(9.0, 13.0) } else { rng.range(7.0, 10.0) }, kind, rng, detail);
                         }
                     }
                 }

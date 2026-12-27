@@ -104,6 +104,8 @@ pub struct Mats {
     pub water: M3<Water>,
     pub leaf: M3<Leaf>,
     pub sign: M3<Sign>,
+    /// 벽에 바로 붙은 글자
+    pub letters: M3<Sign>,
     pub glow: M3<Glow>,
     /// 멀리서도 점으로 보이는 등불
     pub beacon: M3<Beacon>,
@@ -224,7 +226,8 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
         cover: images.add(cover_image(w.cover16.clone(), nx, nz)),
         loaded: images.add(cover_image(vec![0; ((w.meta.tx1 - w.meta.tx0) * (w.meta.tz1 - w.meta.tz0)) as usize], (w.meta.tx1 - w.meta.tx0) as u32, (w.meta.tz1 - w.meta.tz0) as u32)),
     };
-    let signs = images.add(picture(&dir.join("signs.jpg"), true));
+    let glyphs = images.add(glyphs(&dir.join("glyphs.png")));
+    let looks = images.add(looks(&w.looks));
     let base = || StandardMaterial { perceptual_roughness: 0.9, ..default() };
     let o = Vec2::new(w.meta.tx0 as f32, w.meta.tz0 as f32) * 512.0;
     let (mut facade, mut road, mut water, mut leaf, mut sign, mut glow, mut prop, mut ground, mut far, mut beacon) = m;
@@ -232,11 +235,12 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
     let mut fg = FarGround::new(&sh, Vec4::new(o.x, o.y, 16.0, 1.0));
     fg.gnor = sh.gnor.clone();
     commands.insert_resource(Mats {
-        facade: MeshMaterial3d(facade.add(Mat { base: base(), extension: Facade::new(&sh, Vec4::ZERO) })),
+        facade: MeshMaterial3d(facade.add(Mat { base: base(), extension: Facade { cover: looks.clone(), ..Facade::new(&sh, Vec4::ZERO) } })),
         road: MeshMaterial3d(road.add(Mat { base: base(), extension: Road::new(&sh, Vec4::ZERO) })),
         water: MeshMaterial3d(water.add(Mat { base: base(), extension: Water::new(&sh, Vec4::ZERO) })),
         leaf: MeshMaterial3d(leaf.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, diffuse_transmission: 0.3, ..mask(trees[0].clone()) }, extension: Leaf::new(&sh, Vec4::ZERO) })),
-        sign: MeshMaterial3d(sign.add(Mat { base: mask(signs), extension: Sign::new(&sh, Vec4::ZERO) })),
+        sign: MeshMaterial3d(sign.add(Mat { base: StandardMaterial { base_color_texture: Some(glyphs.clone()), ..base() }, extension: Sign { cover: looks.clone(), ..Sign::new(&sh, Vec4::ZERO) } })),
+        letters: MeshMaterial3d(sign.add(Mat { base: StandardMaterial { base_color_texture: Some(glyphs), alpha_mode: AlphaMode::Blend, ..base() }, extension: Sign { cover: looks, ..Sign::new(&sh, Vec4::X) } })),
         glow: MeshMaterial3d(glow.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, ..base() }, extension: Glow::new(&sh, Vec4::ZERO) })),
         beacon: MeshMaterial3d(beacon.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Add, double_sided: true, cull_mode: None, unlit: true, ..default() }, extension: Beacon::new(&sh, Vec4::ZERO) })),
         prop: MeshMaterial3d(prop.add(Mat { base: base(), extension: Prop::new(&sh, Vec4::ZERO) })),
@@ -272,18 +276,19 @@ pub fn mips(mut px: Vec<u8>, mut n: usize, mut h: usize, srgb: bool, mask: bool)
     let mut out = px.clone();
     let mut levels = 1;
     const CUT: f32 = 0.42 * 255.0;
-    // 세로로 넷으로 나눈 칸 하나에서 남는 화소의 비율
+    // 가로 넷, 세로 둘로 나눈 칸 하나에서 남는 화소의 비율
     let cover = |p: &[u8], w: usize, c: usize, cut: f32| {
         let (mut a, mut b) = (0, 0);
-        for row in p.chunks_exact(w * 4) {
-            for q in row[w * c..w * (c + 1)].chunks_exact(4) {
+        let rows = p.len() / (w * 4);
+        for row in p.chunks_exact(w * 4).skip(rows / 2 * (c / 4)).take(rows / 2) {
+            for q in row[w * (c % 4)..w * (c % 4 + 1)].chunks_exact(4) {
                 a += (q[3] as f32 >= cut) as usize;
                 b += 1;
             }
         }
         a as f32 / b.max(1) as f32
     };
-    let full: [f32; 4] = std::array::from_fn(|c| if mask { cover(&px, n, c, CUT) } else { 0.0 });
+    let full: [f32; 8] = std::array::from_fn(|c| if mask { cover(&px, n, c, CUT) } else { 0.0 });
     while n > 1 || h > 1 {
         let (m, k) = ((n / 2).max(1), (h / 2).max(1));
         let mut q = vec![0u8; m * k * 4];
@@ -313,13 +318,13 @@ pub fn mips(mut px: Vec<u8>, mut n: usize, mut h: usize, srgb: bool, mask: bool)
         out.extend_from_slice(&q);
         // 잎처럼 잘라 내는 그림은 멀어져도 숱이 그대로이게, 네 칸마다 남는 넓이를 원본과 맞춘다
         if mask && m >= 8 {
-            for c in 0..4 {
+            for c in 0..8 {
                 let (mut lo, mut hi) = (0.5f32, 6.0f32);
                 for _ in 0..12 {
                     let k = (lo + hi) * 0.5;
                     if cover(&q, m, c, CUT / k) < full[c] { lo = k } else { hi = k }
                 }
-                for (_, a) in out[from..].iter_mut().enumerate().filter(|(i, _)| i % 4 == 3 && i / 4 % m * 4 / m == c) {
+                for (_, a) in out[from..].iter_mut().enumerate().filter(|(i, _)| i % 4 == 3 && i / 4 % m * 4 / m + i / 4 / m * 2 / k * 4 == c) {
                     *a = (*a as f32 * lo).min(255.0) as u8;
                 }
             }
@@ -342,28 +347,47 @@ pub fn image(data: Vec<u8>, w: u32, h: u32, layers: u32, levels: u32, srgb: bool
 pub fn open(p: &Path) -> image::RgbaImage {
     image::open(p).unwrap_or_else(|e| panic!("그림을 열 수 없습니다: {} ({e})", p.display())).to_rgba8()
 }
+/// 바닥·벽 재질의 장수. tools/06_textures.py 의 차례와 같다.
+const LAYERS: u32 = 16;
 fn array(dir: &Path, kind: &str, srgb: bool) -> Image {
     let parts: Vec<(Vec<u8>, u32)> = std::thread::scope(|s| {
-        let h: Vec<_> = (0..8).map(|i| { let p = dir.join(format!("g{i}_{kind}.jpg")); s.spawn(move || { let a = open(&p); let (w, h) = a.dimensions(); mips(a.into_raw(), w as usize, h as usize, srgb, false) }) }).collect();
+        let h: Vec<_> = (0..LAYERS).map(|i| { let p = dir.join(format!("g{i}_{kind}.jpg")); s.spawn(move || { let a = open(&p); let (w, h) = a.dimensions(); mips(a.into_raw(), w as usize, h as usize, srgb, false) }) }).collect();
         h.into_iter().map(|h| h.join().unwrap()).collect()
     });
     let levels = parts[0].1;
-    image(parts.into_iter().flat_map(|p| p.0).collect(), 1024, 1024, 8, levels, srgb, true)
+    image(parts.into_iter().flat_map(|p| p.0).collect(), 1024, 1024, LAYERS, levels, srgb, true)
 }
-/// 간판(digits=true)은 숫자 줄을 투명도로 바꾼다. 잎은 색이 아니라 값이라 선형으로 읽는다.
-pub fn picture(p: &Path, digits: bool) -> Image {
-    let mut a = open(p);
+/// 그림 한 장. 색이 아닌 값(잎)은 선형으로 읽고, 멀어져도 숱이 남게 줄인다.
+pub fn picture(p: &Path, srgb: bool) -> Image {
+    let a = open(p);
     let (w, h) = a.dimensions();
-    if digits {
-        for y in h * 23 / 32..h * 24 / 32 {
-            for x in 0..w {
-                let q = a.get_pixel_mut(x, y);
-                q.0[3] = q.0[0];
-            }
+    let (d, l) = mips(a.into_raw(), w as usize, h as usize, srgb, !srgb);
+    image(d, w, h, 1, l, srgb, false)
+}
+/// 간판 글자판 (거리장). 칸이 섞이지 않게 여덟째 단계까지만 줄인다.
+fn glyphs(p: &Path) -> Image {
+    let a = open(p);
+    let (w, h) = a.dimensions();
+    let (mut d, l) = mips(a.into_raw(), w as usize, h as usize, false, false);
+    let l = l.min(6);
+    d.truncate((0..l).map(|i| ((w >> i) * (h >> i) * 4) as usize).sum());
+    image(d, w, h, 1, l, false, false)
+}
+/// 외벽 양식표와 간판 글자색을 셰이더가 읽는 정수 텍스처로. 한 줄에 양식 하나, 100번째 줄부터 색.
+fn looks(l: &seoul_world::data::Looks) -> Image {
+    let (w, h) = (10usize, 164usize);
+    let mut d = vec![0f32; w * h * 4];
+    for (i, r) in l.rows.iter().enumerate() {
+        d[i * w * 4..i * w * 4 + r.len()].copy_from_slice(r);
+    }
+    for (i, c) in l.inks.iter().enumerate() {
+        for (k, v) in c.iter().enumerate() {
+            d[(100 + i) * w * 4 + k] = (*v as f32 / 255.0).powf(2.2);
         }
     }
-    let (d, l) = mips(a.into_raw(), w as usize, h as usize, digits, !digits);
-    image(d, w, h, 1, l, digits, false)
+    let mut i = Image::new(Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }, TextureDimension::D2, d.iter().flat_map(|f| f.to_bits().to_le_bytes()).collect(), TextureFormat::Rgba32Uint, RenderAssetUsages::RENDER_WORLD);
+    i.sampler = ImageSampler::nearest();
+    i
 }
 
 /// 월드 메시를 엔진 메시로. 위치·법선·좌표를 16비트로 줄여 그래픽 메모리를 아낀다.
@@ -376,12 +400,14 @@ pub fn to_mesh(m: MeshBuf) -> Option<Mesh> {
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.nor)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, m.uv)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, m.col);
+    // 외벽의 둘째 좌표에는 양식 번호와 정확한 길이가 실려 있어 줄이지 않는다
+    let exact = m.exact;
     if !m.uv1.is_empty() {
         out.insert_attribute(Mesh::ATTRIBUTE_UV_1, m.uv1);
     }
     out.insert_indices(Indices::U32(m.idx));
     // 위치는 압축하지 않는다: 엔진이 렌더 쪽으로 메시를 넘기면서 압축 기준 상자를 잃어버린다 (Mesh::take_gpu_data)
-    let f = MeshAttributeCompressionFlags::COMPRESS_NORMAL | MeshAttributeCompressionFlags::COMPRESS_UV0 | MeshAttributeCompressionFlags::COMPRESS_UV1;
+    let f = MeshAttributeCompressionFlags::COMPRESS_NORMAL | MeshAttributeCompressionFlags::COMPRESS_UV0 | if exact { MeshAttributeCompressionFlags::empty() } else { MeshAttributeCompressionFlags::COMPRESS_UV1 };
     let args = MeshCompressionArgs { compress_attributes: f, ..MeshCompressionArgs::regular() };
     Some(out.compressed_mesh(&args).unwrap_or_else(|(m, e)| {
         warn!("메시 압축 실패: {e:?}");

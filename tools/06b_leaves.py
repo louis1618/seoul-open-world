@@ -1,69 +1,104 @@
-"""나뭇잎 그림 → assets/textures/leaves.png
-R 밝기, G 줄기 여부, B 색 변화, A 투명. 왼쪽부터 넓은잎 가지, 솔가지(위아래 두 가지씩), 멀리 보이는 넓은잎나무, 소나무."""
+"""나뭇잎 그림 → assets/textures/leaves.png, twigs.png(겨울)
+R 밝기, G 줄기 여부, B 색 변화, A 투명. 1024화소 칸 4x2:
+윗줄 느티나무 가지, 은행 가지, 솔가지, 넓은잎 뭉치 / 아랫줄 벚나무 가지, 먼 은행나무, 먼 소나무, 먼 넓은잎나무.
+가지 그림은 아래 가운데에서 위로 자란다. 맨 왼쪽 위 모서리는 줄기용 불투명 자리."""
 import numpy as np, math
-from PIL import Image, ImageDraw, ImageFilter
-O = "/home/user/seoul-open-world/assets/textures/"; S = 2; W, H = 1024*S, 512*S   # 한 칸은 가로로 두 배 촘촘하다
-A = Image.new("RGBA", (W*4, H*2), (110, 0, 128, 0)); q = np.random.default_rng(5)
-col = lambda v, h, g=0: (int(min(max(v, .06), 1)*255), g, int(h*255), 255)
-OUT = [(0, 0), (.18, .62), (.42, 1), (.70, .72), (1, 0), (.70, -.72), (.42, -1), (.18, -.62)]
-def leaf(d, x, y, a, l, w, v, h, sx=2.):
-    """(x, y)는 세로 기준 단위. 가로는 sx배로 늘려 그린다"""
-    c, s = math.cos(a), math.sin(a); pt = [((x+p*l*c-o*w*s)*sx, y+p*l*s+o*w*c) for p, o in OUT]; d.polygon(pt[:5], fill=col(v*1.10, h)); d.polygon(pt[4:]+pt[:1], fill=col(v*.88, h))
-def broad(d):
-    # 가지에서 잔가지, 잔가지에서 잎 뭉치가 퍼진다. 뒤쪽 잎은 어둡고 앞쪽 잎은 밝다
-    tw = []
-    for b in range(9):
-        a = b/9*math.tau+q.random()*.5; r = H*(.27+.15*q.random()); ex, ey = H/2+math.cos(a)*r, H/2+math.sin(a)*r; d.line([(H, H/2), (ex*2, ey)], fill=(90, 255, 128, 255), width=7)
-        for k in range(9):
-            t = .22+.80*(k+q.random()*.6)/9; x, y = H/2+(ex-H/2)*t, H/2+(ey-H/2)*t; an = a+(1 if k % 2 else -1)*(.5+.5*q.random()); l = H*(.05+.07*q.random()); d.line([(x*2, y), ((x+math.cos(an)*l)*2, y+math.sin(an)*l)], fill=(80, 255, 128, 255), width=3); tw.append((x, y, an, l))
+from multiprocessing import Pool
+from PIL import Image, ImageDraw
+O = "/home/user/seoul-open-world/assets/textures/"; N = 1024; S = 2; W = N*S
+OVAL = [(0, 0), (.14, .42), (.36, .78), (.62, .70), (.84, .36), (1, 0), (.84, -.36), (.62, -.70), (.36, -.78), (.14, -.42)]
+SAW = [(0, 0), (.12, .40), (.30, .72), (.42, .70), (.55, .74), (.66, .56), (.80, .44), (1, 0), (.80, -.44), (.66, -.56), (.55, -.74), (.42, -.70), (.30, -.72), (.12, -.40)]
+FAN = [(0, 0), (.30, .05), (.55, .52), (.72, .98), (.86, .88), (.97, .60), (1.0, .30), (.80, .02), (1.0, -.30), (.97, -.60), (.86, -.88), (.72, -.98), (.55, -.52), (.30, -.05)]
+class Pen:
+    def __init__(s, seed, w=W, h=W): s.im = Image.new("RGBA", (w, h), (110, 0, 128, 0)); s.d = ImageDraw.Draw(s.im); s.q = np.random.default_rng(seed); s.w, s.h = w, h
+    def leaf(s, x, y, a, l, w, v, hue, shape=OVAL, vein=True):
+        """잎 한 장: 잎맥을 사이에 두고 밝기가 다르고, 기운 만큼 좁아 보인다"""
+        c, n = math.cos(a), math.sin(a); f = lambda p, o: (x+p*l*c-o*w*n, y+p*l*n+o*w*c); pt = [f(*p) for p in shape]; k = len(pt)//2+1; col = lambda m: (int(min(max(v*m, .05), 1)*255), 0, int(hue*255), 255)
+        s.d.polygon(pt[:k], fill=col(1.12)); s.d.polygon(pt[k-1:]+pt[:1], fill=col(.86))
+        if vein and l > 14: s.d.line([f(0, 0), f(.92, 0)], fill=col(1.30), width=max(1, int(l*.045)))
+    def twig(s, a, b, w0, w1, v=.40):
+        k = max(2, int(math.hypot(b[0]-a[0], b[1]-a[1])/24))
+        for i in range(k): t0, t1 = i/k, (i+1)/k; s.d.line([(a[0]+(b[0]-a[0])*t0, a[1]+(b[1]-a[1])*t0), (a[0]+(b[0]-a[0])*t1, a[1]+(b[1]-a[1])*t1)], fill=(int(v*255*(1+.2*s.q.normal(0, .5))), 255, 128, 255), width=max(2, int(w0+(w1-w0)*t0)))
+def frame(p, spread, side, lean=.0):
+    """가운데 가지와 옆가지들의 끝점"""
+    q, W_ = p.q, p.w; out = []; x, y, a = W_/2, W_*.995, -math.pi/2+lean; pts = [(x, y)]
+    for i in range(7): a += q.normal(0, .10); x += math.cos(a)*W_*.125; y += math.sin(a)*W_*.125; pts.append((x, y))
+    for i in range(7): p.twig(pts[i], pts[i+1], 17-2*i, 15-2*i); 
+    for i in range(side):
+        t = .5+5.9*(i+.5)/side; k = int(t); f = t-k; bx = pts[k][0]+(pts[k+1][0]-pts[k][0])*f; by = pts[k][1]+(pts[k+1][1]-pts[k][1])*f; s = 1 if i % 2 else -1; L = W_*spread*(1-.55*(t/6.6)**1.4)*(.8+.35*q.random()); an = -math.pi/2+s*(.95-.45*t/6.6+q.normal(0, .12)); px, py = bx, by; seg = []
+        for j in range(4): an += q.normal(0, .12)-s*.05; nx, ny = px+math.cos(an)*L/4, py+math.sin(an)*L/4; p.twig((px, py), (nx, ny), 9-1.6*j, 7.5-1.6*j); seg.append((px, py, nx, ny, an)); px, py = nx, ny
+        out.append(seg)
+    out.append([(*pts[i], *pts[i+1], math.atan2(pts[i+1][1]-pts[i][1], pts[i+1][0]-pts[i][0])) for i in range(2, 7)])
+    return out
+def leaves(p, segs, per, size, wid, shape, tuft=1, droop=0., bare=False):
+    q = p.q
+    if bare: return
+    spots = []
+    for sg in segs:
+        for x0, y0, x1, y1, a in sg:
+            for k in range(per): t = (k+q.random())/per; spots.append((x0+(x1-x0)*t, y0+(y1-y0)*t, a+(1 if k % 2 else -1)*(.55+.5*q.random())))
     for layer in range(3):
-        for i in q.permutation(len(tw)):
-            x, y, an, l = tw[i]
-            for k in range(11):
-                t = .1+1.05*q.random(); px, py = x+math.cos(an)*l*t+q.normal(0, H*.012), y+math.sin(an)*l*t+q.normal(0, H*.012); rr = math.hypot(px-H/2, py-H/2)
-                if rr > H*.475: continue
-                leaf(d, px, py, an+q.normal(0, .9), H*(.024+.012*q.random()), H*(.0075+.0035*q.random()), .26+.20*layer+.22*q.random(), q.random())
-def pine(d):
-    for b in range(10):
-        a = b/10*math.tau+q.random()*.4; r = H*(.30+.14*q.random()); ex, ey = H/2+math.cos(a)*r, H/2+math.sin(a)*r; d.line([(H, H/2), (ex*2, ey)], fill=(80, 255, 128, 255), width=7)
-        for k in range(26):
-            t = .12+.88*k/26; x, y = H/2+(ex-H/2)*t, H/2+(ey-H/2)*t; an = a+(1 if k % 2 else -1)*(.4+.5*q.random()); l = H*(.03+.05*(1-t)+.02*q.random()); cx, cy = x+math.cos(an)*l, y+math.sin(an)*l
-            for j in range(34): g = q.random(); u = an+q.normal(0, .75); n = H*(.022+.014*q.random()); px, py = x+(cx-x)*g, y+(cy-y)*g; d.line([(px*2, py), ((px+math.cos(u)*n)*2, py+math.sin(u)*n)], fill=col(.28+.55*q.random(), q.random()), width=3)
-# 멀리서 보는 나무: 잎 뭉치 여러 개가 모인 덩어리. 뭉치마다 위가 밝고 아래가 어둡다
-def ibroad(d):
-    w, h = W, H*2; d.line([(w/2, h), (w/2, h*.45)], fill=(80, 255, 128, 255), width=int(w*.035)); cl = []
-    for i in range(6): a = -math.pi*(.12+.76*i/5); d.line([(w/2, h*.62), (w/2+math.cos(a)*w*.30, h*.45+math.sin(a)*h*.24)], fill=(80, 255, 128, 255), width=int(w*.012))
-    for i in range(80):
-        a = q.random()*math.tau; r = math.sqrt(q.random()); cl.append((.5+math.cos(a)*r*(.37+.05*math.sin(a)), .41+math.sin(a)*r*.32, .070+.045*q.random()))
+        for i in q.permutation(len(spots)):
+            if q.random() > .56: continue
+            x, y, a = spots[i]
+            for j in range(tuft):
+                b = a+q.normal(0, .75) if tuft > 1 else a+q.normal(0, .35); b = b*(1-droop)+math.pi/2*droop if droop else b; l = size*W*(.72+.5*q.random()); w = l*wid*(.45+.6*q.random()); ox, oy = q.normal(0, size*W*.35, 2); X, Y = x+ox, y+oy
+                ex, ey = X+math.cos(b)*l, Y+math.sin(b)*l
+                if not (8 < ex < W-8 and 8 < ey < W-8 and 8 < X < W-8 and Y < W-8): continue
+                p.leaf(X, Y, b, l, w, .34+.17*layer+.24*q.random(), q.random(), shape)
+def zelkova(bare): p = Pen(3); leaves(p, frame(p, .46, 15), 13, .042, .42, SAW, bare=bare); return p.im
+def ginkgo(bare): p = Pen(4); leaves(p, frame(p, .40, 13), 7, .046, .62, FAN, tuft=3, bare=bare); return p.im
+def cherry(bare): p = Pen(5); leaves(p, frame(p, .45, 13), 11, .052, .46, SAW, droop=.25, bare=bare); return p.im
+def pine(_):
+    p = Pen(6); q = p.q
+    for sg in frame(p, .44, 13):
+        for x0, y0, x1, y1, a in sg:
+            for k in range(120): t = q.random(); b = a+(1 if q.random() < .5 else -1)*(.30+.75*q.random()); l = W*(.045+.03*q.random()); x, y = x0+(x1-x0)*t, y0+(y1-y0)*t; v = .22+.62*q.random(); p.d.line([(x, y), (x+math.cos(b)*l, y+math.sin(b)*l)], fill=(int(v*255), 0, int(q.random()*255), 255), width=4)
+    return p.im
+def clump(bare):
+    """중간 거리에서 쓰는 잎 뭉치: 잔가지 여러 개가 겹친 2.5 m 크기"""
+    p = Pen(7); q = p.q; tips = []
+    def go(x, y, a, l, w, n):
+        ex, ey = x+math.cos(a)*l, y+math.sin(a)*l; p.twig((x, y), (ex, ey), w, w*.7, .32); tips.append((ex, ey)); tips.append(((x+ex)/2, (y+ey)/2))
+        if n: 
+            for s in (-1, 1): go(ex, ey, a+s*(.25+.4*q.random()), l*(.66+.2*q.random()), w*.66, n-1)
+    for b in range(5): go(W/2, W*.99, -math.pi/2+(b-2)*.42+q.normal(0, .08), W*.185, 13, 5)
+    if bare: return p.im
+    for layer in range(3):
+        for i in q.permutation(len(tips)):
+            for j in range(16):
+                x, y = tips[i][0]+q.normal(0, W*.030), tips[i][1]+q.normal(0, W*.030); l = W*(.016+.009*q.random())
+                if 6 < x < W-6-l and 6 < y < W-6-l: p.leaf(x, y, q.random()*math.tau, l, l*.42, .30+.17*layer+.26*q.random()-.10*(y/W-.5), q.random(), OVAL, False)
+    return p.im
+def far(kind, bare):
+    """먼 나무 한 그루: 잎 뭉치가 모인 덩어리. 위가 밝고 아래와 속이 어둡다"""
+    p = Pen(8+kind); q = p.q; w = h = W; p.twig((w/2, h), (w/2, h*.30), w*.030, w*.010, .34); cl = []
+    if bare and kind != 1:
+        def go(x, y, a, l, wd, n):
+            ex, ey = x+math.cos(a)*l, y+math.sin(a)*l; p.twig((x, y), (ex, ey), wd, wd*.7, .32)
+            if n:
+                for s in (-1, 1): go(ex, ey, a+s*(.2+.32*q.random()), l*(.66+.18*q.random()), wd*.62, n-1)
+        for i in range(9): go(w/2, h*(.72-.045*i), -math.pi/2+(1 if i % 2 else -1)*(.95-.08*i)+q.normal(0, .06), h*.16, 15, 5)
+        return p.im
+    if kind == 1: # 소나무: 층진 우듬지
+        for c in range(9):
+            cy = h*(.07+.60*c/8); rw = w*(.10+.33*(c/8)**.7); cx = w/2+q.normal(0, .04)*w
+            for k in range(5200): u = q.uniform(-1, 1); x = cx+u*rw*(.75+.25*q.random()); y = cy+abs(u)*h*.035+q.normal(0, .5)*h*.05; v = .24+.30*q.random()+.34*max(0, (cy+abs(u)*h*.035-y)/(h*.05)); a = q.random()*math.tau; p.d.line([(x, y), (x+math.cos(a)*17, y+math.sin(a)*17)], fill=(int(min(v, 1)*255), 0, int(q.random()*255), 255), width=4)
+        return p.im
+    for i in range(170):
+        t = q.random(); a = q.random()*math.tau; r = math.sqrt(q.random())
+        if kind == 0: cy = .10+.62*t; rx = .30*math.sin(math.pi*min(1, .16+.80*t))**.8; cl.append((.5+math.cos(a)*r*rx, cy+math.sin(a)*.03, .050+.030*q.random()))   # 은행: 위로 긴 달걀꼴
+        else: cl.append((.5+math.cos(a)*r*(.40+.04*math.sin(a)), .40+math.sin(a)*r*.31, .060+.045*q.random()))
     cl.sort(key=lambda c: -c[1])
     for x, y, r in cl:
-        for k in range(330):
-            a = q.random()*math.tau; g = math.sqrt(q.random())*r; ox, oy = math.cos(a)*g, math.sin(a)*g*.8; v = .30+.34*(1-(y-.08)/.66)+.34*(-oy/r)+.16*q.random(); leaf(d, (x+ox)*w, (y+oy)*h, q.random()*math.tau, 27, 10, v, q.random(), 1.)
-def ipine(d):
-    w, h = W, H*2; d.line([(w/2, h), (w*.52, h*.08)], fill=(80, 255, 128, 255), width=int(w*.028))
-    for c in range(10):
-        cy = h*(.07+.68*c/9); rw = w*(.10+.32*(c/9)**.75); cx = w/2+q.normal(0, .035)*w
-        for k in range(5200):
-            u = q.uniform(-1, 1); x = cx+u*rw*(.75+.25*q.random()); y = cy+abs(u)*h*.035+q.normal(0, .50)*h*.05; v = .26+.30*q.random()+.34*max(0, (cy+abs(u)*h*.035-y)/(h*.05)); an = q.random()*math.tau; d.line([(x, y), (x+math.cos(an)*24, y+math.sin(an)*15)], fill=col(v, q.random()), width=3)
-def put(x, y, w, h, fn): t = Image.new("RGBA", (w, h), (110, 0, 128, 0)); fn(ImageDraw.Draw(t)); A.paste(t, (x, y))
-for i in (0, 1): put(0, i*H, W, H, broad); put(W, i*H, W, H, pine)
-put(W*2, 0, W, H*2, ibroad); put(W*3, 0, W, H*2, ipine)
-# 겨울: 넓은잎나무는 잔가지만 남는다
-def twigs(d, x, y, a, l, w, n, sx):
-    """갈라지는 가지"""
-    ex, ey = x+math.cos(a)*l, y+math.sin(a)*l; d.line([(x*sx, y), (ex*sx, ey)], fill=(int(60+60*q.random()), 255, 128, 255), width=max(int(w), 2))
-    if n > 0:
-        for s in (-1, 1): twigs(d, ex, ey, a+s*(.22+.35*q.random()), l*(.62+.2*q.random()), w*.66, n-1, sx)
-        if q.random() < .6: m_ = .4+.4*q.random(); twigs(d, x+(ex-x)*m_, y+(ey-y)*m_, a+(1 if q.random() < .5 else -1)*(.5+.4*q.random()), l*.6, w*.55, n-1, sx)
-def bbroad(d):
-    for b in range(7): twigs(d, H/2, H/2, b/7*math.tau+q.random()*.5, H*.15, 9, 4, 2.)
-def bibroad(d):
-    w, h = W, H*2; d.line([(w/2, h), (w/2, h*.62)], fill=(80, 255, 128, 255), width=int(w*.035))
-    for i in range(7): twigs(d, w/2, h*(.62+.04*q.random()), -math.pi*(.18+.64*i/6)+q.normal(0, .05), h*.145, 18, 6, 1.)
-def save(A, nm): A = A.resize((4096, 1024), Image.LANCZOS); a = np.asarray(A).copy(); m = a[..., 3] < 20; a[m, :3] = (130, a[~m][:, 1].mean() > 200 and 255 or 0, 128); Image.fromarray(a).save(O+nm)
-B = A.copy()
-def putb(x, y, w, h, fn): t = Image.new("RGBA", (w, h), (90, 255, 128, 0)); fn(ImageDraw.Draw(t)); B.paste(t, (x, y))
-for i in (0, 1): putb(0, i*H, W, H, bbroad)
-putb(W*2, 0, W, H*2, bibroad); save(B, "twigs.png")
-# 투명한 곳의 색을 주변 잎 색으로 채워 테두리가 어두워지지 않게
-A = A.resize((4096, 1024), Image.LANCZOS); a = np.asarray(A).copy(); m = a[..., 3] < 20; a[m, :3] = (130, 0, 128); Image.fromarray(a).save(O+"leaves.png")
+        for k in range(300): a = q.random()*math.tau; g = math.sqrt(q.random())*r; ox, oy = math.cos(a)*g, math.sin(a)*g*.8; v = .24+.34*(1-(y-.08)/.66)+.36*(-oy/r)+.18*q.random(); p.leaf((x+ox)*w, (y+oy)*h, q.random()*math.tau, 24, 10, v, q.random(), OVAL, False)
+    return p.im
+CELLS = [(0, 0, zelkova, ()), (1, 0, ginkgo, ()), (2, 0, pine, ()), (3, 0, clump, ()), (0, 1, cherry, ()), (1, 1, far, (0,)), (2, 1, far, (1,)), (3, 1, far, (2,))]
+def one(a): i, bare = a; x, y, f, k = CELLS[i]; return f(*k, bare).resize((N, N), Image.LANCZOS)
+if __name__ == "__main__":
+    with Pool(4) as pool: r = pool.map(one, [(i, b) for b in (False, True) for i in range(8)])
+    for b, nm in ((0, "leaves.png"), (1, "twigs.png")):
+        A = np.zeros((2*N, 4*N, 4), np.uint8)
+        for i, c in enumerate(CELLS):
+            t = np.asarray(r[b*8+i]).copy(); m = t[..., 3] < 20; t[m, :3] = (130, 255 if (~m).any() and t[~m][:, 1].mean() > 200 else 0, 128); A[c[1]*N:(c[1]+1)*N, c[0]*N:(c[0]+1)*N] = t
+        A[:16, :16] = (128, 255, 128, 255); Image.fromarray(A).save(O+nm, optimize=True)

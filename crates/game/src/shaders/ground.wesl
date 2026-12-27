@@ -1,6 +1,6 @@
-struct Lay { c: vec3<f32>, layer: i32, scale: f32, rough: f32, green: f32 };
+struct Lay { c: vec3<f32>, layer: i32, scale: f32, rough: f32, green: f32, slab: f32 };
 fn lay(k: u32, season: f32) -> Lay {
-    var l: Lay; l.layer = 5; l.scale = 0.12; l.rough = 0.92; l.green = 0.0; l.c = vec3(0.33, 0.32, 0.30);
+    var l: Lay; l.layer = 5; l.scale = 0.12; l.rough = 0.92; l.green = 0.0; l.slab = 0.0; l.c = vec3(0.33, 0.32, 0.30);
     // 계절: 0 봄 1 여름 2 가을 3 겨울
     let grass = mix(mix(vec3(0.135, 0.185, 0.065), vec3(0.10, 0.155, 0.055), clamp(season, 0.0, 1.0)), mix(vec3(0.20, 0.19, 0.07), vec3(0.27, 0.225, 0.13), clamp(season - 2.0, 0.0, 1.0)), clamp(season - 1.0, 0.0, 1.0));
     switch k {
@@ -9,13 +9,13 @@ fn lay(k: u32, season: f32) -> Lay {
         case 3u: { l.c = vec3(0.48, 0.41, 0.30); l.layer = 4; l.scale = 0.2; }
         case 4u: { l.c = vec3(0.10, 0.105, 0.08); l.layer = 4; l.scale = 0.15; l.rough = 0.8; }
         case 5u: { l.c = mix(grass, vec3(0.30, 0.23, 0.14), 0.45); l.layer = 4; l.scale = 0.1; l.green = 0.5; }
-        case 6u: { l.c = vec3(0.27, 0.262, 0.25); l.layer = 1; l.scale = 0.4; l.rough = 0.8; }
+        case 6u: { l.slab = 1.0; l.c = vec3(0.27, 0.262, 0.25); l.layer = 1; l.scale = 0.4; l.rough = 0.8; }
         case 7u: { l.c = vec3(0.24, 0.245, 0.20); l.layer = 0; l.scale = 0.25; }
         case 8u: { l.c = vec3(0.12, 0.12, 0.122); l.layer = 0; l.scale = 0.33; }
-        case 9u: { l.c = vec3(0.28, 0.27, 0.255); l.layer = 1; l.scale = 0.42; }
+        case 9u: { l.slab = 1.0; l.c = vec3(0.28, 0.27, 0.255); l.layer = 1; l.scale = 0.42; }
         case 10u: { l.c = vec3(0.36, 0.17, 0.10); l.layer = 4; l.scale = 0.2; }
         case 11u: { l.c = vec3(0.27, 0.265, 0.255); l.layer = 5; }
-        case 12u: { l.c = vec3(0.40, 0.33, 0.27); l.layer = 1; l.scale = 0.42; }
+        case 12u: { l.slab = 1.0; l.c = vec3(0.40, 0.33, 0.27); l.layer = 1; l.scale = 0.42; }
         case 13u: { l.c = vec3(0.29, 0.275, 0.25); l.layer = 7; }
         case 14u: { l.c = mix(grass, vec3(0.17, 0.15, 0.09), 0.5); l.layer = 2; l.scale = 0.2; l.green = 0.7; }
         case 16u: { l.c = vec3(0.34, 0.34, 0.335); l.layer = 5; l.scale = 0.1; }
@@ -44,7 +44,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let w = world(); let N = normalize(vin.world_normal); let wp = vin.world_position.xyz; let gp = wp.xz + w.origin;
     let dist = length(wp - view.world_position); let near = 1.0 - smoothstep(80.0, 500.0, dist);
     // ext.xy: 이 조각이 쓰는 지표 자료의 시작 좌표(월드), z: 칸 크기, w: 0=가까운 타일 1=전체 자료 2=자료 밖(산지)
-    var c = vec3(0.0); var rough = 0.0; var green = 0.0; var layer = 3; var scale = 0.2; var wood = 0.0;
+    var c = vec3(0.0); var rough = 0.0; var green = 0.0; var layer = 3; var scale = 0.2; var wood = 0.0; var slab = 0.0;
     if ext.w > 1.5 {
         let slope = 1.0 - N.y; let l = lay(select(5u, 2u, slope > 0.004 || wp.y > 60.0), w.season);
         c = l.c; rough = l.rough; green = 1.0; layer = l.layer; scale = l.scale; wood = smoothstep(0.003, 0.012, slope);
@@ -55,23 +55,25 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         var best = 0.0;
         for (var k = 0; k < 4; k++) {
             let o = vec2(f32(k & 1), f32(k >> 1u)); let a = mix(1.0 - f, f, o); let wt = a.x * a.y;
-            let id = cls(vec2<i32>(i + o), size); let l = lay(id, w.season); wood += select(0.0, wt, id == 2u); c += l.c * wt; rough += l.rough * wt; green += l.green * wt;
+            let id = cls(vec2<i32>(i + o), size); let l = lay(id, w.season); wood += select(0.0, wt, id == 2u); c += l.c * wt; rough += l.rough * wt; green += l.green * wt; slab += l.slab * wt;
             if wt > best { best = wt; layer = l.layer; scale = l.scale; }
         }
         // 멀리서는 도시 바닥에 도로와 건물 색이 섞인 결이 보인다
         if ext.w > 0.5 && green < 0.5 { c *= 0.75 + 0.5 * vnoise(gp / 23.0); }
     }
+    let flag = pave(gp, vec2(0.6, 0.3)); slab = smoothstep(0.42, 0.58, slab);
     let dx = dpdx(gp) * scale; let dy = dpdy(gp) * scale;
     let t = texg(layer, gp * scale, dx, dy); let t2 = texg(layer, gp.yx * scale * 0.23 + 0.37, dx.yx * 0.23, dy.yx * 0.23);
     c *= mix(vec3(1.0), t, 0.35 + 0.4 * near) * mix(vec3(1.0), t2, 0.5);
     c *= 0.72 + 0.56 * fbm(gp * 0.021); c = mix(c, c * vec3(1.18, 1.02, 0.72), green * smoothstep(0.45, 0.75, fbm(gp * 0.06 + 9.0)) * 0.7);
+    c = mix(c, flag.c * 1.10, slab); rough = mix(rough, 0.98, slab);
     let b = bumpg(layer, gp * scale, dx, dy);
-    let fw = length(fwidth(gp)); wood = smoothstep(0.35, 0.65, wood + (vnoise(gp / 14.0) - 0.5) * 0.5) * select(1.0, smoothstep(180.0, 800.0, dist) * 0.85, ext.w < 0.5); var GN = ground_normal(N, b.xy, 0.7 * near);
+    let fw = length(fwidth(gp)); wood = smoothstep(0.35, 0.65, wood + (vnoise(gp / 14.0) - 0.5) * 0.5) * select(1.0, smoothstep(180.0, 800.0, dist) * 0.85, ext.w < 0.5); var GN = ground_normal(N, mix(b.xy * 0.7 * near, flag.n, slab), 1.0);
     if wood > 0.0 {
         let fine = 1.0 - smoothstep(5.0, 16.0, fw); let q = canopy(gp, w, fine); c = mix(c, q.rgb, wood);
         let g = vec2(canopy(gp + vec2(2.5, 0.0), w, 0.0).w, canopy(gp + vec2(0.0, 2.5), w, 0.0).w) - q.w; GN = normalize(GN - vec3(g.x, 0.0, g.y) * 2.6 * fine * wood);
     }
-    var s = surf(c, clamp(rough * (0.6 + 0.5 * b.z), 0.3, 1.0), GN);
+    var s = surf(c, clamp(mix(rough * (0.6 + 0.5 * b.z), flag.rough, slab), 0.3, 1.0), GN);
     s.refl = 0.35;
     let town = 1.0 - clamp(green, 0.0, 1.0);
     s.glow = c * street_glow(w, 0.0) * select(0.75 * town + 0.22, 0.03, ext.w > 1.5) * (1.0 - 0.95 * wood);

@@ -10,7 +10,9 @@ pub mod mesh;
 pub mod net;
 pub mod props;
 pub mod roads;
+pub mod signs;
 pub mod terrain;
+pub mod trees;
 pub mod util;
 
 pub use data::{Building, Edge, Point, TileData, World};
