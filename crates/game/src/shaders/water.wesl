@@ -32,7 +32,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let murk = fbm(p * 0.004); var c = mix(vec3(0.020, 0.040, 0.036), vec3(0.036, 0.055, 0.044), murk);
     if brook { let bed = fbm(p * vec2(0.55, 1.1) + n * 0.5); c = mix(vec3(0.012, 0.016, 0.011), vec3(0.040, 0.040, 0.026), smoothstep(0.30, 0.70, bed)) * (0.7 + 0.6 * vnoise(p * 3.0 + n)); }
     // 보이지 않게 된 잔물결은 거칠기로 옮긴다
-    var s = surf(c, mix(0.075, 0.24, smoothstep(0.1, 5.0, fw)) * mix(0.85, 1.25, gust - 0.55), N); s.refl = select(0.5, 0.75, brook);
+    var s = surf(c, mix(0.075, 0.24, smoothstep(0.1, 5.0, fw)) * mix(0.85, 1.25, gust - 0.55), N); s.refl = select(0.5, 0.75, brook); s.h = select(-7.0, 1.2, brook);
     // 강변의 등불이 물에 길게 늘어진다
     s.glow = c * SODIUM * w.lamps * 0.6;
     if w.lamps > 0.0 {

@@ -16,6 +16,21 @@ const H_LEAF_PRE: Handle<Shader> = uuid_handle!("5b1f4c02-6d0a-4a3e-9a51-0000000
 pub fn fx() -> u32 {
     std::env::var("SEOUL_FX").ok().and_then(|v| v.parse().ok()).unwrap_or(u32::MAX)
 }
+/// 함께 쓰는 조각과 재질의 셰이더를 하나로 묶는다. import 문은 모두 맨 앞에 있어야 한다.
+pub fn compose(src: &str, name: &'static str) -> Shader {
+    let (mut head, mut body, mut deep) = (String::new(), String::new(), false);
+    for l in src.lines() {
+        let import = deep || l.starts_with("import ") || l.starts_with("@if(") && l.contains(" import ");
+        if import {
+            deep = !l.trim_end().ends_with(';');
+        }
+        let out = if import { &mut head } else { &mut body };
+        out.push_str(l);
+        out.push('\n');
+    }
+    head.push_str(&format!("const FX: u32 = {}u;\n", fx()));
+    Shader::from_wesl(head + &body, name)
+}
 macro_rules! ext {
     ($n:ident, $h:ident, $id:literal, $file:literal, $prepass:literal) => {
         #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
@@ -56,20 +71,7 @@ macro_rules! ext {
                 Self { par: s.par.clone(), gcol: s.gcol.clone(), gnor: s.gnor.clone(), cover: s.cover.clone(), ext, lit: s.lit.clone(), beam: s.rays.clone() }
             }
             fn load(shaders: &mut Assets<Shader>) {
-                let src = concat!(include_str!("shaders/common.wesl"), include_str!("shaders/leaf_cut.wesl"), include_str!(concat!("shaders/", $file)));
-                // import 문은 모두 맨 앞에 있어야 한다
-                let (mut head, mut body, mut deep) = (String::new(), String::new(), false);
-                for l in src.lines() {
-                    let import = deep || l.starts_with("import ") || l.starts_with("@if(") && l.contains(" import ");
-                    if import {
-                        deep = !l.trim_end().ends_with(';');
-                    }
-                    let out = if import { &mut head } else { &mut body };
-                    out.push_str(l);
-                    out.push('\n');
-                }
-                head.push_str(&format!("const FX: u32 = {}u;\n", fx()));
-                shaders.insert(&$h, Shader::from_wesl(head + &body, concat!("seoul/", $file))).unwrap();
+                shaders.insert(&$h, compose(concat!(include_str!("shaders/common.wesl"), include_str!("shaders/leaf_cut.wesl"), include_str!(concat!("shaders/", $file))), concat!("seoul/", $file))).unwrap();
             }
         }
     };
@@ -89,7 +91,6 @@ ext!(Spray, H_SPRAY, "5b1f4c02-6d0a-4a3e-9a51-000000000015", "spray.wesl", false
 ext!(Grass, H_GRASS, "5b1f4c02-6d0a-4a3e-9a51-000000000016", "grass.wesl", true);
 ext!(Shop, H_SHOP, "5b1f4c02-6d0a-4a3e-9a51-000000000014", "shop.wesl", true);
 ext!(FarGround, H_FAR, "5b1f4c02-6d0a-4a3e-9a51-000000000009", "far.wesl", false);
-ext!(Cloud, H_CLOUD, "5b1f4c02-6d0a-4a3e-9a51-00000000000a", "cloud.wesl", false);
 ext!(Fall, H_FALL, "5b1f4c02-6d0a-4a3e-9a51-00000000000b", "fall.wesl", false);
 ext!(Vehicle, H_VEHICLE, "5b1f4c02-6d0a-4a3e-9a51-00000000000c", "vehicle.wesl", true);
 ext!(Person, H_PERSON, "5b1f4c02-6d0a-4a3e-9a51-00000000000d", "person.wesl", true);
@@ -179,12 +180,19 @@ pub struct WorldState {
     pub dash: [f32; 8],
     /// 광선 반사를 쓰는 화면의 너비 (쓰지 않으면 0)
     pub rays: f32,
+    /// 공기의 뿌연 정도, 구름층 위로 올라온 정도
+    pub haze: f32,
+    pub above: f32,
+    /// 구름층: 바닥 높이, 두께, 덮은 정도, 짙기
+    pub deck: [f32; 4],
+    /// 8 km 위의 새털구름이 받는 햇빛 (해가 진 뒤에도 잠시 남는다)
+    pub high_sun: Vec3,
     /// 계기판에 더 쓰는 값: 택시 요금, 옆으로 미끄러지는 정도, 시동
     pub more: [f32; 3],
 }
 impl Default for WorldState {
     fn default() -> Self {
-        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, high: 40.0, drift: Vec4::ZERO, hour: 12.0, town: 0.0, dash: [0.0; 8], rays: 0.0, more: [0.0; 3] }
+        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, high: 40.0, drift: Vec4::ZERO, hour: 12.0, town: 0.0, dash: [0.0; 8], rays: 0.0, more: [0.0; 3], haze: 2.7, above: 0.0, deck: [1250.0, 1000.0, 0.3, 0.04], high_sun: Vec3::ZERO }
     }
 }
 
@@ -203,7 +211,6 @@ impl Plugin for GfxPlugin {
                 MaterialPlugin::<Mat<Prop>>::default(),
                 (MaterialPlugin::<Mat<Mono>>::default(), MaterialPlugin::<Mat<Jet>>::default(), MaterialPlugin::<Mat<Shop>>::default(), MaterialPlugin::<Mat<Spray>>::default(), MaterialPlugin::<Mat<Grass>>::default()),
                 MaterialPlugin::<Mat<FarGround>>::default(),
-                MaterialPlugin::<Mat<Cloud>>::default(),
                 MaterialPlugin::<Mat<Fall>>::default(),
                 MaterialPlugin::<Mat<Vehicle>>::default(),
                 MaterialPlugin::<Mat<Person>>::default(),
@@ -225,7 +232,6 @@ impl Plugin for GfxPlugin {
         Shop::load(&mut sh); Mono::load(&mut sh);
         Jet::load(&mut sh); Spray::load(&mut sh); Grass::load(&mut sh);
         FarGround::load(&mut sh);
-        Cloud::load(&mut sh);
         Fall::load(&mut sh);
         Vehicle::load(&mut sh);
         Person::load(&mut sh);
@@ -236,7 +242,7 @@ impl Plugin for GfxPlugin {
 
 fn upload(s: Res<WorldState>, shared: Res<Shared>, mut images: ResMut<Assets<Image>>) {
     let Some(mut img) = images.get_mut(&shared.par) else { return };
-    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, s.high, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7], s.town, s.more[0], s.more[1], s.more[2], s.rays, 0.0, 0.0, 0.0];
+    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, s.high, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7], s.town, s.more[0], s.more[1], s.more[2], s.rays, s.haze, s.above, 0.0, s.deck[0], s.deck[1], s.deck[2], s.deck[3], s.high_sun.x, s.high_sun.y, s.high_sun.z, 0.0];
     img.data = Some(v.iter().flat_map(|f| f.to_le_bytes()).collect());
 }
 
@@ -251,7 +257,7 @@ pub fn assets_dir() -> PathBuf {
 pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: Res<crate::stream::Map>, m: (ResMut<Assets<Mat<Facade>>>, ResMut<Assets<Mat<Road>>>, ResMut<Assets<Mat<Water>>>, ResMut<Assets<Mat<Leaf>>>, ResMut<Assets<Mat<Sign>>>, ResMut<Assets<Mat<Glow>>>, ResMut<Assets<Mat<Prop>>>, ResMut<Assets<Mat<Ground>>>, ResMut<Assets<Mat<FarGround>>>, ResMut<Assets<Mat<Beacon>>>, ResMut<Assets<Mat<Wire>>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Mat<Mono>>>, ResMut<Assets<Mat<Jet>>>, ResMut<Assets<Mat<Shop>>>, (ResMut<Assets<Mat<Spray>>>, ResMut<Assets<Mat<Grass>>>))) {
     let dir = assets_dir().join("textures");
     let w = &world.0;
-    let mut par = Image::new(Extent3d { width: 10, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 160], TextureFormat::Rgba32Float, RenderAssetUsages::all());
+    let mut par = Image::new(Extent3d { width: 12, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 192], TextureFormat::Rgba32Float, RenderAssetUsages::all());
     par.sampler = ImageSampler::nearest();
     let (cols, nors) = std::thread::scope(|s| {
         let (a, b) = (dir.clone(), dir.clone());
@@ -407,8 +413,8 @@ pub fn image(data: Vec<u8>, w: u32, h: u32, layers: u32, levels: u32, srgb: bool
 pub fn open(p: &Path) -> image::RgbaImage {
     image::open(p).unwrap_or_else(|e| panic!("그림을 열 수 없습니다: {} ({e})", p.display())).to_rgba8()
 }
-/// 바닥·벽 재질의 장수. tools/06_textures.py 의 차례와 같다 (17~20은 06d_bark.py의 나무껍질).
-const LAYERS: u32 = 21;
+/// 바닥·벽 재질의 장수. tools/06_textures.py 의 차례와 같다 (17~20은 06d_bark.py의 나무껍질, 21은 25_sky.py의 구름 자리).
+const LAYERS: u32 = 22;
 fn array(dir: &Path, kind: &str, srgb: bool) -> Image {
     let parts: Vec<(Vec<u8>, u32)> = std::thread::scope(|s| {
         let h: Vec<_> = (0..LAYERS).map(|i| { let p = dir.join(format!("g{i}_{kind}.jpg")); s.spawn(move || { let a = open(&p); let (w, h) = a.dimensions(); mips(a.into_raw(), w as usize, h as usize, srgb, false) }) }).collect();
