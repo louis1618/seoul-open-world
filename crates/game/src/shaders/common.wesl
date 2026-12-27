@@ -98,8 +98,8 @@ fn weather(s0: Surf, w: World, p: vec2<f32>, up: f32, puddle: f32, geo: vec3<f32
     s.base *= mix(1.0, 0.52, any * (1.0 - s.metal));
     s.rough = mix(s.rough, min(s.rough, 0.46), any);
     let pool = wet * smoothstep(0.52, 0.66, fbm(p * 0.21) + puddle * 0.25);
-    s.rough = mix(s.rough, 0.05, pool);
-    s.n = normalize(mix(s.n, geo, pool * 0.92));
+    s.rough = mix(s.rough, 0.06, pool);
+    s.n = normalize(mix(s.n, geo, max(pool * 0.95, wet * 0.72))); // 물막이 잔결을 메운다
     if pool * w.rain > 0.01 {
         // 빗방울 동심원
         let c = floor(p * 2.2); let f = fract(p * 2.2) - 0.5; let h = hash2(c);
@@ -147,10 +147,11 @@ fn street_mirror(w: World, p: vec3<f32>, h: f32, N: vec3<f32>, R: vec3<f32>, r: 
     let l = max(length(R.xz), 1e-3); let f = R.xz / l; let flat_ = abs(N.y) < 0.3; let n = normalize(N.xz + vec2(1e-5, 0.0)); let gp = p.xz + w.origin;
     // 벽면은 26 m 앞의 나란한 건물 줄을, 둥근 차체는 둘레 16 m의 건물 줄을 비춘다
     let t = select(select(16.0, 32.0, N.y > 0.85), 26.0 / max(dot(f, n), 0.10), flat_); let hit = gp + f * t; let u = select(atan2(f.x, f.y) * 16.0 + dot(gp, vec2(0.5, 0.5)), dot(hit, vec2(n.y, -n.x)), flat_); let face_ = select(-f, -n, flat_);
-    let v = h + R.y / l * t; let dist = length(p - view.world_position); let fine = (1.0 - smoothstep(60.0, 260.0, dist)) * (1.0 - smoothstep(0.10, 0.26, r)); let soft = 0.4 + r * 14.0 + dist * 0.006;
+    let v = h + R.y / l * t; let dist = length(p - view.world_position); let fine = (1.0 - smoothstep(60.0, 260.0, dist)) * (1.0 - smoothstep(0.10, 0.26, r)); let wetup = N.y > 0.85; let soft = 0.4 + r * 14.0 + dist * 0.006 + select(0.0, 5.0, wetup);
     let b = u / 21.0 + 0.35 * sin(u * 0.05); let id = floor(b); let q = hash2(vec2(id, floor(dot(gp, n) / 90.0) + 3.0)); let top = 9.0 + 58.0 * q.x * q.x; let k = floor(q.y * 5.0);
     var c = vec3(0.46, 0.43, 0.38); if k == 1.0 { c = vec3(0.30, 0.155, 0.11); } else if k == 2.0 { c = vec3(0.60, 0.59, 0.56); } else if k == 3.0 { c = vec3(0.12, 0.17, 0.20); } else if k == 4.0 { c = vec3(0.33, 0.33, 0.33); }
-    let win = band(u / 3.1, 0.2, 0.8, 0.10 + soft / 9.0) * band(v / 3.7, 0.28, 0.82, 0.10 + soft / 9.0); c = mix(c * 0.62, mix(c, vec3(0.045, 0.055, 0.065), win), fine);
+    if wetup { c = mix(vec3(dot(c, vec3(0.333))), c, 0.30); } // 젖은 바닥은 색보다 밝기만 비춘다
+    let win = band(u / 3.1, 0.2, 0.8, 0.10 + soft / 9.0) * band(v / 3.7, 0.28, 0.82, 0.10 + soft / 9.0); c = mix(c * 0.62, mix(c, vec3(0.045, 0.055, 0.065), win), fine * select(1.0, 0.0, wetup));
     let L = lights.directional_lights[0].direction_to_light; let lit = max(dot(L.xz, face_), 0.0) * smoothstep(top * 0.10, top * 0.45, v + 6.0 * (q.y - 0.5)); let wall = c * (w.sun * lit * 0.318 + w.amb * (0.42 + 0.25 * smoothstep(0.0, top, v)) + w.sun * 0.012);
     let road = vec3(0.080, 0.080, 0.082) * (w.sun * max(L.y, 0.0) * 0.318 * 0.45 + w.amb * 0.6); let low = smoothstep(soft * 0.5, -soft * 0.5, v);
     return vec4(mix(wall, road, low), max(smoothstep(top + soft, top - soft, v), low)) * vec4(vec3(1.0), 1.0);
@@ -207,5 +208,5 @@ fn shade(vin: VertexOutput, front: bool, s: Surf) -> FragmentOutput {
     return finish_at(q, vin, world(), s.occ, s.h);
 }
 // 가로등이 도로변에 뿌리는 빛 (cd/m2 기준 반사 밝기의 근사)
-const SODIUM: vec3<f32> = vec3<f32>(1.0, 0.86, 0.70);
-fn street_glow(w: World, h: f32) -> vec3<f32> { return SODIUM * w.lamps * 4.2 * exp(-max(h, 0.0) / 8.0); }
+const SODIUM: vec3<f32> = vec3<f32>(1.0, 0.82, 0.62);
+fn street_glow(w: World, h: f32) -> vec3<f32> { return SODIUM * w.lamps * 3.1 * exp(-max(h, 0.0) / 8.0); }

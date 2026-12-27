@@ -150,7 +150,7 @@ fn live(time: Res<Time>, map: Res<Map>, roads: Res<Roads>, tiles: Res<Tiles>, co
     let low = (1.0 - (agl - 160.0) / 260.0).clamp(0.0, 1.0);
     let h = clim.hour;
     let flow = if !(5.5..23.5).contains(&h) { 0.42 } else if (7.0..9.5).contains(&h) || (17.0..20.0).contains(&h) { 1.0 } else { 0.78 };
-    town.traffic.want = (250.0 * flow * low * town.amount) as usize;
+    town.traffic.want = (300.0 * flow * low * town.amount) as usize;
     let foot = (1.0 - (agl - 25.0) / 60.0).clamp(0.0, 1.0);
     town.crowd.want = (165.0 * foot * town.amount) as usize;
     let mut block = vec![];

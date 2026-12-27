@@ -499,6 +499,10 @@ impl Traffic {
             let d = p - sc.eye;
             let flat = Vec2::new(d.x, d.z).length();
             let seen = d.normalize_or_zero().dot(sc.look) > 0.45;
+            // 처음 채울 때는 눈에 드는 가까운 길부터 붐비게
+            if fresh && flat > 170.0 && rng.chance(0.45) {
+                continue;
+            }
             if flat > FAR || flat < if fresh { 22.0 } else if seen { 260.0 } else { NEAR } {
                 continue;
             }
