@@ -67,6 +67,11 @@ fn stripe(x: f32, a: f32, b: f32, w: f32) -> f32 {
     let k = max(w, 1e-4);
     return clamp((min(x + k * 0.5, b) - max(x - k * 0.5, a)) / k, 0.0, 1.0);
 }
+fn pick(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, d: vec3<f32>, s: f32) -> vec3<f32> {
+    let k = s * 4.0;
+    if k < 1.0 { return a; } if k < 2.0 { return b; } if k < 3.0 { return c; }
+    return d;
+}
 // 스스로 빛나는 것의 낮과 밤 밝기: 눈이 적응하는 것처럼 비율로 섞는다 (곧게 섞으면 해질녘에 하얗게 탄다)
 fn dim(day: f32, night: f32, n: f32) -> f32 { return day * pow(night / day, n); }
 // 잡음]
@@ -186,6 +191,7 @@ fn town_light(p: vec2<f32>, N: vec3<f32>, high: f32) -> vec4<f32> {
 }
 // 광선으로 구한 반사 (rays.rs). rgb는 밝기에 덮인 정도를 곱한 값, w: 0 없음, 1 하늘만, 2 물건만. 거친 면은 위아래로 길게 번진 빛을 여러 점에서 모은다
 fn traced(w: World, at: vec2<f32>, N: vec3<f32>, geo: vec3<f32>, r: f32) -> vec4<f32> {
+    if ext.w > 6.5 { return vec4(0.0); }
     if w.rt < 1.0 || abs(w.rt - view.viewport.z) > 0.5 { return vec4(0.0); }
     let full = vec2<f32>(textureDimensions(beam)); let k = min(min(full.x / view.viewport.z, full.y / view.viewport.w), 1.0); let H = view.viewport.w; let dn = (view.view_from_world * vec4(N - geo, 0.0)).xy; let base = at + vec2(dn.x, -dn.y) * H * 0.55;
     let spread = H * r * r * 0.42; let n = select(1, 7, spread > 1.5); let j = fract(52.9829189 * fract(dot(at + fract(w.time * 61.0) * 37.0, vec2(0.06711056, 0.00583715)))); var c = vec4(0.0); var m = 0.0;
@@ -196,8 +202,9 @@ fn finish(q0: PbrInput, vin: VertexOutput, w: World, occ: f32) -> FragmentOutput
 fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ_: f32, high: f32) -> FragmentOutput {
     var q = q0; var a = 1.0; let occ = select(1.0, occ_, fx(3u));
     if !fx(2u) { q.material.perceptual_roughness = 0.6; }
+    let pane = ext.w > 6.5; // 진짜 방 앞의 비치는 유리: 화면에 찍힌 깊이는 방 안의 것이라 쓰지 않는다
     @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { a = textureLoad(screen_space_ambient_occlusion_texture, vec2<i32>(vin.position.xy - view.viewport.xy), 0).r; }
-    if !fx(3u) { a = 1.0; }
+    if !fx(3u) || pane { a = 1.0; }
     let c = q.material.base_color.rgb; let m = q.material.metallic;
     q.diffuse_occlusion = min(max(vec3(a), ((a * (2.0404 * c - 0.3324) + (-4.7951 * c + 0.6417)) * a + (2.7552 * c + 0.6903)) * a), vec3(occ));
     q.specular_occlusion = select(0.0, min(q.specular_occlusion, occ), fx(6u));
@@ -247,6 +254,9 @@ fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ_: f32, high: f32) ->
         for (var i = 0; i < 3; i++) { let p = view.world_position + to * (f32(i) + j) / 3.0; let l = textureSampleLevel(lit, gsam, p.xz / 2048.0, 0.0).rgb; c0 += l * l * exp(-max(p.y - 3.0, 0.0) / 14.0); }
         o.color = vec4(o.color.rgb + ((c0 * 10.0 + vec3(0.62, 0.56, 0.52) * 1.6) * w.lamps * view.exposure - o.color.rgb * 0.55) * air * q.material.base_color.a, o.color.a);
     }
+    // 흐린 날의 먼 풍경: 구름 밑의 공기가 푸른 잿빛으로 쌓인다 (맑은 날은 엔진의 대기가 맡는다)
+    if w.cloud > 0.5 && !room && fx(7u) { let d = length(vin.world_position.xyz - view.world_position); let air = (1.0 - exp(-max(d - 300.0, 0.0) / mix(11500.0, 3800.0, max(w.rain, step(0.55, w.snow))))) * smoothstep(0.5, 0.86, w.cloud) * (1.0 - w.night);
+        o.color = vec4(mix(o.color.rgb, w.amb * vec3(0.265, 0.292, 0.325) * view.exposure, air * q.material.base_color.a), o.color.a); }
     o.color = main_pass_post_lighting_processing(q, o.color);
     return o;
 }
@@ -264,3 +274,18 @@ fn shade(vin: VertexOutput, front: bool, s: Surf) -> FragmentOutput {
 // 가로등이 도로변에 뿌리는 빛 (cd/m2 기준 반사 밝기의 근사)
 const SODIUM: vec3<f32> = vec3<f32>(1.0, 0.82, 0.62);
 fn street_glow(w: World, h: f32) -> vec3<f32> { return SODIUM * w.lamps * mix(3.1, 1.25, w.town) * exp(-max(h, 0.0) / 8.0); }
+// 시각에 따라 불이 켜져 있는 비율: 집, 사무실, 가게
+fn awake(h: f32, kind: i32) -> f32 {
+    let t = select(h, h + 24.0, h < 5.0);
+    if kind == 0 { return mix(0.06, 1.0, smoothstep(26.0, 22.5, t)) * smoothstep(4.5, 6.8, t) * mix(0.6, 1.0, smoothstep(17.0, 20.0, t)); }
+    if kind == 1 { return mix(0.10, 1.35, smoothstep(24.5, 18.0, t)) * smoothstep(5.0, 8.0, t); }
+    return mix(0.10, 1.0, smoothstep(25.5, 21.8, t)) * smoothstep(5.5, 9.0, t);
+}
+// 가게 한 칸의 불: 켜졌는지, 빛깔, 세기, 셔터를 내렸는지. 창 그림(facade.wesl)과 진짜 방(shop.wesl)이 함께 쓴다
+struct Till { on: f32, tone: vec3<f32>, lum: f32, shut: f32, cc: vec2<f32>, r: vec2<f32>, wake: f32 };
+fn till(w: World, seed: f32, cell: f32, trade: i32, lit_: f32) -> Till {
+    var o: Till; o.cc = vec2(cell, -3.0) + vec2(floor(seed * 251.0), floor(fract(seed * 7.13 + 0.31) * 97.0)); o.r = hash2(o.cc); let r3 = hash1(o.cc * 1.7 + 9.0); o.wake = awake(w.sky, 2);
+    o.on = select(step(o.r.x, lit_ * o.wake), 0.0, trade == 12); o.shut = step(hash1(o.cc * 3.1 + 1.0), 0.05 + 0.80 * (1.0 - clamp(o.wake, 0.0, 1.0)));
+    o.tone = select(mix(vec3(1.0, 0.70, 0.40), vec3(1.0, 0.86, 0.68), o.r.y), mix(vec3(1.0, 0.92, 0.80), vec3(0.94, 0.97, 1.0), step(0.55, r3)), r3 > 0.45 || trade == 1 || trade == 6 || trade == 10); if trade == 8 { o.tone = vec3(1.0, 0.66, 0.36); }
+    o.lum = 17.0 * mix(0.45, 1.2, o.r.y); return o;
+}

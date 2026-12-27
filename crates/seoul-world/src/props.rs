@@ -13,6 +13,8 @@ pub struct PropMesh {
     pub lamps: Vec<V3>,
     /// 같은 모양을 되풀이해 세우는 것들
     pub inst: Vec<Inst>,
+    /// 숲 속 나무 자리: 가까이 가면 정밀한 나무로 바꿔 세운다
+    pub wild: Vec<Inst>,
     /// 전선 (법선=바깥쪽, uv.x=굵기)
     pub wire: MeshBuf,
     /// 표지판과 글자 (signs.rs)
@@ -125,6 +127,7 @@ pub fn build(w: &World, t: &TileData, detail: bool) -> PropMesh {
     }
     streets(&c, &mut m, &mut rng, detail);
     greens(&c, &mut m, &mut rng, detail);
+    woods(&c, &mut m, &mut rng, detail);
     crate::brook::green(w, t, &mut m, detail);
     for p in &t.points {
         let q = [p.x, p.z];
@@ -162,7 +165,6 @@ fn greens(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
                 continue;
             }
             let (prob, h0, h1, kind) = match v & 31 {
-                2 => (0.62, 7.0, 13.0, if r < 0.45 { 3 } else { 0 }),
                 1 if court => (0.36, 7.0, 13.0, if r < 0.42 { 3 } else if r < 0.5 { 1 } else { 0 }),
                 1 => (0.13, 5.0, 10.0, if r < 0.25 { 3 } else if r < 0.5 { 1 } else { 0 }),
                 7 => (0.15, 4.5, 9.0, if r < 0.4 { 3 } else { 0 }),
@@ -173,6 +175,26 @@ fn greens(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
             if a < prob && clear(c, p, 2.5) && c.w.runway_at(c.o[0] + p[0], c.o[1] + p[1]).is_none() && !near_runway(c, p) {
                 tree(c, m, p, lerp(h0, h1, h), kind, rng, detail);
             }
+        }
+    }
+}
+/// 숲: 나무 갓이 서로 맞닿게 6 m마다 한 그루. 수종은 무리 지어 바뀐다.
+fn woods(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
+    let n = 86;
+    let s = crate::data::TILE / n as f32;
+    for j in 0..n {
+        for i in 0..n {
+            let p = [(i as f32 + rng.range(0.1, 0.9)) * s, (j as f32 + rng.range(0.1, 0.9)) * s];
+            let (a, h, r) = (rng.f(), rng.f(), rng.f());
+            let v = c.cover(p);
+            if v & 31 != 2 || v & (128 | 32) != 0 || a > 0.94 || !clear(c, p, 2.0) || c.w.runway_at(c.o[0] + p[0], c.o[1] + p[1]).is_some() || near_runway(c, p) {
+                continue;
+            }
+            // 소나무가 많은 자락과 참나무가 많은 자락
+            let q = add(c.o, p);
+            let pine = 0.36 + 0.34 * ((q[0] / 61.0).sin() * (q[1] / 47.0 + 1.3).sin() + 0.5 * (q[0] / 23.0 + q[1] / 31.0).sin());
+            let kind = if r < pine { 3 } else if r > 0.93 { 1 } else { 0 };
+            tree(c, m, p, lerp(7.5, 14.0, h * h * 0.5 + h * 0.5), kind, rng, detail);
         }
     }
 }
@@ -212,6 +234,7 @@ fn tree(c: &Ctx, m: &mut PropMesh, p: V2, h: f32, kind: u8, rng: &mut Rng, detai
     if detail && !wood {
         m.inst.push(Inst { id: id as u16, at: [p[0], y, p[1]], dir: [cs, sn], scale, tag: 1 + (seed * 254.0) as u32 });
     } else if detail {
+        m.wild.push(Inst { id: id as u16, at: [p[0], y, p[1]], dir: [cs, sn], scale, tag: 257 + (seed * 254.0) as u32 });
         WILD.with(|w| {
             let (t, b) = (&w[id], m.leaf.pos.len() as u32);
             for i in 0..t.pos.len() {

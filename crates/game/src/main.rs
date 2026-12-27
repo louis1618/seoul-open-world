@@ -13,6 +13,7 @@ mod rays;
 mod save;
 mod shot;
 mod sky;
+mod shops;
 mod stream;
 mod town;
 mod trouble;

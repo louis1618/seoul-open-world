@@ -1,0 +1,12 @@
+// 반포대교 분수: 노즐에서 뿜은 물줄기. uv.x=폭(-1~1), uv.y=흐른 시간(초)+번호*7, 색 r=무지개 차례
+@fragment
+fn fragment(vin: VertexOutput) -> FragmentOutput {
+    let w = world(); var o: FragmentOutput; let h = w.sky; let t = vin.uv.y - 7.0 * floor(vin.uv.y / 7.0); let id = floor(vin.uv.y / 7.0);
+    // 봄부터 가을까지, 비가 오지 않는 낮 12시와 저녁에 돈다
+    if w.season > 2.5 || w.rain > 0.2 || !((h > 12.0 && h < 12.7) || (h > 19.4 && h < 22.0)) { discard; }
+    let x = vin.uv.x; let s = t - w.time * 1.0; let wide = 1.0 + t; let q = vec2((x + 3.0) * wide * 2.2 + id * 3.7, s * 9.0); let n = vnoise(q) * 0.6 + vnoise(q * vec2(2.7, 2.1) + 9.0) * 0.4;
+    let core = exp(-x * x * mix(3.0, 1.6, clamp(t / 2.5, 0.0, 1.0))); let brk = smoothstep(mix(0.05, 0.42, clamp(t / 2.5, 0.0, 1.0)), 0.85, n * core + 0.25 * core); let a = brk * mix(0.75, 0.30, clamp(t / 2.4, 0.0, 1.0)) * smoothstep(0.0, 0.06, t);
+    let d = length(vin.world_position.xyz - view.world_position); let hue = 0.5 + 0.5 * cos(6.2832 * (vin.color.r + w.time * 0.03 + vec3(0.0, 0.33, 0.67)));
+    let day = (w.amb * 0.9 + w.sun * 0.16) * vec3(0.95, 0.98, 1.0); let night = (hue * hue * 26.0 * exp(-t * 0.75) + vec3(1.6, 1.7, 2.0));
+    o.color = vec4(mix(day * 0.5, night, w.night) * view.exposure, a * 0.85 * exp(-d / 6000.0)); return o;
+}

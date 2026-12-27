@@ -49,11 +49,30 @@ def leaves(p, segs, per, size, wid, shape, tuft=1, droop=0., bare=False):
 def zelkova(bare): p = Pen(3); leaves(p, frame(p, .46, 15), 13, .042, .42, SAW, bare=bare); return p.im
 def ginkgo(bare): p = Pen(4); leaves(p, frame(p, .47, 17), 6, .034, .66, FAN, tuft=3, bare=bare); return p.im
 def cherry(bare): p = Pen(5); leaves(p, frame(p, .45, 13), 11, .052, .46, SAW, droop=.25, bare=bare); return p.im
+def tuft(p, x, y, a, l, n, v, open_=1.25):
+    """솔잎 다발: 가지 끝에서 앞쪽으로 둥글게 퍼진다. 속은 어둡고 끝은 밝다"""
+    q = p.q
+    for k in range(n):
+        b = a+q.normal(0, open_*.62); L = l*(.62+.5*q.random())*(1-.22*abs(b-a)/2); s = v*(.72+.62*q.random()); w = 5 if q.random() < .5 else 4
+        mx, my = x+math.cos(b)*L*.55, y+math.sin(b)*L*.55; c = lambda m: (int(min(max(s*m, .04), 1)*255), 0, int(255*q.random()), 255)
+        p.d.line([(x, y), (mx, my)], fill=c(.72), width=w); p.d.line([(mx, my), (x+math.cos(b)*L, y+math.sin(b)*L)], fill=c(1.18), width=w-1)
 def pine(_):
-    p = Pen(6); q = p.q
-    for sg in frame(p, .44, 13):
-        for x0, y0, x1, y1, a in sg:
-            for k in range(120): t = q.random(); b = a+(1 if q.random() < .5 else -1)*(.30+.75*q.random()); l = W*(.045+.03*q.random()); x, y = x0+(x1-x0)*t, y0+(y1-y0)*t; v = .22+.62*q.random(); p.d.line([(x, y), (x+math.cos(b)*l, y+math.sin(b)*l)], fill=(int(v*255), 0, int(q.random()*255), 255), width=4)
+    """소나무 가지: 구불구불한 잔가지 끝마다 솔잎 다발이 뭉쳐 달린다"""
+    p = Pen(6); q = p.q; ends = []
+    def go(x, y, a, l, w, n):
+        for i in range(3):
+            a += q.normal(0, .16); ex, ey = x+math.cos(a)*l/3, y+math.sin(a)*l/3; p.twig((x, y), (ex, ey), w, w*.86, .36); w *= .86; x, y = ex, ey
+            if n <= 1 or i == 2: ends.append((x, y, a, n))
+        if n:
+            for s in (-1, 0, 1):
+                if s or n > 1: go(x, y, a+s*(.42+.34*q.random())-.10*math.cos(a), l*(.58+.24*q.random()), w*.72, n-1)
+    go(W*.5, W*.995, -math.pi/2, W*.24, 20, 3); go(W*.5, W*.86, -math.pi/2-.95, W*.20, 13, 2); go(W*.5, W*.84, -math.pi/2+.95, W*.20, 13, 2)
+    ends = [e for e in ends if W*.07 < e[0] < W*.93 and W*.07 < e[1] < W*.93]
+    for layer in range(3):
+        for i in q.permutation(len(ends)):
+            x, y, a, n = ends[i]
+            if q.random() < .30: continue
+            tuft(p, x+q.normal(0, W*.006), y+q.normal(0, W*.006), a+q.normal(0, .3), W*(.052+.016*q.random()), 58, .30+.20*layer+.12*(1-y/W))
     return p.im
 def clump(bare):
     """중간 거리에서 쓰는 잎 뭉치: 잔가지 여러 개가 겹친 2.5 m 크기. 테두리는 들쭉날쭉하고 사이로 하늘이 비친다"""
@@ -85,10 +104,21 @@ def far(kind, bare):
                 for s in (-1, 1): go(ex, ey, a+s*(.2+.32*q.random()), l*(.66+.18*q.random()), wd*.62, n-1)
         for i in range(9): go(w/2, h*(.72-.045*i), -math.pi/2+(1 if i % 2 else -1)*(.95-.08*i)+q.normal(0, .06), h*.16, 15, 5)
         return p.im
-    if kind == 1: # 소나무: 층진 우듬지
-        for c in range(9):
-            cy = h*(.07+.60*c/8); rw = w*(.10+.33*(c/8)**.7); cx = w/2+q.normal(0, .04)*w
-            for k in range(5200): u = q.uniform(-1, 1); x = cx+u*rw*(.75+.25*q.random()); y = cy+abs(u)*h*.035+q.normal(0, .5)*h*.05; v = .24+.30*q.random()+.34*max(0, (cy+abs(u)*h*.035-y)/(h*.05)); a = q.random()*math.tau; p.d.line([(x, y), (x+math.cos(a)*17, y+math.sin(a)*17)], fill=(int(min(v, 1)*255), 0, int(q.random()*255), 255), width=4)
+    if kind == 1: # 소나무: 굽은 줄기 위에 납작한 솔잎 구름이 층층이 얹힌다
+        tr = [(w*.5, h)]; a = -math.pi/2
+        for i in range(8): a += q.normal(0, .17)-.30*(a+math.pi/2); tr.append((tr[-1][0]+math.cos(a)*h*.098, tr[-1][1]+math.sin(a)*h*.098))
+        p.im = Image.new("RGBA", (w, h), (110, 0, 128, 0)); p.d = ImageDraw.Draw(p.im); pads = []
+        for i in range(8): p.twig(tr[i], tr[i+1], w*(.030-.0026*i), w*(.0275-.0026*i), .36)
+        for i in range(13):
+            t = .44+.56*((i+q.random())/13)**.85; k = min(int(t*8), 7); f = t*8-k; bx = tr[k][0]+(tr[k+1][0]-tr[k][0])*f; by = tr[k][1]+(tr[k+1][1]-tr[k][1])*f; s = q.choice((-1, 1)) if i % 3 else (1 if i % 2 else -1)
+            r = w*(.34*math.sin(math.pi*min(1, .30+.62*(t-.44)/.56)))*(.35+.75*q.random()); ex, ey = bx+s*r, by-h*(.01+.07*q.random()); p.twig((bx, by), (ex, ey), w*.012, w*.006, .34); n = int(q.integers(4, 8)); R = w*(.10+.06*q.random())
+            for j in range(n): pads.append((ex+q.normal(0, .62)*R-s*R*.35, ey+q.normal(0, .26)*R, R*(.38+.40*q.random())))
+        for j in range(7): pads.append((tr[8][0]+q.normal(0, w*.065), tr[8][1]+h*(.02+.07*q.random()), w*(.055+.04*q.random())))
+        pads.sort(key=lambda c: -c[1])
+        for x, y, r in pads:
+            for k in range(int(110*(r/(w*.08))**1.6)):
+                a = q.random()*math.tau; g = math.sqrt(q.random()); X, Y = x+math.cos(a)*g*r, y+math.sin(a)*g*r*.62
+                if 40 < X < w-40 and 40 < Y: tuft(p, X, Y, -math.pi/2+q.normal(0, .8), w*.020, 8, .20+.42*(.5-.5*math.sin(a)*g)+.18*(1-Y/h), 1.4)
         return p.im
     for i in range(170):
         t = q.random(); a = q.random()*math.tau; r = math.sqrt(q.random())

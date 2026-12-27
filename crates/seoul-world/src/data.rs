@@ -103,9 +103,27 @@ pub struct World {
     /// 16 m 간격 지표 분류 (먼 지형과 지도용). 타일당 32×32.
     pub cover16: Vec<u8>,
     pub bridges: Vec<crate::landmarks::Bridge>,
+    pub monuments: Vec<Monument>,
     pub brook: Option<crate::brook::Brook>,
     index: Vec<(u32, u32)>,
     blob: Vec<u8>,
+}
+
+/// models/monuments.bin에 든 랜드마크 모형을 놓는 자리와 충돌 윤곽 (tools/19_landmarks.py가 적는다).
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct Monument {
+    pub part: String,
+    pub x: f32,
+    pub z: f32,
+    /// 비어 있으면 이 자리의 땅 높이
+    #[serde(default)]
+    pub y: Option<f32>,
+    /// 이 모형이 대신하는 world.json 랜드마크 번호 (0이면 없음)
+    #[serde(default)]
+    pub id: u32,
+    /// 바닥 윤곽(월드 좌표), 아래와 위 높이(모형 바닥 기준)
+    #[serde(default)]
+    pub blocks: Vec<(Vec<V2>, f32, f32)>,
 }
 
 #[derive(Clone, Debug)]
@@ -333,6 +351,7 @@ impl World {
             return Err("지도 자료의 크기가 맞지 않습니다. 자료를 다시 내려받아 주세요.".into());
         }
         let bridges = serde_json::from_slice(&rd("bridges.json")?).map_err(|e| e.to_string())?;
+        let monuments = serde_json::from_slice(&rd("monuments.json")?).map_err(|e| e.to_string())?;
         let looks = serde_json::from_slice(&rd("looks.json")?).map_err(|e| e.to_string())?;
         let g: GlyphFile = serde_json::from_slice(&rd("glyphs.json")?).map_err(|e| e.to_string())?;
         let glyphs = Glyphs { at: g.chars.chars().enumerate().map(|(i, c)| (c, i as u32)).collect(), adv: g.adv };
@@ -367,7 +386,12 @@ impl World {
             }
         }
         let brook = rd("stream.json")?;
-        let mut w = World { brook: None, places, walls, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, far, cover16, bridges, index, blob: rd("tiles.bin")? };
+        let mut w = World { brook: None, places, walls, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, far, cover16, bridges, monuments, index, blob: rd("tiles.bin")? };
+        for i in 0..w.monuments.len() {
+            let (x, z) = (w.monuments[i].x, w.monuments[i].z);
+            let y = w.height(x, z);
+            w.monuments[i].y.get_or_insert(y);
+        }
         w.brook = Some(crate::brook::Brook::load(&brook, |x, z| w.height(x, z))?);
         Ok(w)
     }

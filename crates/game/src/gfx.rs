@@ -83,6 +83,9 @@ ext!(Leaf, H_LEAF, "5b1f4c02-6d0a-4a3e-9a51-000000000005", "leaf.wesl", true);
 ext!(Sign, H_SIGN, "5b1f4c02-6d0a-4a3e-9a51-000000000006", "sign.wesl", true);
 ext!(Glow, H_GLOW, "5b1f4c02-6d0a-4a3e-9a51-000000000007", "glow.wesl", true);
 ext!(Prop, H_PROP, "5b1f4c02-6d0a-4a3e-9a51-000000000008", "prop.wesl", true);
+ext!(Mono, H_MONO, "5b1f4c02-6d0a-4a3e-9a51-000000000012", "mono.wesl", true);
+ext!(Jet, H_JET, "5b1f4c02-6d0a-4a3e-9a51-000000000013", "jet.wesl", false);
+ext!(Shop, H_SHOP, "5b1f4c02-6d0a-4a3e-9a51-000000000014", "shop.wesl", true);
 ext!(FarGround, H_FAR, "5b1f4c02-6d0a-4a3e-9a51-000000000009", "far.wesl", false);
 ext!(Cloud, H_CLOUD, "5b1f4c02-6d0a-4a3e-9a51-00000000000a", "cloud.wesl", false);
 ext!(Fall, H_FALL, "5b1f4c02-6d0a-4a3e-9a51-00000000000b", "fall.wesl", false);
@@ -119,6 +122,9 @@ pub const LIT: usize = 1024;
 #[derive(Resource, Clone)]
 pub struct Mats {
     pub facade: M3<Facade>,
+    /// 진짜 방 앞의 유리와 그 방 (stream.rs의 shops)
+    pub pane: M3<Facade>,
+    pub shop: M3<Shop>,
     pub road: M3<Road>,
     pub water: M3<Water>,
     pub leaf: M3<Leaf>,
@@ -129,6 +135,8 @@ pub struct Mats {
     /// 멀리서도 점으로 보이는 등불
     pub beacon: M3<Beacon>,
     pub prop: M3<Prop>,
+    pub mono: M3<Mono>,
+    pub jet: M3<Jet>,
     pub wire: M3<Wire>,
     /// 정류장과 난간의 유리
     pub glass: MeshMaterial3d<StandardMaterial>,
@@ -187,6 +195,7 @@ impl Plugin for GfxPlugin {
                 MaterialPlugin::<Mat<Sign>>::default(),
                 MaterialPlugin::<Mat<Glow>>::default(),
                 MaterialPlugin::<Mat<Prop>>::default(),
+                (MaterialPlugin::<Mat<Mono>>::default(), MaterialPlugin::<Mat<Jet>>::default(), MaterialPlugin::<Mat<Shop>>::default()),
                 MaterialPlugin::<Mat<FarGround>>::default(),
                 MaterialPlugin::<Mat<Cloud>>::default(),
                 MaterialPlugin::<Mat<Fall>>::default(),
@@ -207,6 +216,8 @@ impl Plugin for GfxPlugin {
         Sign::load(&mut sh);
         Glow::load(&mut sh);
         Prop::load(&mut sh);
+        Shop::load(&mut sh); Mono::load(&mut sh);
+        Jet::load(&mut sh);
         FarGround::load(&mut sh);
         Cloud::load(&mut sh);
         Fall::load(&mut sh);
@@ -231,7 +242,7 @@ pub fn assets_dir() -> PathBuf {
     }
 }
 
-pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: Res<crate::stream::Map>, m: (ResMut<Assets<Mat<Facade>>>, ResMut<Assets<Mat<Road>>>, ResMut<Assets<Mat<Water>>>, ResMut<Assets<Mat<Leaf>>>, ResMut<Assets<Mat<Sign>>>, ResMut<Assets<Mat<Glow>>>, ResMut<Assets<Mat<Prop>>>, ResMut<Assets<Mat<Ground>>>, ResMut<Assets<Mat<FarGround>>>, ResMut<Assets<Mat<Beacon>>>, ResMut<Assets<Mat<Wire>>>, ResMut<Assets<StandardMaterial>>)) {
+pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: Res<crate::stream::Map>, m: (ResMut<Assets<Mat<Facade>>>, ResMut<Assets<Mat<Road>>>, ResMut<Assets<Mat<Water>>>, ResMut<Assets<Mat<Leaf>>>, ResMut<Assets<Mat<Sign>>>, ResMut<Assets<Mat<Glow>>>, ResMut<Assets<Mat<Prop>>>, ResMut<Assets<Mat<Ground>>>, ResMut<Assets<Mat<FarGround>>>, ResMut<Assets<Mat<Beacon>>>, ResMut<Assets<Mat<Wire>>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Mat<Mono>>>, ResMut<Assets<Mat<Jet>>>, ResMut<Assets<Mat<Shop>>>)) {
     let dir = assets_dir().join("textures");
     let w = &world.0;
     let mut par = Image::new(Extent3d { width: 10, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 160], TextureFormat::Rgba32Float, RenderAssetUsages::all());
@@ -262,11 +273,14 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
     let looks = sh.looks.clone();
     let base = || StandardMaterial { perceptual_roughness: 0.9, ..default() };
     let o = Vec2::new(w.meta.tx0 as f32, w.meta.tz0 as f32) * 512.0;
-    let (mut facade, mut road, mut water, mut leaf, mut sign, mut glow, mut prop, mut ground, mut far, mut beacon, mut wire, mut plain) = m;
+    let (mut facade, mut road, mut water, mut leaf, mut sign, mut glow, mut prop, mut ground, mut far, mut beacon, mut wire, mut plain, mut mono, mut jet, mut shop) = m;
     let mask = |t: Handle<Image>| StandardMaterial { base_color_texture: Some(t), alpha_mode: AlphaMode::Mask(0.42), ..base() };
     let mut fg = FarGround::new(&sh, Vec4::new(o.x, o.y, 16.0, 1.0));
     fg.gnor = sh.gnor.clone();
+    let goods = images.add(stack(&dir.join("kit.jpg")));
     commands.insert_resource(Mats {
+        pane: MeshMaterial3d(facade.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Premultiplied, ..base() }, extension: Facade { cover: looks.clone(), ..Facade::new(&sh, Vec4::new(0.0, 0.0, 0.0, 7.0)) } })),
+        shop: MeshMaterial3d(shop.add(Mat { base: base(), extension: Shop { gcol: goods, ..Shop::new(&sh, Vec4::ZERO) } })),
         facade: MeshMaterial3d(facade.add(Mat { base: base(), extension: Facade { cover: looks.clone(), ..Facade::new(&sh, Vec4::ZERO) } })),
         road: MeshMaterial3d(road.add(Mat { base: base(), extension: Road::new(&sh, Vec4::ZERO) })),
         water: MeshMaterial3d(water.add(Mat { base: base(), extension: Water::new(&sh, Vec4::ZERO) })),
@@ -278,6 +292,8 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
         wire: MeshMaterial3d(wire.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, ..base() }, extension: Wire::new(&sh, Vec4::ZERO) })),
         glass: MeshMaterial3d(plain.add(StandardMaterial { base_color: Color::linear_rgba(0.35, 0.50, 0.47, 0.16), perceptual_roughness: 0.06, reflectance: 0.6, alpha_mode: AlphaMode::Blend, ..default() })),
         prop: MeshMaterial3d(prop.add(Mat { base: base(), extension: Prop::new(&sh, Vec4::ZERO) })),
+        jet: MeshMaterial3d(jet.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, ..base() }, extension: Jet::new(&sh, Vec4::ZERO) })),
+        mono: MeshMaterial3d(mono.add(Mat { base: base(), extension: Mono::new(&sh, Vec4::ZERO) })),
         ground: MeshMaterial3d(ground.add(Mat { base: base(), extension: Ground::new(&sh, Vec4::new(o.x, o.y, 16.0, 1.0)) })),
         far: MeshMaterial3d(far.add(Mat { base: base(), extension: FarGround { par: sh.par.clone(), gcol: sh.gcol.clone(), gnor: sh.gnor.clone(), cover: sh.loaded.clone(), lit: sh.lit.clone(), beam: sh.rays.clone(), ext: Vec4::new(o.x, o.y, 512.0, 2.0) } })),
     });
@@ -391,6 +407,15 @@ fn array(dir: &Path, kind: &str, srgb: bool) -> Image {
     });
     let levels = parts[0].1;
     image(parts.into_iter().flat_map(|p| p.0).collect(), 1024, 1024, LAYERS, levels, srgb, true)
+}
+/// 정사각형 그림을 세로로 쌓은 파일을 배열로 읽는다 (가게와 거리의 물건).
+fn stack(p: &Path) -> Image {
+    let a = open(p);
+    let n = a.width() as usize;
+    let parts: Vec<_> = a.as_raw().chunks_exact(n * n * 4).map(|c| mips(c.to_vec(), n, n, true, false)).collect();
+    let (count, levels) = (parts.len() as u32, parts[0].1.min(7));
+    let keep: usize = (0..levels).map(|i| (n >> i) * (n >> i) * 4).sum();
+    image(parts.into_iter().flat_map(|mut p| { p.0.truncate(keep); p.0 }).collect(), n as u32, n as u32, count, levels, true, true)
 }
 /// 그림 한 장. 색이 아닌 값(잎)은 선형으로 읽고, 멀어져도 숱이 남게 줄인다.
 pub fn picture(p: &Path, srgb: bool) -> Image {

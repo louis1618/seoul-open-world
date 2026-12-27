@@ -87,7 +87,7 @@ pub fn grow(kind: usize, variant: u32, lod: u8) -> MeshBuf {
     let sway = if kind == 3 { 0.55 } else { 0.18 };
     let mut trunk = vec![[0.0, -0.35, 0.0]];
     let (mut x, mut z) = (0.0f32, 0.0f32);
-    let steps = 7;
+    let steps = if lod == 2 { 3 } else { 7 };
     let topk = if kind == 0 || kind == 1 { 0.74 } else { 0.94 };
     for i in 1..=steps {
         x += g.range(-1.0, 1.0) * sway;
@@ -101,9 +101,56 @@ pub fn grow(kind: usize, variant: u32, lod: u8) -> MeshBuf {
         let k = ((y - a[1]) / (b[1] - a[1])).clamp(0.0, 1.0);
         [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)]
     };
-    let (tn, bn) = [(9, 5), (6, 3), (4, 3)][lod as usize];
+    let (tn, bn) = [(9, 5), (6, 3), (3, 3)][lod as usize];
     limb(&mut m, &trunk, s.trunk, s.trunk * 0.22, tn, bark);
     let center = [x * 0.5, h * (s.first + 1.0) * 0.5, z * 0.5];
+    if lod == 2 {
+        // 숲 속 나무: 한 그루를 통째로 그린 그림 석 장을 어긋나게 세우고, 위에서 보이는 우듬지를 볼록하게 덮는다
+        let cell = [[3.0, 1.0], [3.0, 1.0], [1.0, 1.0], [2.0, 1.0]][kind];
+        let half = [4.0, 3.9, 3.5, 3.9][kind] * g.range(0.88, 1.12);
+        let turn = g.f() * PI;
+        let deep = |p: V3| (0.42 + 0.30 * (p[0].hypot(p[2]) / half).min(1.0) + 0.34 * smoothstep(0.25, 0.95, p[1] / h)).min(1.0);
+        for k in 0..3 {
+            let (sn, cs) = (turn + k as f32 * PI / 3.0).sin_cos();
+            let b = m.pos.len() as u32;
+            for (yy, v) in [(-0.1f32, 1.0f32), (h * 0.5, 0.5), (h, 0.0)] {
+                for x in [-1.0f32, 1.0] {
+                    let p = [cs * x * half, yy, sn * x * half];
+                    let n = norm3([p[0], (yy - h * 0.45) * 1.1 + 1.0, p[2]]);
+                    m.v(p, n, [(cell[0] + 0.004 + (x * 0.5 + 0.5) * 0.992) * 0.25, (cell[1] + 0.004 + v * 0.992) * 0.5], tint((yy / h).clamp(0.0, 1.0), deep(p)));
+                }
+            }
+            m.idx.extend([b, b + 1, b + 3, b, b + 3, b + 2, b + 2, b + 3, b + 5, b + 2, b + 5, b + 4]);
+        }
+        // 우듬지: 그림에서 줄기 위쪽만 오려, 제각각 기울어진 넉 장으로 울퉁불퉁하게 덮는다
+        for k in 0..4 {
+            let a = turn + k as f32 * 1.571 + g.range(-0.3, 0.3);
+            let (out, side) = ([a.cos(), a.sin()], [-a.sin(), a.cos()]);
+            let (r, w) = (half * g.range(0.26, 0.42), half * g.range(0.52, 0.72));
+            let (y, tilt) = (h * g.range(0.74, 0.90), g.range(0.35, 0.75));
+            let flip = if g.f() < 0.5 { 1.0 } else { -1.0 };
+            let b = m.pos.len() as u32;
+            for (i, j) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                let o = r + i * w * tilt.cos();
+                let p = [out[0] * o + side[0] * j * w, y - i * w * tilt.sin(), out[1] * o + side[1] * j * w];
+                let v = lerp(0.04, 0.66, i * 0.5 + 0.5);
+                m.v(p, norm3([out[0] * (0.7 + 0.5 * i) + side[0] * j * 0.6, 1.3, out[1] * (0.7 + 0.5 * i) + side[1] * j * 0.6]), [(cell[0] + 0.02 + (j * flip * 0.5 + 0.5) * 0.96) * 0.25, (cell[1] + v) * 0.5], tint(0.9 - 0.2 * i, 0.96 - 0.14 * i));
+            }
+            m.idx.extend([b, b + 1, b + 2, b, b + 2, b + 3]);
+        }
+        // 가장자리에 삐져나온 잎 뭉치
+        let cell = if kind == 3 { [2.0, 0.0] } else { [3.0, 0.0] };
+        for i in 0..7 {
+            let a = turn + i as f32 * 2.399;
+            let up = g.range(0.42, 0.82);
+            let r = half * (1.0 - (up - 0.5).abs() * 1.1) * 0.42;
+            let q = [a.cos() * r, h * up, a.sin() * r];
+            let dir = norm3([a.cos(), g.range(0.1, 0.7), a.sin()]);
+            let l = g.range(2.1, 2.7);
+            sprig(&mut m, q, dir, [g.range(-0.7, 0.7), 1.0, g.range(-0.7, 0.7)], l, l, cell, false, center, tint(up, 0.92));
+        }
+        return m;
+    }
     // 수관의 반지름: 높이 t(0 첫 가지 ~ 1 꼭대기)
     let crown = |t: f32| match kind {
         0 => (0.55 + 0.45 * (t * PI).sin()) * (1.0 - 0.45 * t),
@@ -157,7 +204,7 @@ pub fn grow(kind: usize, variant: u32, lod: u8) -> MeshBuf {
     let deep = |p: V3| {
         let r = ((p[0] - center[0]).hypot(p[2] - center[2]) / s.spread).min(1.0);
         let up = ((p[1] / h - s.first) / (1.0 - s.first)).clamp(0.0, 1.0);
-        (up, (0.26 + 0.52 * r + 0.32 * up).min(1.0))
+        (up, (0.44 + 0.38 * r + 0.24 * up).min(1.0))
     };
     if lod == 0 {
         let cell = [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [2.0, 0.0]][kind];
@@ -171,8 +218,8 @@ pub fn grow(kind: usize, variant: u32, lod: u8) -> MeshBuf {
             }
         }
     } else {
-        let n = if lod == 1 { 92 } else { 11 };
-        let size = if lod == 1 { 1.6 } else { 3.6 } * (s.spread / 3.4).max(0.72);
+        let n = 92;
+        let size = 1.6 * (s.spread / 3.4).max(0.72);
         let cell = if kind == 3 { [2.0, 0.0] } else { [3.0, 0.0] };
         tips.sort_by(|a, b| b.2.total_cmp(&a.2));
         let k = (tips.len() as f32 * 0.7 / n as f32).max(1.0);

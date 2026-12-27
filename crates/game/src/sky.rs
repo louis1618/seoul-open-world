@@ -239,6 +239,8 @@ fn advance(time: Res<Time>, ui: Res<crate::ui::Ui>, mut c: ResMut<Climate>, mut 
 struct Pupil {
     now: f32,
     lit: [bool; 16],
+    /// 나무 갓 아래로 보이는 자리
+    wood: [bool; 16],
     i: usize,
     /// 밤거리의 밝기에 맞춰 조인 눈 (EV)
     lamp: f32,
@@ -258,11 +260,13 @@ fn adapt(time: Res<Time>, c: Res<Climate>, map: Res<crate::stream::Map>, col: Re
             let d = 3.0 + 44.0 * ((i as f32 + 0.5) / 16.0).powf(1.4);
             let (x, z) = (e.x + a.sin() * d, e.z - a.cos() * d);
             let (x, z) = if col.0.cover(x, z) & 128 != 0 { (e.x, e.z) } else { (x, z) };
-            p.lit[i] = !col.0.shaded([x, map.0.height(x, z) + 1.0, z], s.to_array(), 240.0);
+            p.wood[i] = agl < 9.0 && col.0.cover(x, z) & 31 == 2;
+            p.lit[i] = !p.wood[i] && !col.0.shaded([x, map.0.height(x, z) + 1.0, z], s.to_array(), 240.0);
         }
     }
     let dark = p.lit.iter().filter(|l| !**l).count() as f32 / 16.0;
-    let want = (0.06 + 0.88 * dark) * on;
+    let wood = p.wood.iter().filter(|l| **l).count() as f32 / 16.0;
+    let want = (0.06 + 0.88 * dark + 0.75 * wood) * on;
     let k = if shots.is_some() { 1.0 } else { 1.0 - (-time.delta_secs() / 0.8).exp() };
     p.now += (want - p.now) * k;
     // 밤: 앞쪽 40 m 땅이 받는 불빛의 평균에 맞춘다. 간판이 빽빽한 큰길에서는 조이고 어두운 골목에서는 연다

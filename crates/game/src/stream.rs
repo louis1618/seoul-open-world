@@ -40,18 +40,22 @@ pub struct Col(pub Colliders);
 pub const RINGS: [f32; 4] = [520.0, 2300.0, 6200.0, 12500.0];
 #[derive(Resource)]
 pub struct Stream {
-    slots: HashMap<(i32, i32), Slot>,
+    pub slots: HashMap<(i32, i32), Slot>,
     pub quality: f32,
     pub pending: usize,
     pub ready: bool,
 }
 #[derive(Default)]
-struct Slot {
+pub struct Slot {
     have: Option<u8>,
     entity: Option<Entity>,
     task: Option<(u8, Task<Built>)>,
     /// 이 타일의 간판과 가게가 뿌리는 빛
     shine: Option<Arc<Vec<u8>>>,
+    /// 숲 속 나무 자리
+    wild: Vec<props::Inst>,
+    /// 가게 앞 유리 자리와 그것을 나눠 그리는 묶음
+    pub shops: Option<crate::shops::Row>,
 }
 /// 둘레 3x3 타일의 빛을 더해 둔 빛 지도.
 #[derive(Resource, Default)]
@@ -115,6 +119,8 @@ impl Shine {
     }
 }
 struct Built {
+    /// 가게 앞의 유리 자리
+    shops: Option<(MeshBuf, Vec<city::Bay>)>,
     ground: Option<Mesh>,
     walls: Option<Mesh>,
     signs: Option<Mesh>,
@@ -130,6 +136,7 @@ struct Built {
     beams: Option<Mesh>,
     cover: Option<Vec<u8>>,
     inst: Vec<props::Inst>,
+    wild: Vec<props::Inst>,
     lamps: Vec<[f32; 3]>,
     shine: Option<Vec<u8>>,
     tile: Option<Arc<TileData>>,
@@ -220,9 +227,48 @@ impl Plugin for StreamPlugin {
             .init_resource::<Tiles>()
             .init_resource::<Roads>()
             .insert_resource(Origin(DVec3::ZERO))
-            .add_systems(PreStartup, kit)
+            .add_systems(PreStartup, (kit, crate::shops::load))
             .add_systems(Startup, (far_ground, monuments))
-            .add_systems(PostUpdate, (rebase, stream, place).chain().in_set(Placing).before(TransformSystems::Propagate));
+            .add_systems(PostUpdate, (rebase, stream, grove, crate::shops::open, place).chain().in_set(Placing).before(TransformSystems::Propagate));
+    }
+}
+
+/// 이 거리(m) 안의 숲 속 나무는 가지와 잎이 있는 나무로 바꿔 세운다. 겹친 그림은 leaf_cut.wesl이 지운다.
+const GROVE: f64 = 38.0;
+type Trunk = (i32, i32, u32);
+fn grove(mut commands: Commands, eye: Res<Eye>, st: Res<Stream>, kit: Res<Kit>, mats: Res<Mats>, mut up: Local<HashMap<Trunk, [Entity; 2]>>, mut last: Local<(DVec3, usize)>) {
+    let n: usize = st.slots.values().map(|s| s.wild.len()).sum();
+    if last.0.distance_squared(eye.pos) < 4.0 && last.1 == n {
+        return;
+    }
+    *last = (eye.pos, n);
+    let mut want = HashMap::<Trunk, (DVec3, props::Inst)>::default();
+    for (k, s) in &st.slots {
+        let o = DVec3::new(k.0 as f64 * TILE as f64, 0.0, k.1 as f64 * TILE as f64);
+        let (e, r) = (eye.pos - o, GROVE + 4.0);
+        if s.wild.is_empty() || e.x < -r || e.z < -r || e.x > TILE as f64 + r || e.z > TILE as f64 + r {
+            continue;
+        }
+        for (i, w) in s.wild.iter().enumerate() {
+            let p = DVec3::new(w.at[0] as f64, w.at[1] as f64, w.at[2] as f64);
+            if p.distance_squared(e) < r * r {
+                want.insert((k.0, k.1, i as u32), (o + p, *w));
+            }
+        }
+    }
+    up.retain(|k, e| {
+        let keep = want.contains_key(k);
+        if !keep {
+            e.iter().for_each(|e| commands.entity(*e).despawn());
+        }
+        keep
+    });
+    for (k, (p, i)) in want {
+        up.entry(k).or_insert_with(|| {
+            let t = Transform::from_rotation(Quat::from_rotation_y((-i.dir[1]).atan2(i.dir[0]))).with_scale(Vec3::splat(i.scale));
+            let range = |a: f32, b: f32| VisibilityRange { start_margin: a..a, end_margin: b..b, use_aabb: false };
+            [(0, range(0.0, 20.0)), (1, range(20.0, 1e6))].map(|(l, r)| commands.spawn((Mesh3d(kit.trees[i.id as usize][l].clone()), mats.leaf.clone(), t, MeshTag::new(i.tag), r, WorldPos(p))).id())
+        });
     }
 }
 
@@ -297,7 +343,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         seoul_world::brook::soil(w, &t, &mut ground);
     }
     let ground = to_mesh(ground);
-    let mut b = Built { ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, leaf: None, wire: None, glow: None, beacon: None, beams: None, cover: None, inst: vec![], lamps: vec![], shine: None, tile: None, collider: None, edges: vec![] };
+    let mut b = Built { shops: None, ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, leaf: None, wire: None, glow: None, beacon: None, beams: None, cover: None, inst: vec![], wild: vec![], lamps: vec![], shine: None, tile: None, collider: None, edges: vec![] };
     if lod == 3 {
         b.walls = to_mesh(city::build_far(&t, 24.0));
         let r = roads::build(w, &t, 2);
@@ -311,8 +357,9 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
     if lod == 0 {
         let mut signs = c.signs.clone();
         signs.append(&p.signs);
-        b.beams = crate::rays::proxy(&[(&c.walls, Sort::Wall), (&r.road, Sort::Road), (&signs, Sort::Sign), (&p.solid, Sort::Solid)]);
+        b.beams = crate::rays::proxy(&[(&c.walls, Sort::Wall), (&c.bays, Sort::Wall), (&r.road, Sort::Road), (&signs, Sort::Sign), (&p.solid, Sort::Solid)]);
     }
+    b.shops = (!c.shops.is_empty()).then_some((c.bays, c.shops));
     b.walls = to_mesh(c.walls);
     b.road = to_mesh(r.road);
     b.water = to_mesh(r.water);
@@ -325,6 +372,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         b.glow = to_mesh(p.glow);
         b.lamps = p.lamps;
         b.inst = p.inst;
+        b.wild = p.wild;
         b.cover = Some(footing(&t.cover));
     }
     if lod == 0 {
@@ -484,11 +532,13 @@ fn stream(
             }
             plant(c, &b.inst, &kit, &mats, NEAR_TREE * (0.4 + 0.6 * q), 0.5 + 0.5 * q);
         });
+        s.shops = b.shops.map(|(m, b)| crate::shops::Row::new(&mut commands, &mut meshes, &mats, root, m, b));
         if let Some(old) = s.entity.replace(root) {
             commands.entity(old).despawn();
         }
         s.have = Some(lod);
         s.shine = b.shine.map(Arc::new);
+        s.wild = b.wild;
         if let Some(t) = b.tile {
             tiles.0.insert(*k, t);
             roads.0.insert(*k, b.edges);
@@ -536,7 +586,7 @@ fn stream(
 /// 랜드마크와 큰 다리. 수가 적어서 언제나 세워 둔다.
 fn monuments(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, mut meshes: ResMut<Assets<Mesh>>) {
     use seoul_world::landmarks;
-    let mut put = |p: DVec3, mut solid: MeshBuf, prop: MeshBuf| {
+    let put = |commands: &mut Commands, meshes: &mut Assets<Mesh>, p: DVec3, mut solid: MeshBuf, prop: MeshBuf| {
         solid.uv1.resize(solid.pos.len(), [0.0; 2]);
         commands.spawn((WorldPos(p), Transform::default(), Visibility::Visible)).with_children(|c| {
             if let Some(m) = to_mesh(solid) {
@@ -547,12 +597,43 @@ fn monuments(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, mut meshes:
             }
         });
     };
-    for l in &map.0.meta.landmarks {
+    // 사진과 치수로 만든 모형. '_d'가 붙은 잔부품은 가까이에서만 그린다
+    let (h, b) = crate::models::pack("models/monuments.bin");
+    let pal: Vec<[f32; 5]> = h["colors"].as_array().unwrap().iter().map(|c| std::array::from_fn(|i| c[i].as_f64().unwrap() as f32)).collect();
+    let mut part = |name: &str| {
+        let q: Vec<usize> = h["parts"].get(name)?.as_array()?.iter().map(|x| x.as_u64().unwrap() as usize).collect();
+        let (o, nv, ni) = (q[0], q[1], q[2]);
+        let v = crate::models::f32s(&b[o..o + nv * 32]);
+        let (ids, shade) = b[o + nv * 32..o + nv * 34].split_at(nv);
+        let i = o + (nv * 34).next_multiple_of(4);
+        let mut m = MeshBuf { idx: b[i..i + ni * 4].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect(), ..default() };
+        for ((p, c), s) in v.chunks_exact(8).zip(ids).zip(shade) {
+            let c = pal[*c as usize];
+            m.v([p[0], p[1], p[2]], [p[3], p[4], p[5]], [p[6], p[7]], [c[0], c[1], c[2], c[3]]);
+            m.uv1.push([c[4], *s as f32 / 255.0]);
+        }
+        Some(meshes.add(to_mesh(m)?))
+    };
+    for m in &map.0.monuments {
+        commands.spawn((WorldPos(DVec3::new(m.x as f64, m.y.unwrap_or(0.0) as f64, m.z as f64)), Transform::default(), Visibility::Visible)).with_children(|c| {
+            if let Some(mesh) = part(&format!("{}_j", m.part)) {
+                c.spawn((Mesh3d(mesh), mats.jet.clone(), NotShadowCaster));
+            }
+            for (suffix, far) in [("", f32::MAX), ("_d", 900.0)] {
+                let Some(mesh) = part(&format!("{}{suffix}", m.part)) else { continue };
+                let mut e = c.spawn((Mesh3d(mesh), mats.mono.clone()));
+                if far < 1e6 {
+                    e.insert(VisibilityRange { start_margin: 0.0..0.0, end_margin: far..far, use_aabb: true });
+                }
+            }
+        });
+    }
+    for l in map.0.meta.landmarks.iter().filter(|l| !map.0.monuments.iter().any(|m| m.id == l.id as u32)) {
         let s = landmarks::build(l);
-        put(DVec3::new(l.x as f64, l.y as f64, l.z as f64), s.solid, s.prop);
+        put(&mut commands, &mut meshes, DVec3::new(l.x as f64, l.y as f64, l.z as f64), s.solid, s.prop);
     }
     for b in &map.0.bridges {
-        put(DVec3::new(b.pts[0][0] as f64, 0.0, b.pts[0][2] as f64), default(), landmarks::bridge(b));
+        put(&mut commands, &mut meshes, DVec3::new(b.pts[0][0] as f64, 0.0, b.pts[0][2] as f64), default(), landmarks::bridge(b));
     }
 }
 

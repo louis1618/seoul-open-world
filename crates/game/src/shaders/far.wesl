@@ -35,7 +35,10 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // uv.x = 도시 정도, uv.y = 물
     let town = vin.uv.x; let slope = 1.0 - N.y; let wood = smoothstep(0.002, 0.02, slope + fbm(gp * 0.0013) * 0.012 - 0.004);
     let a = lay(5u, w.season); let b = lay(2u, w.season);
-    var c = mix(a.c * 0.75, b.c * 0.62, wood); c = mix(c, vec3(0.27, 0.265, 0.25) * (0.7 + 0.6 * vnoise(gp / 60.0)), town * (1.0 - wood));
+    var c = mix(mix(vec3(dot(a.c, vec3(0.33))), a.c, 0.6) * 0.62, mix(vec3(dot(b.c, vec3(0.33))), b.c, 0.7) * 0.50, wood);
+    let cell = floor(gp / 34.0); let h2 = hash2(cell); let street_ = max(band(gp.x / 34.0, 0.0, 0.22, fwidth(gp.x) / 34.0), band(gp.y / 34.0, 0.0, 0.22, fwidth(gp.y) / 34.0));
+    let house = pick(vec3(0.34, 0.335, 0.325), vec3(0.24, 0.24, 0.245), vec3(0.20, 0.215, 0.185), vec3(0.40, 0.39, 0.375), h2.x) * (0.75 + 0.5 * h2.y); let park = smoothstep(0.60, 0.68, fbm(gp / 420.0));
+    c = mix(c, mix(mix(house, vec3(0.17, 0.172, 0.175), street_), vec3(0.075, 0.092, 0.052), park), town * (1.0 - wood));
     c *= 0.65 + 0.7 * fbm(gp * 0.004); var s = surf(c, 0.92, N); s.refl = 0.3;
     if vin.uv.y > 0.5 { s.base = vec3(0.030, 0.048, 0.050); s.rough = 0.20; s.n = vec3(0.0, 1.0, 0.0); s.refl = 0.5; }
     else { s.glow = SODIUM * town * w.night * step(0.80, hash1(floor(gp / 40.0))) * 4.0; }

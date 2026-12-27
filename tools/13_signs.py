@@ -48,6 +48,8 @@ def work(a):
     """한 타일: 상호를 가장 가까운 건물에 배정"""
     raw, tx, tz, P, H = a; bs = tile_buildings(zlib.decompress(raw)); O = np.array([tx*TILE, tz*TILE]); geo = [shapely.Polygon(b[7]+O).buffer(0) if len(b[7]) > 2 else shapely.Point(0, 0) for b in bs]; tree = shapely.STRtree(geo); hero = []
     for x, z, st, h, sg in H:
+        if st is None and h:   # 랜드마크 자리: 중심이 반지름 안에 드는 건물을 모두 지운다
+            hero += [(i, None, None, sg) for i in range(len(bs)) if geo[i].area > 0 and geo[i].centroid.distance(shapely.Point(x, z)) < h]; continue
         pt = shapely.Point(x, z); c = [int(i) for i in tree.query(pt.buffer(14)) if geo[i].area > (20 if st is None else 60)]
         if c: i = min(c, key=lambda i: (geo[i].distance(pt)*20+geo[i].centroid.distance(pt))); hero.append((i, st, h, sg))
         else: print("못 찾음", st, x, z)

@@ -116,7 +116,21 @@ impl TileCollider {
                 c.blocks.push(Block { pts, y0, y1, min, max });
             }
         }
-        for l in &w.meta.landmarks {
+        for m in &w.monuments {
+            let y = m.y.unwrap_or(0.0);
+            for (pts, y0, y1) in &m.blocks {
+                let pts: Vec<V2> = pts.iter().map(|p| sub(*p, o)).collect();
+                let (min, max) = bounds(&pts);
+                if max[0] < -M || max[1] < -M || min[0] > TILE + M || min[1] > TILE + M {
+                    continue;
+                }
+                for k in cells(min, max) {
+                    c.gb[k].push(c.blocks.len() as u16);
+                }
+                c.blocks.push(Block { pts, y0: y + y0, y1: y + y1, min, max });
+            }
+        }
+        for l in w.meta.landmarks.iter().filter(|l| !w.monuments.iter().any(|m| m.id == l.id as u32)) {
             for (pts, y0, y1) in crate::landmarks::blocks(l) {
                 let pts: Vec<V2> = pts.iter().map(|p| sub(*p, o)).collect();
                 let (min, max) = bounds(&pts);

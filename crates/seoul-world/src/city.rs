@@ -31,7 +31,27 @@ pub struct CityMesh {
     pub letters: MeshBuf,
     /// 간판과 가게 창이 거리에 뿌리는 빛
     pub lit: Vec<Light>,
+    /// 가게 앞의 유리 자리: shops와 차례가 같고 한 칸에 꼭짓점이 네 개씩이다
+    pub bays: MeshBuf,
+    pub shops: Vec<Bay>,
 }
+/// 가까이 가면 진짜 물건이 든 방을 놓는 가게 한 칸.
+#[derive(Clone, Copy, Debug)]
+pub struct Bay {
+    /// 벽면 위, 바닥 높이의 칸 가운데 (타일 좌표)
+    pub at: V3,
+    pub out: V2,
+    pub wide: f32,
+    /// 천장과 방 깊이를 줄이는 비율. deep이 0이면 방을 놓을 자리가 없다
+    pub tall: f32,
+    pub deep: f32,
+    pub trade: u8,
+    pub seed: u8,
+    /// 벽 왼쪽에서 몇째 칸인지
+    pub cell: u8,
+}
+/// 가게 방의 깊이와 높이 (tools/21_shops.py)
+const ROOM: V2 = [5.32, 2.9];
 
 /// 외벽 양식표에서 간판 자리를 정할 때 쓰는 값. 셰이더(facade.wesl)의 층 나누기와 같은 식.
 struct Layout {
@@ -62,8 +82,10 @@ struct Wall {
     r: V2,
     out: V2,
     len: f32,
-    /// 벽 메시에서 이 벽의 첫 꼭짓점. 가게 앞면만 쓴다
-    at: usize,
+    /// 네 칸 묶음마다 벽 메시의 꼭짓점 자리. 가게 앞면만 쓴다
+    groups: Vec<[usize; 2]>,
+    /// 뚫어 둔 유리 자리의 첫 번호
+    bays: Option<usize>,
 }
 fn walls(p: &[V2]) -> impl Iterator<Item = Wall> + '_ {
     (0..p.len()).filter_map(move |i| {
@@ -73,12 +95,12 @@ fn walls(p: &[V2]) -> impl Iterator<Item = Wall> + '_ {
         if l < 0.08 {
             return None;
         }
-        Some(Wall { l: b, r: a, out: [d[1] / l, -d[0] / l], len: l, at: 0 })
+        Some(Wall { l: b, r: a, out: [d[1] / l, -d[0] / l], len: l, groups: vec![], bays: None })
     })
 }
 
 pub fn build(w: &World, t: &TileData, detail: bool) -> CityMesh {
-    let mut m = CityMesh { walls: MeshBuf { exact: true, ..Default::default() }, ..Default::default() };
+    let mut m = CityMesh { walls: MeshBuf { exact: true, ..Default::default() }, bays: MeshBuf { exact: true, ..Default::default() }, ..Default::default() };
     let busy = if detail { bustle(t) } else { vec![0.0; t.buildings.len()] };
     for (b, busy) in t.buildings.iter().zip(busy) {
         building(w, t, b, detail, busy, &mut m);
@@ -181,12 +203,26 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, busy: f32, 
             (col[2], col[3]) = (0.0, 0.0);
         }
         w.uv1.resize(w.pos.len(), [0.0; 2]);
-        q.at = w.pos.len();
-        let bays = if part == SHOP { bays(q.len) } else { 1 };
-        for i in (0..bays).step_by(4) {
-            // 가게 앞면은 네 칸씩 나눈다: 칸마다 어떤 가게인지 색 두 바이트에 싣기 위해서다
-            let (a, z) = (i as f32 / bays as f32, (i + 4).min(bays) as f32 / bays as f32);
-            wall_part(w, &q, y0, wall_top + parapet, b.base, col, a, z);
+        let n = if part == SHOP { bays(q.len) } else { 1 };
+        // 유리 자리를 뚫을 높이: facade.wesl의 가게 칸과 같은 식
+        let hi = (front.gf.min(wall_top - b.base - 0.25) - 0.3).min(2.78);
+        if part == SHOP && front.gtype == 1 && style > 0 && style == b.style && hi > 1.9 {
+            q.bays = Some(m.shops.len());
+            shop_wall(w, &mut m.bays, &mut q, [y0, wall_top + parapet], b.base, hi, col);
+            m.bays.uv1.resize(m.bays.pos.len(), [pack(style, q.len), wall_top - b.base]);
+            let sw = q.len / n as f32;
+            for i in 0..n {
+                let f = q.face((i as f32 + 0.5) * sw - q.len * 0.5, b.base, 0.0);
+                m.shops.push(Bay { at: f.at, out: q.out, wide: sw, tall: ((wall_top - b.base - 0.12) / ROOM[1]).min(1.0), deep: 0.0, trade: 0, seed: b.seed, cell: i.min(255) as u8 });
+            }
+        } else {
+            for i in (0..n).step_by(4) {
+                // 가게 앞면은 네 칸씩 나눈다: 칸마다 어떤 가게인지 색 두 바이트에 싣기 위해서다
+                let (a, z) = (i as f32 / n as f32, (i + 4).min(n) as f32 / n as f32);
+                let at = w.pos.len();
+                wall_part(w, &q, y0, wall_top + parapet, b.base, col, a, z);
+                q.groups.push([at, w.pos.len()]);
+            }
         }
         w.uv1.resize(w.pos.len(), [pack(style, q.len), wall_top - b.base]);
         if parapet > 0.0 {
@@ -209,27 +245,41 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, busy: f32, 
     }
     fronts.sort_by(|a, b| b.len.total_cmp(&a.len));
     if detail {
-        for (at, bay, trade) in shop_signs(&mut Pen { s: &mut m.signs, l: &mut m.letters, lit: &mut m.lit, base: b.base }, world, t, b, &front, &fronts, busy, &mut rng) {
-            if let Some(q) = fronts.iter().find(|q| q.at == at) {
-                // 불 켠 가게 창: 편의점과 옷가게는 희고, 밥집과 카페는 누렇다
-                let sw = q.len / bays(q.len) as f32;
-                let f = q.face((bay as f32 + 0.5) * sw - q.len * 0.5, b.base + 1.5, 0.0);
-                let c = match trade {
-                    12 => [0.0; 3],
-                    1 | 5 | 6 | 7 | 10 => [0.55, 0.58, 0.60],
-                    8 => [0.46, 0.27, 0.13],
-                    _ => [0.55, 0.40, 0.25],
-                };
-                m.lit.push(Light { p: [f.at[0], f.at[2]], y: 1.5, n: q.out, rgb: c.map(|v| v * sw * 1.9) });
-            }
-            let v = at + bay / 4 * 4;
-            if w.uv1[v][0] >= 1.0 {
-                for c in &mut w.col[v..v + 4] {
-                    let k = 2 + bay % 4 / 2;
-                    c[k] += (trade as u32 * [1, 16][bay % 2]) as f32 / 255.0;
+        let mut pen = Pen { s: &mut m.signs, l: &mut m.letters, lit: &mut m.lit, base: b.base };
+        let mut named = shop_signs(&mut pen, world, t, b, &front, &fronts, busy, &mut rng);
+        // 간판이 없는 칸은 비었거나, 이름 없이 쓰는 사무실과 창고다
+        for (at, q) in fronts.iter().enumerate().filter(|(_, q)| q.bays.is_some()) {
+            for i in 0..bays(q.len) {
+                if !named.iter().any(|x| (x.0, x.1) == (at, i)) {
+                    named.push((at, i, [12, 7, 12, 11, 5, 7][(b.seed as usize * 7 + i * 5 + at) % 6]));
                 }
             }
         }
+        for (at, bay, trade) in named {
+            let q = &fronts[at];
+            // 불 켠 가게 창: 편의점과 옷가게는 희고, 밥집과 카페는 누렇다
+            let sw = q.len / bays(q.len) as f32;
+            let f = q.face((bay as f32 + 0.5) * sw - q.len * 0.5, b.base + 1.5, 0.0);
+            let c = match trade {
+                12 => [0.0; 3],
+                1 | 5 | 6 | 7 | 10 => [0.55, 0.58, 0.60],
+                8 => [0.46, 0.27, 0.13],
+                _ => [0.55, 0.40, 0.25],
+            };
+            m.lit.push(Light { p: [f.at[0], f.at[2]], y: 1.5, n: q.out, rgb: c.map(|v| v * sw * 1.9) });
+            let k = 2 + bay % 4 / 2;
+            let more = (trade as u32 * [1, 16][bay % 2]) as f32 / 255.0;
+            let g = q.groups[bay / 4];
+            if w.uv1[g[0]][0] >= 1.0 {
+                w.col[g[0]..g[1]].iter_mut().for_each(|c| c[k] += more);
+            }
+            if let Some(first) = q.bays {
+                let (a, z) = (first + bay / 4 * 4, (first + bay / 4 * 4 + 4).min(first + bays(q.len)));
+                m.bays.col[a * 4..z * 4].iter_mut().for_each(|c| c[k] += more);
+                m.shops[first + bay].trade = trade;
+            }
+        }
+        rooms(b, &fronts, &mut m.shops);
         if matches!(b.kind, 0 | 1 | 2) && !b.hero {
             clutter(w, b, &lay, &backs, &mut rng);
         }
@@ -266,6 +316,75 @@ fn wall_part(w: &mut MeshBuf, q: &Wall, y0: f32, y1: f32, base: f32, col: [f32; 
         [[a, y0 - base], [z, y0 - base], [z, y1 - base], [a, y1 - base]],
         col,
     );
+}
+
+/// 유리 자리를 뚫은 가게 앞벽. 모든 조각이 꼭짓점을 나눠 가져 틈이 생기지 않는다.
+fn shop_wall(w: &mut MeshBuf, glass: &mut MeshBuf, q: &mut Wall, y: V2, base: f32, hi: f32, col: [f32; 4]) {
+    let n = bays(q.len);
+    let sw = q.len / n as f32;
+    let nor = [q.out[0], 0.0, q.out[1]];
+    let d = mul(sub(q.r, q.l), 1.0 / q.len);
+    let put = |m: &mut MeshBuf, u: f32, y: f32| m.v([q.l[0] + d[0] * u, y, q.l[1] + d[1] * u], nor, [u - q.len * 0.5, y - base], col);
+    let (lo, hi) = (base + 0.06, base + hi);
+    for i in (0..n).step_by(4) {
+        let e = (i + 4).min(n);
+        let at = w.pos.len();
+        let mut us = vec![i as f32 * sw];
+        for k in i..e {
+            us.extend([k as f32 * sw + 0.16, (k + 1) as f32 * sw - 0.16]);
+        }
+        us.push(e as f32 * sw);
+        let k = us.len() as u32;
+        let low: Vec<u32> = us.iter().map(|u| put(w, *u, lo)).collect();
+        let high: Vec<u32> = us.iter().map(|u| put(w, *u, hi)).collect();
+        let (bl, br) = (put(w, us[0], y[0]), put(w, us[k as usize - 1], y[0]));
+        let (tl, tr) = (put(w, us[0], y[1]), put(w, us[k as usize - 1], y[1]));
+        for j in 0..k as usize - 1 {
+            w.idx.extend([bl, low[j + 1], low[j], high[j], high[j + 1], tl]);
+            if j % 2 == 0 {
+                w.idx.extend([low[j], low[j + 1], high[j + 1], low[j], high[j + 1], high[j]]);
+            }
+        }
+        w.idx.extend([bl, br, low[k as usize - 1], high[k as usize - 1], tr, tl]);
+        q.groups.push([at, w.pos.len()]);
+        for k in i..e {
+            let (a, z) = (k as f32 * sw + 0.16, (k + 1) as f32 * sw - 0.16);
+            let v = [put(glass, a, lo), put(glass, z, lo), put(glass, z, hi), put(glass, a, hi)];
+            glass.idx.extend([v[0], v[1], v[2], v[0], v[2], v[3]]);
+        }
+    }
+}
+/// 건물 안에 방이 들어갈 자리가 있는지: 벽을 뚫고 나가거나 다른 가게와 겹치면 얕게 줄이고, 그래도 안 되면 놓지 않는다.
+fn rooms(b: &Building, fronts: &[Wall], shops: &mut [Bay]) {
+    let mut taken: Vec<[V2; 4]> = vec![];
+    let apart = |a: &[V2; 4], b: &[V2; 4]| {
+        [(a, b), (b, a)].iter().any(|(p, q)| {
+            (0..2).any(|i| {
+                let n = sub(p[i + 1], p[i]);
+                let span = |s: &[V2; 4]| s.iter().map(|v| dot(*v, n)).fold((f32::MAX, f32::MIN), |r, v| (r.0.min(v), r.1.max(v)));
+                let (x, y) = (span(p), span(q));
+                x.1 <= y.0 || y.1 <= x.0
+            })
+        })
+    };
+    for q in fronts {
+        let Some(first) = q.bays else { continue };
+        let d = norm(sub(q.r, q.l));
+        for s in &mut shops[first..first + bays(q.len)] {
+            let p = |u: f32, w: f32| [s.at[0] + d[0] * u - s.out[0] * w, s.at[2] + d[1] * u - s.out[1] * w];
+            let h = s.wide * 0.5 - 0.06;
+            let fit = |k: &f32| {
+                let z = ROOM[0] * k + 0.05;
+                let r = [p(-h, 0.32), p(h, 0.32), p(h, z), p(-h, z)];
+                let inner = r.iter().chain(&[p(0.0, z), p(-h, z * 0.5), p(h, z * 0.5)]).all(|v| inside(&b.pts, *v));
+                (inner && taken.iter().all(|t| apart(t, &r))).then_some((*k, r))
+            };
+            if let Some((k, r)) = [1.0f32, 0.82, 0.66, 0.5, 0.38].iter().find_map(fit) {
+                s.deep = k;
+                taken.push(r);
+            }
+        }
+    }
 }
 
 fn roof_pitched(w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y: f32, rise: f32) {
@@ -440,6 +559,24 @@ fn bustle(t: &TileData) -> Vec<f32> {
         })
         .collect()
 }
+/// 가게 유리에 붙는 글귀. 상표나 전화번호는 넣지 않는다.
+fn decals(trade: u8) -> Option<&'static [&'static str]> {
+    Some(match trade {
+        1 => &["24시간 영업", "택배 접수", "금연", "즉석 커피"],
+        2 => &["COFFEE", "커피와 디저트", "테이크아웃", "직접 볶은 커피", "OPEN"],
+        3 => &["매일 굽는 빵", "BAKERY", "갓 구운 빵", "케이크 주문"],
+        4 => &["포장 됩니다", "영업중", "점심특선", "배달 포장", "단체석 완비"],
+        5 => &["신상품 입고", "SALE", "NEW", "균일가"],
+        6 => &["처방 조제", "건강 상담", "영양제"],
+        7 => &["무료 상담", "방문 환영", "상담 문의"],
+        8 => &["생맥주", "안주 일체", "영업중", "소주 맥주"],
+        9 => &["커트 펌 염색", "예약 환영", "HAIR", "두피 관리"],
+        10 => &["신규 개통", "번호이동", "요금 상담"],
+        11 => &["선물 포장", "각종 문구", "꽃다발", "신상 입고"],
+        12 => &["임대", "임대문의"],
+        _ => return None,
+    })
+}
 fn generic((name, trade): (&str, u8)) -> Shop {
     Shop { name: name.into(), brand: None, level: 0, trade }
 }
@@ -462,7 +599,7 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
     let hh = (gf.min(4.2) - 2.9).clamp(0.5, 0.95);
     let low = b.kind < 3;
     let mut gi = 0;
-    for q in fronts {
+    for (at, q) in fronts.iter().enumerate() {
         let n = bays(q.len) as f32;
         let sw = q.len / n;
         let mut i = 0;
@@ -501,9 +638,17 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
                 let rgb = [[255, 214, 140], [255, 226, 170], [255, 255, 255], [120, 190, 255], [255, 110, 200], [120, 255, 190]][rng.below(hues) as usize];
                 pen.trim(&f, [wide * 0.5 + 0.03, tall * 0.5 + 0.03], 0.185, rgb, bd.k.seed);
                 if rng.chance(0.45) {
-                    let (lo, hi) = (b.base + 0.45, y - hh * 0.5 - 0.06);
+                    let (lo, hi) = (b.base + 0.05, y - hh * 0.5 - 0.06);
                     pen.trim(&q.face(c, (lo + hi) * 0.5, 0.0), [wide * 0.5 - 0.05, (hi - lo) * 0.5], 0.05, rgb, bd.k.seed);
                 }
+            }
+            // 유리에 오려 붙인 글자: 눈높이 아래, 문이 아닌 쪽
+            if let Some(list) = decals(x.trade) && sw * span as f32 > 3.0 && rng.chance(0.62) {
+                let side = if x.trade == 1 { 0.6 } else { -0.6 };
+                let word = list[rng.below(list.len() as u32) as usize];
+                let em = rng.range(0.13, 0.24);
+                let k = Ink { bg: [0; 3], ink: [0u8, 0, 0, 5, 2][rng.below(5) as usize], font: [0u8, 1, 2, 5][rng.below(4) as usize], glow: signs::DARK, seed: rng.f() };
+                signs::words(pen.l, g, &q.face((i as f32 + 0.5) * sw - q.len * 0.5 + side, b.base + rng.range(0.95, 1.45), -0.24), em, word, k);
             }
             // 먹고 마시는 가게는 길가에 불 켜진 입간판을 내놓는다
             if low && matches!(x.trade, 2 | 4 | 8) && rng.chance(0.18 + 0.34 * busy) {
@@ -515,7 +660,7 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
                     pen.stand(g, Face { at: f.at, right: [out[1], -out[0]], out }, &bd);
                 }
             }
-            inside.extend((i..i + span).map(|i| (q.at, i as usize, x.trade)));
+            inside.extend((i..i + span).map(|i| (at, i as usize, x.trade)));
             i += span;
         }
     }

@@ -2,7 +2,7 @@ struct Lay { c: vec3<f32>, layer: i32, scale: f32, rough: f32, green: f32, slab:
 fn lay(k: u32, season: f32) -> Lay {
     var l: Lay; l.layer = 5; l.scale = 0.12; l.rough = 0.92; l.green = 0.0; l.slab = 0.0; l.c = vec3(0.33, 0.32, 0.30);
     // 계절: 0 봄 1 여름 2 가을 3 겨울
-    let grass = mix(mix(vec3(0.135, 0.185, 0.065), vec3(0.10, 0.155, 0.055), clamp(season, 0.0, 1.0)), mix(vec3(0.18, 0.175, 0.075), vec3(0.215, 0.185, 0.125), clamp(season - 2.0, 0.0, 1.0)), clamp(season - 1.0, 0.0, 1.0));
+    let grass = mix(mix(vec3(0.140, 0.172, 0.078), vec3(0.108, 0.140, 0.064), clamp(season, 0.0, 1.0)), mix(vec3(0.18, 0.175, 0.075), vec3(0.215, 0.185, 0.125), clamp(season - 2.0, 0.0, 1.0)), clamp(season - 1.0, 0.0, 1.0));
     switch k {
         case 1u, 15u: { l.c = grass; l.layer = 2; l.scale = 0.22; l.green = 1.0; }
         case 2u: { l.c = mix(grass * 0.55, vec3(0.13, 0.095, 0.06), 0.45); l.layer = 3; l.scale = 0.3; l.green = 0.6; }
@@ -34,10 +34,10 @@ fn cls(p: vec2<i32>, size: vec2<i32>) -> u32 {
 // 나무를 세우지 않는 먼 숲: 나무 갓이 겹친 결을 바닥에 그린다. xyz=색, w=갓의 높이
 fn canopy(p: vec2<f32>, w: World, fine: f32) -> vec4<f32> {
     let h = vnoise(p / 7.5) * 0.6 + vnoise(p / 17.0 + 3.0) * 0.4; let t = vnoise(p / 24.0 + 8.0); let mixp = smoothstep(0.42, 0.62, fbm(p / 90.0));
-    let k = w.season + (t - 0.5) * 0.5; let green = mix(vec3(0.090, 0.130, 0.042), vec3(0.046, 0.088, 0.027), clamp(k, 0.0, 1.0)); let red = mix(vec3(0.150, 0.085, 0.036), vec3(0.165, 0.128, 0.045), t);
-    var c = mix(mix(green, red, smoothstep(1.35, 1.95, k) * (0.45 + 0.4 * h)), vec3(0.112, 0.098, 0.082), smoothstep(2.4, 2.8, k)); c = mix(c, vec3(0.030, 0.062, 0.027), mixp * 0.8);
+    let k = w.season + (t - 0.5) * 0.5; let green = mix(vec3(0.092, 0.112, 0.056), vec3(0.054, 0.070, 0.038), clamp(k, 0.0, 1.0)); let red = mix(vec3(0.150, 0.085, 0.036), vec3(0.165, 0.128, 0.045), t);
+    var c = mix(mix(green, red, smoothstep(1.35, 1.95, k) * (0.45 + 0.4 * h)), vec3(0.112, 0.098, 0.082), smoothstep(2.4, 2.8, k)); c = mix(c, vec3(0.040, 0.052, 0.034), mixp * 0.8);
     c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.76);
-    return vec4(c * 0.66 * mix(1.0, 0.45 + 1.1 * h, fine) * (0.8 + 0.4 * t), h);
+    return vec4(c * 0.46 * mix(1.0, 0.45 + 1.1 * h, fine) * (0.8 + 0.4 * t), h);
 }
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
@@ -74,7 +74,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     c *= 0.72 + 0.56 * fbm(gp * 0.021); c = mix(c, c * vec3(1.18, 1.02, 0.72), green * smoothstep(0.45, 0.75, fbm(gp * 0.06 + 9.0)) * 0.7);
     c = mix(c, flag.c * 1.10, slab); rough = mix(rough, 0.98, slab);
     let b = bumpg(layer, gp * scale, dx, dy);
-    let fw = length(fwidth(gp)); wood = smoothstep(0.35, 0.65, wood + (vnoise(gp / 14.0) - 0.5) * 0.5) * select(1.0, smoothstep(180.0, 800.0, dist) * 0.85, ext.w < 0.5); var GN = ground_normal(N, mix(b.xy * 0.7 * near, flag.n, slab), 1.0);
+    let fw = length(fwidth(gp)); wood = smoothstep(0.35, 0.65, wood + (vnoise(gp / 14.0) - 0.5) * 0.5) * select(1.0, 0.12 + 0.78 * smoothstep(60.0, 420.0, dist), ext.w < 0.5); var GN = ground_normal(N, mix(b.xy * 0.7 * near, flag.n, slab), 1.0);
     if wood > 0.0 {
         let fine = 1.0 - smoothstep(5.0, 16.0, fw); let q = canopy(gp, w, fine); c = mix(c, q.rgb, wood);
         let g = vec2(canopy(gp + vec2(2.5, 0.0), w, 0.0).w, canopy(gp + vec2(0.0, 2.5), w, 0.0).w) - q.w; GN = normalize(GN - vec3(g.x, 0.0, g.y) * 2.6 * fine * wood);
