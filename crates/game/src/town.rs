@@ -111,7 +111,7 @@ fn setup(mut commands: Commands, map: Res<Map>, models: Res<Models>, mats: Res<c
         }
     }
     for _ in 0..14 {
-        let e = commands.spawn((SpotLight { color: Color::srgb(1.0, 0.82, 0.58), intensity: 0.0, range: 22.0, radius: 0.2, inner_angle: 0.75, outer_angle: 1.32, shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.0, -500.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::X))).id();
+        let e = commands.spawn((SpotLight { color: Color::srgb(1.0, 0.88, 0.74), intensity: 0.0, range: 22.0, radius: 0.2, inner_angle: 0.75, outer_angle: 1.32, shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.0, -500.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::X))).id();
         town.lights.push((e, None, 0.0));
     }
     // 하늘길의 여객기: 김포와 인천에 한 대씩
@@ -700,7 +700,7 @@ fn street_lights(time: Res<Time>, o: Res<Origin>, st: Res<WorldState>, cam: Res<
         let goal = if at.is_some() { st.lamps } else { 0.0 };
         *k += (goal - *k).clamp(-dt * 2.0, dt * 2.0);
         if let Ok((mut l, mut t)) = q.get_mut(*e) {
-            let v = *k * 42_000.0;
+            let v = *k * 46_000.0;
             if l.intensity != v {
                 l.intensity = v;
             }

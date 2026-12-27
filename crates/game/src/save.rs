@@ -115,9 +115,11 @@ fn apply(save: Res<Save>, mut sense: ResMut<Sense>, mut cam: ResMut<CamState>, m
         let mut c = commands.entity(e);
         c.insert(crate::ui::Sight::new(o.sight));
         if o.quality == 0 {
-            c.remove::<bevy::pbr::ScreenSpaceAmbientOcclusion>();
+            c.remove::<(bevy::pbr::ScreenSpaceAmbientOcclusion, bevy::pbr::ContactShadows)>();
         } else {
-            c.insert(bevy::pbr::ScreenSpaceAmbientOcclusion::default());
+            // 물건이 바닥에 닿은 자리의 가는 그늘까지
+            let k = if o.quality == 1 { 8 } else { 16 };
+            c.insert((bevy::pbr::ScreenSpaceAmbientOcclusion::default(), bevy::pbr::ContactShadows { linear_steps: k, thickness: 0.12, length: 0.35 }));
         }
     }
     if let Ok(mut w) = win.single_mut() && !save.off {

@@ -131,7 +131,7 @@ fn sky_at(w: World, d: vec3<f32>, r: f32) -> vec3<f32> {
     let day = w.amb * mix(0.26, 0.95, smoothstep(-0.10, 0.50, d.y));
     let c = mix(mix(day, night_sky(w, d.y) * mix(0.35, 1.0, smoothstep(-0.05, 0.12, d.y)), w.night), dusk(w, d) * mix(0.35, 1.0, smoothstep(-0.05, 0.12, d.y)) / view.exposure, dusk_part(w) * w.night);
     // 거리에서는 매끈한 면에 둘레의 건물 줄과 불 켜진 창, 간판이 비친다
-    let k = w.town * (1.0 - smoothstep(0.22, 0.55, r)); if k < 0.01 { return c; }
+    let k = w.town * (1.0 - 0.45 * smoothstep(0.30, 0.80, r)); if k < 0.01 { return c; }
     let a = atan2(d.x, d.z) * 5.5; let id = floor(a); let sharp = 1.0 - smoothstep(0.24, 0.32, r); let h = mix(vec2(0.45), hash2(vec2(id, 3.0)), sharp); let top = 0.26 + 0.42 * h.x; let soft = 0.02 + r * 0.5;
     // 불빛은 물결에 세로로 길게 번진다
     let u = a * 3.0 + h.y * 5.0; let win = hash2(vec2(floor(u), 11.0)); let beam = smoothstep(0.5, 0.08, abs(fract(u) - 0.5)); let tone = mix(vec3(1.0, 0.86, 0.66), select(vec3(1.0, 0.35, 0.28), vec3(0.45, 0.85, 1.0), win.y > 0.5), step(0.62, fract(win.x * 7.0)) * 0.7);
@@ -183,6 +183,8 @@ fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ: f32, high: f32) -> 
     let near_ = w.town * (1.0 - smoothstep(30.0, 220.0, vin.world_position.y - view.world_position.y));
     let form = mix(0.30, 1.0, clamp(0.5 - 0.5 * q.N.y, 0.0, 1.0)); let bounce = w.sun * vec3(1.0, 0.95, 0.86) * 0.052 * form * near_ * (1.0 - w.night);
     q.material.emissive = vec4(q.material.emissive.rgb + c * (1.0 - m) * bounce * q.diffuse_occlusion / 3.1416, 1.0);
+    // 가로등이 고르게 비추는 몫도 구석에서는 어두워진다
+    q.material.emissive = vec4(max(q.material.emissive.rgb, vec3(0.0)) * mix(1.0, mix(a, 1.0, 0.15), w.night), 1.0);
     var o: FragmentOutput;
     o.color = apply_pbr_lighting(q);
     o.color = main_pass_post_lighting_processing(q, o.color);
@@ -200,5 +202,5 @@ fn shade(vin: VertexOutput, front: bool, s: Surf) -> FragmentOutput {
     return finish_at(q, vin, world(), s.occ, s.h);
 }
 // 가로등이 도로변에 뿌리는 빛 (cd/m2 기준 반사 밝기의 근사)
-const SODIUM: vec3<f32> = vec3<f32>(1.0, 0.80, 0.56);
-fn street_glow(w: World, h: f32) -> vec3<f32> { return SODIUM * w.lamps * 6.0 * exp(-max(h, 0.0) / 9.0); }
+const SODIUM: vec3<f32> = vec3<f32>(1.0, 0.86, 0.70);
+fn street_glow(w: World, h: f32) -> vec3<f32> { return SODIUM * w.lamps * 4.2 * exp(-max(h, 0.0) / 8.0); }

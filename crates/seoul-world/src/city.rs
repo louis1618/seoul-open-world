@@ -41,15 +41,17 @@ struct Layout {
     y0: f32,
     y1: f32,
 }
-fn layout(w: &World, style: u8, h: f32) -> Layout {
+fn layout(w: &World, style: u8, h: f32, shop: bool) -> Layout {
     let r = &w.looks.rows[style as usize];
-    let (fh, gf, top) = (r[0], r[1].min(h - 0.25), r[34].min(h * 0.2));
+    // 주택 양식이어도 가게가 든 앞면은 1층을 유리 가게로 쓴다
+    let swap = shop && r[36] < 0.5;
+    let (fh, gf, top) = (r[0], if swap { 3.4 } else { r[1] }.min(h - 0.25), r[34].min(h * 0.2));
     let up = h - top - gf;
     let mut n = (up / fh + 0.5).floor();
     if gf <= 0.0 {
         n = n.max(1.0);
     }
-    Layout { gf, fh: (up / n.max(1.0)).max(1.8), floors: n, gtype: r[36] as u8, y0: r[5], y1: r[6] }
+    Layout { gf, fh: (up / n.max(1.0)).max(1.8), floors: n, gtype: if swap { 1 } else { r[36] as u8 }, y0: r[5], y1: r[6] }
 }
 
 struct Wall {
@@ -142,7 +144,8 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, m: &mut Cit
     }
     // 낮고 넓은 유리 건물은 전시장이나 터미널이라 가게 간판을 달지 않는다
     let hall = b.kind == 4 && b.floors <= 5 && hx * hz * 4.0 > 1300.0 && !b.hero;
-    let lay = layout(world, b.style, b.height);
+    let lay = layout(world, b.style, b.height, false);
+    let front = layout(world, b.style, b.height, true);
     // 교보생명은 좁은 끝면만 푸른 유리다
     let kyobo = ["kyobo", "kyobo_end"].map(|n| world.looks.names.get(n).copied().unwrap_or(0));
     let mut fronts: Vec<Wall> = vec![];
@@ -187,7 +190,7 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, m: &mut Cit
     }
     fronts.sort_by(|a, b| b.len.total_cmp(&a.len));
     if detail {
-        shop_signs(&mut m.signs, world, b, &lay, &fronts, &mut rng);
+        shop_signs(&mut m.signs, world, b, &front, &fronts, &mut rng);
         if matches!(b.kind, 0 | 1 | 2) && !b.hero {
             clutter(w, b, &lay, &backs, &mut rng);
         }
@@ -236,8 +239,8 @@ fn roof_pitched(w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y
         let nn = [d[0] * e, 0.0, d[1] * e];
         let (l, r) = (p(a, -(hz - over) * e, y), p(a, (hz - over) * e, y));
         let tp = p(a, 0.0, y + rise * 0.96);
-        for q in [r, l, tp] {
-            w.v(q, nn, [0.0, q[1] - b.base], g);
+        for (q, u) in [(r, hz - over), (l, over - hz), (tp, 0.0)] {
+            w.v(q, nn, [u, q[1] - b.base], g);
         }
         w.idx.extend([base, base + 1, base + 2]);
     }
@@ -252,6 +255,40 @@ fn roof_props(w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y: 
     let at = |a: f32, s: f32| [c[0] + d[0] * a + n[0] * s, y - 0.02, c[1] + d[1] * a + n[1] * s];
     let ok = |a: f32, s: f32| inside(&b.pts, [c[0] + d[0] * a + n[0] * s, c[1] + d[1] * a + n[1] * s]);
     let plant = |k: f32| code(b.kind, PLANT, b.seed, 3.0, k);
+    let metal = |k: f32| code(b.kind, METAL, b.seed, 1.0, k);
+    if matches!(b.kind, 4 | 5 | 7 | 0) && b.height > 24.0 && hx > 8.0 && hz > 6.5 {
+        // 두 단으로 물러난 기계실과 냉각탑
+        let (px, pz) = (hx * rng.range(0.36, 0.52), hz * rng.range(0.34, 0.46));
+        if [(px, pz), (-px, pz), (px, -pz), (-px, -pz)].iter().all(|q| ok(q.0, q.1)) {
+            w.block2(at(0.0, 0.0), d, px, pz, 4.6, plant(px * 2.0), code(b.kind, ROOF, b.seed, 3.0, 0.0), false);
+            let u = [at(0.0, 0.0)[0], y + 4.5, at(0.0, 0.0)[2]];
+            w.block2(u, d, px * 0.5, pz * 0.6, 2.6, plant(px), code(b.kind, ROOF, b.seed, 3.0, 0.0), false);
+            w.tube([u[0], y + 7.0, u[2]], [u[0], y + 14.0, u[2]], 0.09, 0.03, 5, metal(0.1), false);
+        }
+        let n_ = ((hx * 1.4 / 4.2) as i32).clamp(2, 7);
+        for i in 0..n_ {
+            let (a, s) = (((i as f32 + 0.5) / n_ as f32 * 2.0 - 1.0) * hx * 0.72, hz * 0.74);
+            if ok(a, s + 1.5) && ok(a, s - 1.5) {
+                w.block2(at(a, s), d, 1.55, 1.35, 2.3, metal(1.0), metal(1.0), false);
+                let p = at(a, s);
+                w.tube([p[0], y + 2.3, p[2]], [p[0], y + 2.9, p[2]], 1.05, 1.15, 14, metal(1.0), false);
+                w.tube([p[0], y + 2.45, p[2]], [p[0], y + 2.5, p[2]], 1.02, 1.02, 14, code(b.kind, METAL, b.seed, 1.0, 0.0), true);
+            }
+        }
+        // 굵은 배관과 창 닦는 곤돌라
+        for k in [0.0f32, 0.55] {
+            let (p, q) = (at(-hx * 0.7, hz * 0.55 - k), at(hx * 0.7, hz * 0.55 - k));
+            if ok(-hx * 0.7, hz * 0.55 - k) && ok(hx * 0.7, hz * 0.55 - k) {
+                w.tube([p[0], y + 0.5, p[2]], [q[0], y + 0.5, q[2]], 0.2, 0.2, 8, metal(1.0), true);
+            }
+        }
+        if b.height > 60.0 && ok(hx * 0.62, -hz * 0.72) {
+            w.block2(at(hx * 0.62, -hz * 0.72), d, 1.6, 0.9, 2.2, metal(1.0), metal(1.0), false);
+            let (p, q) = (at(hx * 0.62, -hz * 0.72), at(hx * 0.62, -hz * 0.72 - 4.0));
+            w.tube([p[0], y + 2.6, p[2]], [q[0], y + 5.2, q[2]], 0.22, 0.14, 6, metal(1.0), true);
+        }
+        return;
+    }
     match b.kind {
         3 | 10 => {
             // 계단실·승강기 옥탑
@@ -454,7 +491,7 @@ fn clutter(w: &mut MeshBuf, b: &Building, lay: &Layout, backs: &[Wall], rng: &mu
         }
         if b.kind != 0 && rng.chance(0.6) {
             let u = rng.range(-0.4, 0.4) * q.len;
-            pipe(w, q.face(u, 0.0, 0.0), b.base + 0.5, b.base + b.height - 1.6, 0.022, code(b.kind, TANK_Y, b.seed, 1.0, 1.0));
+            pipe(w, q.face(u, 0.0, 0.0), b.low - 0.2, b.base + b.height - 1.6, 0.022, code(b.kind, TANK_Y, b.seed, 1.0, 1.0));
         }
         let n = (q.len / 3.4).floor() as i32;
         for f in 0..(lay.floors as i32).min(6) {

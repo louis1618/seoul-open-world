@@ -105,9 +105,49 @@ fn shelves(rm: Room, size: vec2<f32>, cc: vec2<f32>, r: vec2<f32>, fw: f32) -> v
     let unit = floor(a / 1.2); let has = step(0.22, hash1(vec2(unit, cc.x + 3.0))); if y > 2.05 || has < 0.5 { return wallc * (1.0 - 0.35 * step(abs(y - 2.05), 0.03) * has); }
     let row = floor(y / 0.38); let fy = fract(y / 0.38); let wide = 0.09 + 0.16 * hash1(vec2(row + unit * 7.0, cc.x)); let col = floor(a / wide); let k = vec2(col + cc.x * 13.0, row + unit * 5.0);
     let tall = 0.45 + 0.42 * hash1(k + 2.0); let on = step(fy, tall) * step(0.12, hash1(k + 9.0)) * step(0.06, fract(a / wide)); let hue = vec3(hash1(k), hash1(k * 1.3 + 1.0), hash1(k * 1.7 + 5.0));
-    let thing = mix(vec3(dot(hue, vec3(0.33))), hue, 0.72) * mix(vec3(0.62, 0.50, 0.38), vec3(0.66, 0.64, 0.60), hash1(k + 4.0)) * (0.55 + 0.75 * hash1(k + 6.0)); let back = wallc * (0.42 + 0.35 * fy);
+    let thing = mix(vec3(dot(hue, vec3(0.33))), hue, 0.72) * mix(vec3(0.62, 0.50, 0.38), vec3(0.66, 0.64, 0.60), hash1(k + 4.0)) * (0.30 + 0.62 * hash1(k + 6.0)); let back = wallc * (0.42 + 0.35 * fy);
     let one = mix(back, clamp(thing, vec3(0.02), vec3(0.9)), on); let board = step(0.93, fy); let fine = 1.0 - smoothstep(0.05, 0.16, fw);
     return mix(vec3(0.42, 0.39, 0.35), mix(one, vec3(0.78, 0.76, 0.72), board), fine);
+}
+// 가게 안: 진열장, 카페, 식당, 옷가게, 밝은 상담실. 방 상자에 가구가 놓인 얇은 면을 앞뒤로 겹쳐 깊이를 낸다. a는 스스로 밝은 정도
+fn store_in(p: vec2<f32>, d: vec3<f32>, rm: Room, size: vec2<f32>, cc: vec2<f32>, r: vec2<f32>, fw: f32) -> vec4<f32> {
+    let k = hash1(cc * 2.7 + 21.0); if k < 0.26 { return vec4(shelves(rm, size, cc, r, fw), 1.0); }
+    let h = rm.at; let y = h.y; let fine = 1.0 - smoothstep(0.03, 0.12, fw); let e = max(fw, 0.004); var c = rm.col; var lum = 1.0;
+    let cafe = k < 0.56; let food = k < 0.80; let wear = k < 0.90; let a = select(h.x, h.z + 20.0, rm.face == 1);
+    let wood = mix(vec3(0.34, 0.21, 0.12), vec3(0.52, 0.37, 0.24), r.x) * (0.86 + 0.24 * hash1(vec2(floor(a / 0.14), 5.0)));
+    if rm.face == 2 { if y > 1.0 { return vec4(rm.col * select(1.0, 0.45, cafe), 1.0); } let g = fract(h.xz / 0.6); c = select(vec3(0.58, 0.56, 0.52), wood, food) * (1.0 - 0.18 * max(step(g.x, 0.03), step(g.y, 0.03))); }
+    else if cafe {
+        let brick = 1.0 - 0.35 * max(band(y / 0.075, 0.0, 0.14, e / 0.075), 0.0) * fine; c = mix(vec3(0.62, 0.58, 0.52), vec3(0.42, 0.22, 0.15), step(0.5, r.y)) * brick;
+        if rm.face == 0 {
+            let m = stripe(y, 1.95, 2.55, e) * band(h.x / size.x, 0.12, 0.88, e / size.x); let col = floor(h.x / 0.62); let ln = band(y / 0.075, 0.3, 0.62, e / 0.075) * step(fract(h.x / 0.62), 0.25 + 0.6 * hash1(vec2(col, floor(y / 0.075)))) * step(0.08, fract(h.x / 0.62));
+            c = mix(c, mix(vec3(0.035), vec3(0.85, 0.82, 0.74), ln * fine), m); lum = 1.0 + 0.6 * m;
+            let sh = stripe(y, 1.25, 1.85, e); let cup = step(fract(y / 0.30), 0.55) * step(0.3, hash1(vec2(floor(h.x / 0.13), floor(y / 0.30)))) * step(0.15, fract(h.x / 0.13)); c = mix(c, mix(vec3(0.16, 0.10, 0.07), mix(vec3(0.75, 0.72, 0.66), vec3(0.55, 0.33, 0.18), hash1(vec2(floor(h.x / 0.13), 2.0))), cup * fine), sh * 0.9);
+        }
+    } else if food {
+        c = mix(mix(vec3(0.80, 0.75, 0.62), vec3(0.72, 0.70, 0.66), step(0.5, r.y)), wood, stripe(y, 0.0, 1.05, e)); let q = vec2(a / 0.52, (y - 1.35) / 0.86); let id = floor(q); let f = fract(q);
+        if id.y == 0.0 && hash1(id + cc) > 0.35 { let paper = step(0.10, f.x) * step(f.x, 0.86) * step(0.06, f.y) * step(f.y, 0.92); let hue = pick(vec3(0.86, 0.74, 0.20), vec3(0.88, 0.85, 0.78), vec3(0.74, 0.14, 0.10), vec3(0.90, 0.60, 0.24), hash1(id * 3.0 + cc)); let ink = band(f.y * 6.0, 0.35, 0.65, e * 7.0) * step(0.2, f.x) * step(f.x, 0.76); c = mix(c, hue * (1.0 - 0.7 * ink * fine), paper); }
+    } else if wear {
+        c = vec3(0.78, 0.76, 0.73); let rail = stripe(y, 0.75, 1.72, e); let w0 = floor(a / 0.045); let g = hash1(vec2(w0, cc.x)); let hue = pick(vec3(0.08, 0.09, 0.12), vec3(0.72, 0.68, 0.60), vec3(0.24, 0.30, 0.42), vec3(0.46, 0.30, 0.22), hash1(vec2(floor(a / 0.5), cc.x + 2.0))) * (0.6 + 0.8 * g);
+        c = mix(c, mix(vec3(0.30), hue, fine), rail * step(0.95 - 0.35 * hash1(vec2(floor(a / 0.5), 8.0)), y) * step(0.18, hash1(vec2(floor(a / 1.5), cc.y + 4.0))));
+    } else {
+        c = mix(vec3(0.84, 0.85, 0.85), pick(vec3(0.20, 0.44, 0.62), vec3(0.24, 0.52, 0.40), vec3(0.72, 0.36, 0.24), vec3(0.50, 0.42, 0.62), r.x), stripe(y, 1.5, 2.2, e) * f32(rm.face == 0) * 0.75);
+    }
+    // 앞뒤로 놓인 가구: 가까운 면이 먼저 보인다
+    for (var i = 2; i >= 0; i--) {
+        let z = 1.15 + 1.55 * f32(i); if z > h.z { continue; } let q = p + d.xy * z / d.z; if q.x < 0.0 || q.x > size.x || q.y < 0.0 || q.y > size.y { continue; }
+        if (!cafe && food) || (cafe && i < 2) {
+            let u = q.x / 1.45 + 0.5 * f32(i) + r.x; let id = floor(u); if hash1(vec2(id, cc.x + f32(i))) < 0.2 { continue; } let x = abs(fract(u) - 0.5) * 1.45;
+            let top = stripe(x, -1.0, 0.36, e) * stripe(q.y, 0.70, 0.745, e); let leg = stripe(x, -1.0, 0.03, e) * stripe(q.y, 0.0, 0.70, e); let seat = stripe(x, 0.44, 0.64, e) * stripe(q.y, 0.40, 0.46, e) + stripe(x, 0.60, 0.64, e) * stripe(q.y, 0.0, 0.92, e) + stripe(x, 0.45, 0.48, e) * stripe(q.y, 0.0, 0.42, e);
+            let ware = (1.0 - step(0.5, abs(x - 0.18) / 0.05)) * stripe(q.y, 0.745, 0.90, e); c = mix(c, vec3(0.20, 0.14, 0.10), clamp(leg + seat, 0.0, 1.0)); c = mix(c, wood * 1.15, top); c = mix(c, vec3(0.70, 0.30, 0.20), ware * 0.8);
+        } else if cafe || k >= 0.90 { // 계산대
+            let on = stripe(q.x, size.x * 0.14, size.x * 0.86, e) * f32(i == 2); c = mix(c, select(vec3(0.80), wood * 0.8, cafe) * (0.8 + 0.2 * step(0.06, fract(q.x / 0.7))), on * stripe(q.y, 0.0, 1.0, e)); c = mix(c, vec3(0.86, 0.85, 0.82), on * stripe(q.y, 1.0, 1.05, e));
+            c = mix(c, vec3(0.05), on * stripe(abs(q.x - size.x * 0.62), -1.0, 0.17, e) * stripe(q.y, 1.05, 1.33, e));
+        }
+        if cafe || (food && r.y > 0.4) { // 매단 등
+            let u = q.x / 1.1; let x = (fract(u) - 0.5) * 1.1; let l = length(vec2(x, (q.y - 2.22) * 1.3)); c = mix(c, vec3(0.03), stripe(abs(x), -1.0, 0.008, e) * stripe(q.y, 2.22, 3.2, e)); let on = smoothstep(0.12 + e, 0.12 - e, l); c = mix(c, vec3(1.0, 0.82, 0.55), on); lum = mix(lum, 5.0, on); lum += 0.5 * exp(-l * 3.0);
+        }
+    }
+    return vec4(c, lum);
 }
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
@@ -128,6 +168,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let pack = vin.uv_b.x; let id = i32(floor(pack + 1e-4));
     var st = style(select(id, 37 + raw - 14, special));
     if st.pat == 5 && v / max(vin.uv_b.y, 1.0) > 0.711 { st.pat = 1; st.x0 = 0.03; st.x1 = 0.97; st.y0 = 0.0; st.y1 = 1.0; st.dep = 0.08; st.s0 = 0.72; st.s1 = 0.99; st.acc = vec3(0.10, 0.13, 0.15); st.wall = vec3(0.42, 0.44, 0.45); st.glass = vec3(0.030, 0.050, 0.062); st.mirror = 0.6; }
+    // 주택 양식이어도 가게가 든 앞면 1층은 유리 가게로 (city.rs의 layout과 같은 규칙)
+    if part == 1 && st.gtype == 0 { st.gtype = 1; st.gf = 3.4; }
     var s = surf(st.wall, st.rough, N);
     let vert = abs(N.y) < 0.6;
     let grime = 0.86 + 0.22 * fbm(vec2(u * 0.35 + seed * 50.0, v * 0.07));
@@ -302,7 +344,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if lod < 0.6 && seen > 0.0 {
         var rs = size; if store { rs = vec2(size.x, 2.9); } let rm = room(q, rs, d, select(select(4.2, 7.0, store || office), 11.0, mode >= 2), r, office || store || mode >= 2);
         inside_ = rm.col; il = rm.light;
-        if store { inside_ = shelves(rm, rs, cc, r, max(fu, fv)); }
+        if store { let o = store_in(q, d, rm, rs, cc, r, max(fu, fv)); inside_ = o.rgb; il *= o.a; }
         if mode >= 2 { inside_ = mix(vec3(0.42, 0.38, 0.32), vec3(0.62, 0.60, 0.56), r.x) * select(1.0, 0.7, rm.face == 2); }
     }
     // 커튼·블라인드

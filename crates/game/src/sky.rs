@@ -133,7 +133,7 @@ fn setup(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>) {
     commands.insert_resource(Air { medium: h, haze: 1.6 });
     commands.spawn((
         Sun,
-        DirectionalLight { shadow_maps_enabled: true, illuminance: light_consts::lux::RAW_SUNLIGHT, shadow_depth_bias: 0.04, shadow_normal_bias: 1.6, ..default() },
+        DirectionalLight { shadow_maps_enabled: true, contact_shadows_enabled: true, illuminance: light_consts::lux::RAW_SUNLIGHT, shadow_depth_bias: 0.04, shadow_normal_bias: 1.6, ..default() },
         SunDisk::EARTH,
         CascadeShadowConfigBuilder { num_cascades: 4, minimum_distance: 0.3, maximum_distance: 900.0, first_cascade_far_bound: 16.0, overlap_proportion: 0.15 }.build(),
         Transform::default(),
