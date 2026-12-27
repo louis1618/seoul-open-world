@@ -76,7 +76,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     var N = normalize(vin.world_normal); if !front { N = -N; }
     let V = normalize(view.world_position - wp); let sc = unpack565(tag & 0xffffu); let paint = sc * sc; let second = select(vec3(0.75), vec3(0.03, 0.12, 0.36), ((tag >> 23u) & 1u) != 0u);
     let low = (tag & 0x10000u) != 0u; let brake = (tag & 0x20000u) != 0u; let bl = (tag & 0x40000u) != 0u; let br = (tag & 0x80000u) != 0u; let sign = (tag & 0x200000u) != 0u; let tick = step(0.45, fract(w.time * 1.45));
-    var s = surf(vec3(0.02), 0.5, N); let grime = fbm(wp.xy * 1.3 + wp.zz); var coat = 0.0; let lit = mix(6500.0, 190.0, w.night);
+    var s = surf(vec3(0.02), 0.5, N); let grime = fbm(wp.xy * 1.3 + wp.zz); var coat = 0.0; let lit = dim(6500.0, 190.0, w.night);
     switch m {
         case 0, 16: { s.base = select(paint, second, m == 16); s.rough = 0.42; s.metal = 0.25; coat = 1.0; }
         case 1: { s.base = vec3(0.012); s.rough = 0.16; coat = 0.6; }
@@ -86,20 +86,20 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         case 5: { s.base = vec3(0.008, 0.011, 0.013); s.rough = 0.05; s.refl = 0.65; s.glow = vec3(0.35, 0.40, 0.5) * 0.2 * w.lamps; }
         case 6: { s.base = vec3(0.036, 0.035, 0.034) * (0.85 + 0.3 * grime); s.rough = 0.72; s.occ = 0.6; }
         case 7: { s.base = vec3(0.34, 0.32, 0.29); s.rough = 0.8; s.occ = 0.6; }
-        case 8: { s.base = vec3(0.75, 0.78, 0.80); s.rough = 0.12; s.refl = 0.7; s.glow = vec3(1.0, 0.95, 0.86) * select(mix(2600.0, 60.0, w.night), mix(9000.0, 520.0, w.night), low); }
-        case 9: { s.base = vec3(0.32, 0.006, 0.006); s.rough = 0.15; s.glow = vec3(1.0, 0.03, 0.02) * (select(0.0, mix(1100.0, 42.0, w.night), low) + select(0.0, lit * 0.7, brake)); }
-        case 10: { s.base = vec3(0.30, 0.006, 0.006); s.rough = 0.15; s.glow = vec3(1.0, 0.03, 0.02) * (select(0.0, mix(600.0, 22.0, w.night), low) + select(0.0, lit * 1.4, brake)); }
+        case 8: { s.base = vec3(0.75, 0.78, 0.80); s.rough = 0.12; s.refl = 0.7; s.glow = vec3(1.0, 0.95, 0.86) * select(dim(2600.0, 60.0, w.night), dim(9000.0, 520.0, w.night), low); }
+        case 9: { s.base = vec3(0.32, 0.006, 0.006); s.rough = 0.15; s.glow = vec3(1.0, 0.03, 0.02) * (select(0.0, dim(1100.0, 42.0, w.night), low) + select(0.0, lit * 0.7, brake)); }
+        case 10: { s.base = vec3(0.30, 0.006, 0.006); s.rough = 0.15; s.glow = vec3(1.0, 0.03, 0.02) * (select(0.0, dim(600.0, 22.0, w.night), low) + select(0.0, lit * 1.4, brake)); }
         case 11, 12: { s.base = vec3(0.50, 0.17, 0.01); s.rough = 0.15; let on = select(br, bl, m == 11); s.glow = vec3(1.0, 0.36, 0.02) * select(0.0, lit * 1.5 * tick, on); }
         case 13: { // 번호판: 가상 번호. 영업용은 노란 바탕에 아·바·사
             let id = (((tag >> 24u) * 397u + (tag & 0xffffu)) * 2654435761u) >> 8u; let cab = (tag & 0x400000u) != 0u; let u = vin.uv; let ink = plate(u, id, cab);
             let edge = min(min(u.x, 1.0 - u.x) * 4.7, min(u.y, 1.0 - u.y)); s.base = select(vec3(0.72, 0.73, 0.72), vec3(0.78, 0.50, 0.03), cab);
             if !cab { s.base = mix(s.base, vec3(0.02, 0.09, 0.42), step(u.x, 0.075)); }
             s.base = mix(s.base, vec3(0.012), max(ink, 1.0 - smoothstep(0.025, 0.05, edge))); s.rough = 0.45; s.refl = 0.5; s.glow = s.base * select(0.0, 9.0, low) * w.night; }
-        case 14: { let c = screen(vin.uv, w); s.base = vec3(0.01); s.rough = 0.12; s.glow = c * mix(5200.0, 16.0, w.night); }
-        case 15: { s.base = select(vec3(0.72, 0.60, 0.16), vec3(0.78), false); s.rough = 0.4; s.glow = vec3(1.0, 0.78, 0.30) * select(0.0, mix(900.0, 34.0, w.night), sign || low); if vin.uv.x + vin.uv.y > 0.001 { let c = floor(vin.uv * vec2(56.0, 9.0)); let h = step(0.52, hash1(c + f32(tag >> 24u))) * step(1.0, c.y) * step(c.y, 7.0); s.base = vec3(0.02); s.glow = vec3(1.0, 0.62, 0.10) * h * mix(4200.0, 60.0, w.night); } }
+        case 14: { let c = screen(vin.uv, w); s.base = vec3(0.01); s.rough = 0.12; s.glow = c * dim(5200.0, 16.0, w.night); }
+        case 15: { s.base = select(vec3(0.72, 0.60, 0.16), vec3(0.78), false); s.rough = 0.4; s.glow = vec3(1.0, 0.78, 0.30) * select(0.0, dim(900.0, 34.0, w.night), sign || low); if vin.uv.x + vin.uv.y > 0.001 { let c = floor(vin.uv * vec2(56.0, 9.0)); let h = step(0.52, hash1(c + f32(tag >> 24u))) * step(1.0, c.y) * step(c.y, 7.0); s.base = vec3(0.02); s.glow = vec3(1.0, 0.62, 0.10) * h * dim(4200.0, 60.0, w.night); } }
         case 17: { s.base = vec3(0.78, 0.79, 0.80); s.rough = 0.35; coat = 0.6; }
         case 18: { s.base = vec3(0.20, 0.20, 0.21); s.rough = 0.35; s.metal = 0.8; }
-        case 20: { s.base = vec3(0.02); s.glow = vec3(0.65, 0.8, 1.0) * mix(500.0, 12.0, w.night); }
+        case 20: { s.base = vec3(0.02); s.glow = vec3(0.65, 0.8, 1.0) * dim(500.0, 12.0, w.night); }
         case 22: { let c = abs(fract(vin.uv.x) - 0.5); let o = step(c, 0.20) * step(0.14, vin.uv.y) * step(vin.uv.y, 0.86); s.base = mix(vec3(0.78, 0.79, 0.80), vec3(0.02, 0.03, 0.04), o); s.rough = mix(0.35, 0.08, o); s.glow = vec3(1.0, 0.86, 0.62) * o * 16.0 * w.lamps; }
         case 23: { s.base = vec3(0.45, 0.02, 0.015); s.rough = 0.35; coat = 0.6; }
         case 27: { // 여객기 동체 도색
@@ -109,7 +109,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             s.base = mix(s.base, vec3(0.008, 0.011, 0.013), gl); if gl > 0.5 { s.rough = 0.06; } let door = max(abs(abs(z + 14.6) - 0.42) - 0.0, 0.0); s.base *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.03 + ez, door)) * step(abs(y - 0.05), 0.95); }
         case 25: { // 진입각 지시등: 낮게 보면 빨강, 높게 보면 하양
             let to = view.world_position - wp; let e = degrees(atan2(to.y, max(length(to.xz), 1.0))); let k = f32(tag >> 24u);
-            s.base = vec3(0.05); s.glow = mix(vec3(1.0, 0.03, 0.02), vec3(1.0, 0.95, 0.85), smoothstep(-0.05, 0.05, e - (2.5 + k * 0.333))) * mix(60000.0, 900.0, w.night); }
+            s.base = vec3(0.05); s.glow = mix(vec3(1.0, 0.03, 0.02), vec3(1.0, 0.95, 0.85), smoothstep(-0.05, 0.05, e - (2.5 + k * 0.333))) * dim(60000.0, 900.0, w.night); }
         case 24: { s.base = vec3(0.36, 0.24, 0.13) * (0.8 + 0.4 * grime); s.rough = 0.8; }
         default: {}
     }

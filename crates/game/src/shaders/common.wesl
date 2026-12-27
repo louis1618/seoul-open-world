@@ -132,6 +132,8 @@ fn sky_at(w: World, d: vec3<f32>, r: f32) -> vec3<f32> {
     return mix(c, wall, smoothstep(top + soft, top - soft, d.y) * k);
 }
 // 빛 계산의 마지막 단계. 정점 색은 표식으로 쓰므로 엔진이 그 색으로 구한 차폐를 버리고 다시 구한다
+// 스스로 빛나는 것의 낮과 밤 밝기: 눈이 적응하는 것처럼 비율로 섞는다 (곧게 섞으면 해질녘에 하얗게 탄다)
+fn dim(day: f32, night: f32, n: f32) -> f32 { return day * pow(night / day, n); }
 fn finish(q0: PbrInput, vin: VertexOutput, w: World, occ: f32) -> FragmentOutput {
     var q = q0; var a = 1.0;
     @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { a = textureLoad(screen_space_ambient_occlusion_texture, vec2<i32>(vin.position.xy - view.viewport.xy), 0).r; }
