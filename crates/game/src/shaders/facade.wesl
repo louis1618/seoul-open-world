@@ -81,7 +81,7 @@ fn hanok(vin: VertexOutput, front: bool, w: World, N: vec3<f32>, part: i32, p: v
         s.base = c; s.occ = mix(1.0, 0.45, smoothstep(top - 1.3, top, v)) * mix(0.75, 1.0, smoothstep(0.0, 0.6, v)); let quiet = select(1.0, 0.20, palace); s.glow = (s.base * street_glow(w, v) * 0.8 + glow * quiet) * quiet;
     } else if part == 2 { // 합각: 전돌에 흰 줄눈, 가운데 꽃담 무늬
         let row = floor(v / 0.085); let q = vec2(u / 0.26 + 0.5 * (row % 2.0), v / 0.085); let j = clamp(band(q.x, 0.0, 0.07, f.x / 0.26) + band(q.y, 0.0, 0.18, f.y / 0.085), 0.0, 1.0); let r = length(vec2(u, v - 0.42));
-        s.base = mix(select(vec3(0.17, 0.165, 0.16), vec3(0.34, 0.12, 0.075), palace) * (0.8 + 0.35 * hash1(vec2(floor(q.x), row))), vec3(0.60, 0.58, 0.53), max(j * 0.75, step(abs(r - 0.20), 0.022))); s.occ = 0.7; s.glow = s.base * street_glow(w, 6.0) * 0.5;
+        s.base = mix(select(vec3(0.17, 0.165, 0.16), vec3(0.20, 0.085, 0.060), palace) * (0.8 + 0.35 * hash1(vec2(floor(q.x), row))), vec3(0.60, 0.58, 0.53), max(j * 0.45, step(abs(r - 0.20), 0.022))); s.occ = 0.7; s.glow = s.base * street_glow(w, 6.0) * 0.5;
     } else if part == 3 { // 기와: 둥근 수키와와 오목한 암키와
         let g = u / 0.30; let x = fract(g); let far = smoothstep(0.25, 0.7, f.x / 0.30); let on = band(g, 0.25, 0.75, f.x / 0.30); let row = band(v / 0.32, 0.0, 0.10, f.y / 0.32); let h = hash1(vec2(floor(g), floor(v / 0.32)));
         var c = vec3(0.150, 0.154, 0.160) * (0.78 + 0.40 * mix(h, 0.5, far)) * mix(0.55, 1.08, on) * (1.0 - 0.38 * row); c = mix(c, vec3(0.10, 0.115, 0.07), smoothstep(0.62, 0.85, fbm(gp * 0.7 + seed * 9.0)) * 0.45);
@@ -212,7 +212,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let rh = select(0.62, 1.4, raw == 19); let row = floor(v / rh); let rl = select(1.35, 2.6, raw == 19);
         let q = vec2(u / rl + 0.5 * (row % 2.0) + 0.3 * hash1(vec2(row, 7.0)), v / rh); let e = vec2(fu / rl, fv / rh); let h = hash1(vec2(floor(q.x), row));
         let joint = clamp(band(q.x, 0.0, 0.02, e.x) + band(q.y, 0.0, 0.04, e.y), 0.0, 1.0);
-        let slab_ = raw == 18 && part == 1; var c = select(vec3(0.42, 0.39, 0.345), vec3(0.56, 0.54, 0.50), raw == 19) * (0.80 + 0.32 * h) * grime * (1.0 - 0.45 * joint);
+        let slab_ = raw == 18 && part == 1; var c = select(mix(vec3(0.335, 0.325, 0.30) * mix(0.62, 1.0, smoothstep(0.24, 0.42, seed)), vec3(0.56, 0.525, 0.455), smoothstep(0.45, 0.92, seed)), vec3(0.56, 0.54, 0.50), raw == 19) * (0.80 + 0.32 * h) * grime * (1.0 - 0.45 * joint);
         if slab_ { let j2 = band(u / 2.4, 0.0, 0.008, fu / 2.4); c = vec3(0.43, 0.42, 0.395) * (0.55 + seed) * (0.90 + 0.14 * hash1(vec2(floor(u / 2.4), 3.0))) * grime * (1.0 - 0.4 * j2); }
         c *= mix(vec3(1.0), tex(5, vec2(u, v) * 0.35), 0.5);
         if raw == 19 { let wn_ = band(u / 6.4, 0.30, 0.70, fu / 6.4) * band((v - 4.0) / 5.6, 0.16, 0.86, fv / 5.6); c = mix(c, vec3(0.05, 0.055, 0.06), wn_); s.glow = vec3(1.0, 0.84, 0.6) * wn_ * 16.0 * w.night * step(0.5, h); }
@@ -225,7 +225,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             // 기와: 물매 방향으로 골이 진다
             let g = u / 0.30; let wx = fu / 0.30;
             let ridge = band(g, 0.22, 0.66, wx); let row = band(v / 0.34, 0.0, 0.12, fv / 0.34);
-            var c = pick(vec3(0.30, 0.13, 0.09), vec3(0.10, 0.12, 0.15), vec3(0.16, 0.20, 0.17), vec3(0.24, 0.11, 0.09), s2);
+            var c = pick(vec3(0.21, 0.105, 0.080), vec3(0.10, 0.12, 0.15), vec3(0.16, 0.20, 0.17), vec3(0.17, 0.10, 0.085), s2);
             c *= 0.62 + 0.55 * ridge; c *= 1.0 - row * 0.3; c *= 0.8 + 0.4 * fbm(gp * 0.8);
             s = surf(c, 0.72, N);
         } else {
@@ -318,8 +318,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if st.jx > 0.0 { joint = band((u + LL * 0.5) / st.jx, 0.0, 0.014 / st.jx, fu / st.jx); } if st.jy > 0.0 { joint = max(joint, band((v - gfh) / st.jy, 0.0, 0.014 / st.jy, fv / st.jy)); }
     let pj = vec2(floor((u + LL * 0.5) / max(st.jx, 0.5)), floor((v - gfh) / max(st.jy, 0.5))); if st.jx > 0.0 { wall *= 0.94 + 0.12 * mix(hash1(pj + seed * 40.0), 0.5, smoothstep(0.2, 0.8, fu / st.jx)); }
     if st.pat == 3 && part <= 1 { wall = mix(wall, st.acc * tone_, band(y, st.y1 + 0.01, 1.0, wy) * step(gfh, v)); }
-    if st.pat == 5 && v > gfh { let k = v / HH; let flip = seed > 0.5; let low = k < 0.40; let mid = k < 0.71; // 층층이 쌓은 상자: 짙은 청동, 구리빛
-        wall = select(vec3(0.050, 0.040, 0.036), st.acc, select(!low, low, flip)) * tone_ * (0.9 + 0.2 * hash1(pj)); wmetal = 0.45; wall *= 1.0 - 0.8 * (stripe(k, 0.398, 0.404, fv / HH) + stripe(k, 0.708, 0.714, fv / HH)); }
+    if st.pat == 5 && v > gfh { let k = v / HH; let low = k < 0.37; let mid = k < 0.71; // 층층이 쌓은 상자: 짙은 청동, 구리빛
+        wall = select(st.acc, st.wall, low) * tone_ * (0.9 + 0.2 * hash1(pj)); wmetal = 0.45; wall *= 1.0 - 0.8 * (stripe(k, 0.368, 0.374, fv / HH) + stripe(k, 0.708, 0.714, fv / HH)); }
     let grit = fbm(vec2(u * 0.35 + seed * 50.0, v * 0.08)); let run = fbm(vec2(u * 5.0 + seed * 30.0, v * 0.22)); let old = (1.0 - clean) * mix(0.35, 1.0, s2);
     var dirt = 0.22 * grit * old; let dt = max(HH + 0.9 - v, 0.0);
     dirt += old * 0.42 * smoothstep(0.42, 0.72, run) * exp(-dt / 3.2);

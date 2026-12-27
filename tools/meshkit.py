@@ -79,8 +79,11 @@ def shade(vi, other=(), rays=48, lift=.0025, bounce=.30, back=False):
     for a, b in other: V.append(a[:, :3].astype(float)); F.append(b.reshape(-1, 3).astype(np.int64)+n); n += len(a)
     ray = RayMeshIntersector(trimesh.Trimesh(np.concatenate(V), np.concatenate(F), process=False)); P = v[:, :3].astype(float); N = v[:, 3:6].astype(float); r = np.random.default_rng(4)
     g = (np.arange(rays)+.5)/rays; ph = np.arange(rays)*2.399963; sn = np.sqrt(g); L = np.c_[sn*np.cos(ph), sn*np.sin(ph), np.sqrt(1-g)]; a = np.where(np.abs(N[:, :1]) < .9, [[1., 0, 0]], [[0, 1., 0]]); t = np.cross(a, N); t /= np.linalg.norm(t, axis=1, keepdims=True)+1e-9; b = np.cross(N, t); rot = r.random(len(v))*6.2832; c_, s_ = np.cos(rot)[:, None], np.sin(rot)[:, None]; t, b = t*c_+b*s_, b*c_-t*s_
+    # 맞물린 상자는 모서리가 옆 상자 속에 들어 있다: 재는 자리를 가장 큰 이웃 삼각형 안쪽으로 조금 옮긴다
+    T = i.reshape(-1, 3); C = P[T].mean(1); area = np.linalg.norm(np.cross(P[T[:, 1]]-P[T[:, 0]], P[T[:, 2]]-P[T[:, 0]]), axis=1); o = np.argsort(area); best = np.full(len(v), -1); best[T[o].ravel()] = np.repeat(o, 3)
+    D = np.where(best[:, None] >= 0, C[best]-P, 0.0); ln = np.linalg.norm(D, axis=1, keepdims=True); O = P+D*np.minimum(.15, .06/(ln+1e-9))
     hit = np.zeros(len(v))
-    for l in L: hit += ray.intersects_any(P+N*lift, t*l[0]+b*l[1]+N*l[2])
+    for l in L: hit += ray.intersects_any(O+N*lift, t*l[0]+b*l[1]+N*l[2])
     o = 1-hit/rays; key = np.unique(np.round(np.c_[P*400, N*4]).astype(np.int64), axis=0, return_inverse=True)[1].ravel(); k = np.bincount(key, o)/np.bincount(key); q = key[i.reshape(-1, 3)]; A = np.concatenate([q[:, [0, 1]], q[:, [1, 2]], q[:, [2, 0]]]); A = np.concatenate([A, A[:, ::-1]])   # 이웃과 섞어 알갱이를 없앤다
     for _ in range(2): d = np.bincount(A[:, 0], minlength=len(k)); m = np.bincount(A[:, 0], k[A[:, 1]], minlength=len(k))/np.maximum(d, 1); k = np.where(d > 0, .45*k+.55*m, k)
     o = k[key]; o = o/(1-bounce*(1-o)); return np.c_[v[:, :9], np.round(o*255)].astype(np.float32), i

@@ -3,7 +3,7 @@
 
 지도
 
-1. 길, 건물, 시설, 토지 이용, 물길
+1. 길, 건물, 시설, 토지 이용, 물길, 담장과 성곽, 지하철 출입구, 정류장, 가게 이름
    © OpenStreetMap 기여자, Open Database License(ODbL) 1.0
    https://www.openstreetmap.org/copyright   https://opendatacommons.org/licenses/odbl/1-0/
    Overture Maps Foundation 2026-12-16.0 배포판을 거쳐 받았습니다.  https://overturemaps.org
@@ -16,6 +16,8 @@
 3. 토지 피복
    ESA WorldCover, CC BY 4.0. © ESA WorldCover project. Contains modified Copernicus Sentinel data processed by
    ESA WorldCover consortium. (Overture Maps를 거쳐 받음, 고쳐 씀)
+
+   가게와 기관의 이름, 자리: Overture Maps의 Places 자료 (CDLA Permissive 2.0, https://cdla.dev/permissive-2-0/)
 
 4. 행정 구역 이름 일부
    Esri Community Maps, CC BY 4.0 (Overture Maps를 거쳐 받음)
@@ -40,20 +42,36 @@
 
 7. 바닥과 벽 재질 (assets/textures)
    Poly Haven, CC0 1.0   https://polyhaven.com
-   asphalt_02, asphalt_04, brick_4, brick_pavement_02, brick_wall_10, brown_mud_leaves_01, brushed_concrete,
-   clay_roof_tiles, clean_asphalt, coast_sand_01, concrete_floor_02, concrete_pavers, concrete_pavers_02,
-   concrete_wall_006, forest_leaves_03, grass_ground, grey_roof_tiles_02, interlocking_concrete_pavers,
-   leafy_grass, park_dirt, red_brick_03, sparse_grass
+   clean_asphalt, asphalt_02, concrete_pavers, leafy_grass, forest_leaves_03, coast_sand_01, brushed_concrete,
+   red_brick_03, concrete_floor_02, long_white_tiles, concrete_wall_007, leather_white, rough_linen,
+   dirty_carpet, snow_02   (화강석 한 장은 직접 만들었습니다)
 
 8. 글꼴 (assets/fonts)
    Pretendard, Copyright (c) 2021 Kil Hyung-jin, SIL Open Font License 1.1 (assets/fonts/LICENSE.txt)
+   간판과 비문, 계기판 글자 그림(assets/textures/glyphs.png)은 아래 글꼴로 그렸습니다. 모두 SIL Open Font License 1.1입니다.
+   Black Han Sans (Copyright 2015 The Black Han Sans Project Authors)
+   Do Hyeon (Copyright 2018 The Do Hyeon Project Authors)
+   Nanum Myeongjo (Copyright (c) 2010, NHN Corporation)
+   LXGW WenKai TC (Copyright 2024 The LXGW WenKai Project Authors)   한자 현판과 비문
+
+9. 보고 만든 사진
+   실제 거리의 사진은 위키미디어 공용에서 찾아 모양과 색을 맞추는 데만 썼습니다. 사진은 게임에 들어 있지 않습니다.
+   한 장 한 장의 저작자와 사용 조건, 사진을 구하지 못한 곳은 '참고 사진.txt'에 있습니다.
 
 
 직접 만든 것
 
-차, 버스, 트럭, 오토바이, 비행기, 여객기, 공항 차량, 나무, 한옥, 랜드마크 모양, 간판, 번호판, 아이콘,
+차와 비행기의 겉과 속, 버스, 오토바이, 따릉이, 동상, 궁궐 문, 한옥, 나무, 거리 시설, 간판, 번호판, 아이콘,
 화면 디자인, 엔진·바퀴·바람·비·도시 소리와 음악은 이 게임을 위해 코드로 만들었습니다.
-차종, 항공사, 가게 이름은 모두 지어낸 것이며 실제 상표나 사람과 관계없습니다.
+차종과 항공사 이름, 번호판은 지어낸 것입니다.
+
+
+이름과 상표
+
+건물과 가게의 이름은 실제 이름을 글자와 색으로만 적었고, 상표 그림(로고)은 쓰지 않았습니다. 이름을 모르는 가게에는
+'약국', '분식'처럼 업종만 적었습니다. 이름과 상표의 권리는 각 주인에게 있으며, 이 게임은 그 주인들과 관계가 없습니다.
+동상과 건축물에도 만든 이의 권리가 있을 수 있습니다. 혼자 즐기는 것이 아니라 널리 퍼뜨리거나 팔려면 상표와
+저작권을 먼저 확인하시기 바랍니다.
 
 
 프로그램

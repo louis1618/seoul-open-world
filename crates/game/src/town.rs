@@ -285,7 +285,7 @@ fn paint(v: &Auto) -> u16 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<CamState>, models: Res<Models>, folks: Res<People>, st: Res<WorldState>, clim: Res<Climate>, mut town: ResMut<Town>, mut tf: Query<&mut Transform, Without<Body>>, mut body: Query<&mut Body>, mut mesh: Query<(&mut Mesh3d, &mut MeshTag)>, mut last: Local<(bool, f32)>) {
+fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<CamState>, models: Res<Models>, folks: Res<People>, st: Res<WorldState>, mut town: ResMut<Town>, mut tf: Query<&mut Transform, Without<Body>>, mut body: Query<&mut Body>, mut mesh: Query<(&mut Mesh3d, &mut MeshTag)>, mut last: Local<(bool, f32)>) {
     let town = &mut *town;
     let lit = st.lamps > 0.05 || st.rain > 0.4;
     // 한순간에 모두 켜지지 않고 차마다 조금씩 다르게

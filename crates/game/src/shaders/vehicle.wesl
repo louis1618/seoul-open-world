@@ -137,9 +137,9 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let edge = min(min(u.x, 1.0 - u.x) * 4.7, min(u.y, 1.0 - u.y)); s.base = select(vec3(0.72, 0.73, 0.72), vec3(0.78, 0.50, 0.03), cab);
             if !cab { s.base = mix(s.base, vec3(0.02, 0.09, 0.42), step(u.x, 0.075)); }
             s.base = mix(s.base, vec3(0.012), max(ink, 1.0 - smoothstep(0.025, 0.05, edge))); s.rough = 0.45; s.refl = 0.5; s.glow = s.base * select(0.0, 9.0, low) * w.night; }
-        case 14: { let c = screen(vin.uv, w, tag); s.base = vec3(0.006); s.rough = 0.20; s.glow = c * dim(5200.0, 15.0, w.night); }
+        case 14: { let c = screen(vin.uv, w, tag); s.base = vec3(0.006); s.rough = 0.20; s.glow = c * dim(9500.0, 15.0, w.night); }
         case 28, 29, 36, 38: { // 부드러운 대시보드, 검은 가죽, 갈색 가죽, 좌석 가죽
-            let t = select(vin.uv * 3.4, vin.uv * 5.0, m == 28); let fade = 1.0 - smoothstep(0.004, 0.02, grain); let b = bump(11, t); let g = tex(11, t); var c = vec3(0.021, 0.021, 0.023); if m == 29 { c = vec3(0.017, 0.016, 0.016); } if m == 36 { c = vec3(0.115, 0.066, 0.040); } if m == 38 { c = vec3(0.150, 0.088, 0.054); }
+            let t = select(vin.uv * 3.4, vin.uv * 5.0, m == 28); let fade = 1.0 - smoothstep(0.004, 0.02, grain); let b = bump(11, t); let g = tex(11, t); var c = vec3(0.032, 0.032, 0.034); if m == 29 { c = vec3(0.025, 0.024, 0.024); } if m == 36 { c = vec3(0.115, 0.066, 0.040); } if m == 38 { c = vec3(0.150, 0.088, 0.054); }
             s.base = c * mix(1.0, clamp(g.r, 0.5, 1.4), 0.55 * fade); s.rough = select(0.50, 0.66, m == 28) + 0.10 * (b.z - 0.5); s.refl = 0.42; s.n = relief(N, wp, vin.uv, b.xy, 0.55 * fade); }
         case 30: { let b = bump(12, vin.uv * 5.0); let g = tex(12, vin.uv * 5.0); s.base = vec3(0.46, 0.44, 0.41) * mix(1.0, clamp(g.r, 0.6, 1.3), 0.5); s.rough = 0.95; s.refl = 0.2; s.n = relief(N, wp, vin.uv, b.xy, 0.4); }
         case 31: { let b = bump(13, vin.uv * 2.4); let g = tex(13, vin.uv * 2.4); s.base = vec3(0.020, 0.020, 0.022) * clamp(g.r, 0.4, 1.8); s.rough = 1.0; s.refl = 0.1; s.n = relief(N, wp, vin.uv, b.xy, 0.7); }
@@ -172,7 +172,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let up = N.y; s.glow += (s.base + 0.004) * street_glow(w, 2.5) * (0.35 + 0.65 * max(up, 0.0)) * select(1.0, 0.25, m == 6 || m == 7) * select(1.0, 0.55, inside) * shut; s.occ = shut;
     if inside { // 창으로 든 빛은 실내에서 여러 번 되비쳐 그늘까지 밝힌다. 밤에는 가로등빛과 은은한 실내등이 든다
         let bright = vin.color.b < 0.9; s.occ = pow(shut, select(0.75, 0.55, bright)); let soft = select(0.16 + 0.84 * shut, (0.34 + 0.66 * shut) * 1.7, bright); let day = w.sun * vec3(1.0, 0.96, 0.90) * 0.030 + w.amb * 0.55;
-        s.glow += s.base * (1.0 - 0.5 * s.metal) * soft * (day * (1.0 - w.night) * 0.55 + vec3(1.0, 0.85, 0.66) * 6.0 * w.lamps); }
+        s.glow += s.base * (1.0 - 0.5 * s.metal) * soft * (day * (1.0 - w.night) * 1.5 + vec3(1.0, 0.85, 0.66) * 6.0 * w.lamps); }
     if m != 6 && m != 7 && m != 14 && m != 20 && !inside { let q = weather(s, w, gp, up, -1.0, N); let keep = s.rough; s = q; if coat > 0.0 || m == 5 { s.rough = mix(min(keep, 0.33), 0.75, w.snow * step(0.7, up)); } }
     var q = pbr_input_from_standard_material(vin, front);
     q.material.base_color = vec4(max(s.base, vec3(0.0)), alpha); q.material.perceptual_roughness = clamp(s.rough, 0.045, 1.0); q.material.metallic = s.metal; q.material.reflectance = vec3(s.refl); q.material.emissive = vec4(s.glow, 1.0);

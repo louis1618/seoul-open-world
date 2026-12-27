@@ -46,6 +46,12 @@ pub fn patch(w: &World, t: &mut TileData) {
     }
     // 고종 즉위 40년 칭경기념비전: 단청을 칠한 한 칸짜리 전각
     if let Some(p) = here(t, PAVILION[0], PAVILION[1]) {
+        for (k, v) in t.cover.iter_mut().enumerate() {
+            let q = [(k % 256) as f32 * 2.0 + 1.0, (k / 256) as f32 * 2.0 + 1.0];
+            if len(sub(q, p)) < 17.0 && *v & 160 == 0 {
+                *v = 6;
+            }
+        }
         t.buildings.retain(|b| !(b.kind == 12 && len(sub(obb(&b.pts).0, p)) < 6.0));
         if let Some(b) = t.buildings.iter_mut().find(|b| len(sub(obb(&b.pts).0, p)) < 6.0 && b.height < 10.0) {
             b.kind = 9;
@@ -121,7 +127,7 @@ pub fn build(t: &TileData, m: &mut CityMesh) {
             let e = add(q, mul(n, if s < 2 { 1.3 } else { -1.3 }));
             w.block2([p[0] + e[0], y + 0.10, p[1] + e[1]], n, 1.1, 0.11, 0.24, c(0.3, 2.0), c(0.3, 2.0), true);
         }
-        let k = crate::landmarks::pavilion();
+        let k = crate::palace::pavilion();
         w.append(&k.solid.moved([p[0], y, p[1]]));
         // 남쪽의 홍예문
         for k in [-1.0f32, 1.0] {
@@ -148,21 +154,50 @@ pub fn scene(c: &Ctx, m: &mut PropMesh) {
             c.take(add(p, [(a % 3) as f32 * 5.0 - 5.0, (a / 3) as f32 * 5.0 - 5.0]), 3.4);
         }
         if id == "yi" {
-            for (i, ch) in "충무공이순신장군상".chars().enumerate() {
-                signs::letters(&mut m.letters, g, south(add(p, [0.0, 2.02 - i as f32 * 0.004]), y + 9.7 - i as f32 * 0.62), 0.50, &ch.to_string(), black(11), 0.0, 1);
+            for (i, ch) in "忠武公李舜臣將軍像".chars().enumerate() {
+                signs::letters(&mut m.letters, g, south(add(p, [0.0, 1.735 + i as f32 * 0.0190]), y + 10.1 - i as f32 * 0.66), 0.60, &ch.to_string(), black(11), 0.0, 1);
             }
         } else {
-            signs::letters(&mut m.letters, g, south(add(p, [0.0, 5.62]), y + 2.35), 1.15, "세종대왕", black(1), 0.0, 1);
+            signs::letters(&mut m.letters, g, south(add(p, [0.0, 5.62]), y + 2.35), 1.05, "세 종 대 왕", black(1), 0.0, 1);
         }
     }
     if let Some(p) = here(c.t, PAVILION[0], PAVILION[1]) {
         let y = c.t.buildings.iter().find(|b| b.kind == 9 && len(sub(obb(&b.pts).0, p)) < 3.0).map_or(28.0, |b| b.base);
-        m.solid.append(&crate::landmarks::pavilion().prop.moved([p[0], y, p[1]]));
+        m.solid.append(&crate::palace::pavilion().prop.moved([p[0], y, p[1]]));
         let f = signs::Face { at: [p[0], y + 4.05, p[1] + 5.1], right: [1.0, 0.0], out: [0.0, 1.0] };
-        signs::plate(&mut m.signs, g, f, 2.2, 0.72, 0.08, 0.5, "기념비전", signs::Ink { bg: [24, 26, 30], ink: 5, font: 3, glow: signs::DARK, seed: 0.3 });
+        signs::plate(&mut m.signs, g, f, 2.2, 0.80, 0.08, 0.58, "殿碑念紀", signs::Ink { bg: [24, 26, 30], ink: 5, font: 3, glow: signs::DARK, seed: 0.3 });
+    }
+    // 궁궐과 도성 문의 현판 (오른쪽에서 왼쪽으로 읽는다)
+    for l in c.w.meta.landmarks.iter().filter(|l| (10..=12).contains(&l.id)) {
+        let Some(p) = here(c.t, l.x, l.z) else { continue };
+        let (o, h) = crate::palace::plaque(l.id);
+        let d = norm(sub(l.rect[1], l.rect[0]));
+        let mut out = if len(sub(l.rect[1], l.rect[0])) > len(sub(l.rect[2], l.rect[1])) { right(d) } else { d };
+        if dot(out, if l.id == 12 { [1.0, 0.0] } else { [0.0, 1.0] }) < 0.0 {
+            out = mul(out, -1.0);
+        }
+        let q = add(p, mul(out, o));
+        let f = |dx: f32, dy: f32, k: f32| { let r = [out[1], -out[0]]; let q = add(add(q, mul(r, dx)), mul(out, k)); signs::Face { at: [q[0], l.y + h + dy, q[1]], right: r, out } };
+        let ink = |bg: [u8; 3], i: u8| signs::Ink { bg, ink: i, font: 3, glow: signs::DARK, seed: 0.3 };
+        let board = |m: &mut PropMesh, w: f32, t: f32| {
+            signs::plate(&mut m.signs, g, f(0.0, 0.0, 0.0), w, t, 0.10, 0.1, "", ink([62, 24, 20], 0));
+            signs::plate(&mut m.signs, g, f(0.0, 0.0, 0.08), w - 0.30, t - 0.30, 0.05, 0.1, "", ink([16, 17, 20], 0));
+        };
+        if l.id == 10 {
+            board(m, 4.3, 1.5);
+            for (i, ch) in ["門", "化", "光"].iter().enumerate() {
+                signs::letters(&mut m.letters, g, f(i as f32 * 1.26 - 1.26, 0.0, 0.12), 1.02, ch, signs::Ink { bg: [0; 3], ink: 5, ..ink([0; 3], 5) }, 0.0, 1);
+            }
+        } else {
+            let t: &[(&str, f32, f32)] = if l.id == 11 { &[("崇", 0.0, 0.78), ("禮", 0.0, 0.0), ("門", 0.0, -0.78)] } else { &[("興", 0.42, 0.42), ("仁", 0.42, -0.42), ("之", -0.42, 0.42), ("門", -0.42, -0.42)] };
+            board(m, if l.id == 11 { 1.15 } else { 2.0 }, if l.id == 11 { 2.7 } else { 2.0 });
+            for (ch, x, y) in t {
+                signs::letters(&mut m.letters, g, f(*x, *y, 0.12), 0.72, ch, ink([0; 3], 0), 0.0, 1);
+            }
+        }
     }
     // 건물 벽의 대형 전광판: 빛깔이 흐르는 화면 (실제 광고는 싣지 않는다)
-    for (x, z, out, y, w, h) in [(4692.6f32, -4885.5f32, [-1.0f32, 0.0f32], 22.0f32, 16.0f32, 26.0f32), (4684.4, -5196.0, [-1.0, 0.0], 14.0, 34.0, 22.0), (4627.0, -4727.0, [0.0, -1.0], 24.0, 14.0, 22.0)] {
+    for (x, z, out, y, w, h) in [(4699.0f32, -4921.0f32, [-1.0f32, 0.0f32], 25.0f32, 27.0f32, 15.0f32), (4696.6, -5180.0, [-1.0, 0.0], 20.0, 27.0, 15.0), (4607.5, -4774.0, [0.0, -1.0], 20.0, 12.0, 20.0)] {
         let Some(p) = here(c.t, x, z) else { continue };
         let r = [out[1], -out[0]];
         let y = c.y(p) + y;

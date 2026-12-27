@@ -94,7 +94,7 @@ pub fn build(w: &World, t: &TileData, lod: u8) -> RoadMesh {
     let step = [4.0, 16.0, 40.0][lod as usize];
     let maxk = [10, 10, 3][lod as usize];
     let extra = [0.0, 0.10, 0.5][lod as usize];
-    let ribs: Vec<Option<Vec<Rib>>> = t.edges.iter().map(|e| (e.k <= maxk && (lod < 2 || e.k != 9)).then(|| ribbon(w, o, e, step))).collect();
+    let ribs: Vec<Option<Vec<Rib>>> = t.edges.iter().map(|e| (!e.low() && e.k <= maxk && (lod < 2 || e.k != 9)).then(|| ribbon(w, o, e, step))).collect();
     for (i, e) in t.edges.iter().enumerate() {
         let Some(rb) = &ribs[i] else { continue };
         if rb.len() < 2 {
@@ -111,9 +111,14 @@ pub fn build(w: &World, t: &TileData, lod: u8) -> RoadMesh {
                 crossing(w, o, p, &mut r.road);
             }
         }
+        let mut s = MeshBuf::default();
         for p in &t.sidewalks {
-            sidewalk(w, t, o, p, &mut r.road);
+            sidewalk(w, t, o, p, &mut s);
         }
+        if let Some(b) = w.brook.as_ref().filter(|_| crate::brook::near(t)) {
+            b.carve(o, &mut s);
+        }
+        r.road.append(&s);
         for e in t.exits.iter().filter(|e| e.hole) {
             r.road.cut(e.p, e.d, crate::street::HOLE[0], crate::street::HOLE[1]);
         }
@@ -125,6 +130,7 @@ pub fn build(w: &World, t: &TileData, lod: u8) -> RoadMesh {
         let y = |p: V2| if q.sloped { w.height(o[0] + p[0], o[1] + p[1]) + 0.12 } else { q.level };
         r.water.polygon(&q.poly.rings, y, [1.0; 4]);
     }
+    crate::brook::floor(w, t, &mut r, if t.tx > 17 { 3 } else { lod });
     for (p, uv) in r.water.pos.iter().zip(r.water.uv.iter_mut()) {
         *uv = [p[0] + o[0], p[2] + o[1]];
     }

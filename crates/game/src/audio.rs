@@ -45,6 +45,9 @@ struct Near {
     station: f32,
     walls: f32,
     road: f32,
+    /// 스피커를 켠 가게: 크기와 자리
+    shop: (f32, Vec3),
+    fan: f32,
 }
 #[derive(Resource, Default)]
 struct Sound {
@@ -57,6 +60,9 @@ struct Sound {
     skid: f32,
     /// 녹음: 시험용으로 놀이 소리를 파일에 남길 때 쓴다
     ids: [u32; PASS],
+    /// 달리던 버스 (서면 공기 빼는 소리가 난다)
+    bus: Vec<(u32, bool)>,
+    bell: f32,
 }
 pub struct SoundPlugin;
 impl Plugin for SoundPlugin {
@@ -108,6 +114,27 @@ fn survey(time: Res<Time>, cam: Res<CamState>, col: Res<Col>, tiles: Res<Tiles>,
         }
     }
     n.trees = (n.trees + green).min(1.0);
+    // 열 가게 가운데 하나쯤은 문 앞에 노래를 틀어 둔다
+    for (x, z) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let k = (key.0 + x, key.1 + z);
+        let Some(t) = tiles.0.get(&k) else { continue };
+        let o = Vec2::new(k.0 as f32 * 512.0, k.1 as f32 * 512.0);
+        for b in &t.buildings {
+            let Some(q) = b.pts.first() else { continue };
+            let at = o + Vec2::new(q[0], q[1]);
+            let d = at.distance(Vec2::new(e.x, e.z));
+            if d > 60.0 {
+                continue;
+            }
+            n.fan = n.fan.max((1.0 - d / 26.0).max(0.0) * (b.floors < 9 && b.kind <= 1 || b.kind == 5) as i32 as f32);
+            if b.shops.len() >= 2 && b.seed % 7 == 3 {
+                let g = (1.0 - d / 60.0).powi(2);
+                if g > n.shop.0 {
+                    n.shop = (g, Vec3::new(at.x, b.base + 2.2, at.y));
+                }
+            }
+        }
+    }
     // 벽에 둘러싸인 골목일수록 소리가 울린다
     let mut hit = 0;
     for k in 0..8 {
@@ -160,6 +187,10 @@ fn send(time: Res<Time>, mut p: ResMut<Player>, cam: Res<CamState>, ui: Res<Ui>,
     if clim.season != 3 || day > 0.5 {
         a.birds = n.trees * clear * day * [1.0, 0.45, 0.7, 0.35][clim.season.min(3)];
     }
+    let open = smooth(clim.hour, 9.6, 10.6) * (1.0 - smooth(clim.hour, 22.0, 23.0));
+    a.shop = n.shop.0 * open * low * low * 0.9;
+    a.shop_pan = (n.shop.1 - eye.as_vec3()).normalize_or_zero().dot(right) * 0.8;
+    a.fan = n.fan * low * low * [0.35, 1.0, 0.35, 0.6][clim.season.min(3)];
     a.subway = n.station * low * low * (clim.hour > 5.4 || clim.hour < 0.6) as i32 as f32;
     // 초록불이 켜진 가장 가까운 횡단보도
     let mut best = 38.0f32;
@@ -238,10 +269,34 @@ fn send(time: Res<Time>, mut p: ResMut<Player>, cam: Res<CamState>, ui: Res<Ui>,
             let vel = Vec3::new(v.yaw.sin(), 0.0, -v.yaw.cos()) * v.v;
             let big = matches!(v.kind, seoul_sim::traffic::Kind::Bus | seoul_sim::traffic::Kind::Truck) as i32 as f32;
             let g = (6.0 / (d + 2.0)).min(1.0) * (1.0 - d / 130.0).max(0.0) * (0.75 + 0.35 * big);
-            (g, Pass { id: v.id + 1, gain: g, pan: u.dot(right), shift: (1.0 - (vel - mine).dot(u) / 340.0).clamp(0.7, 1.4), speed: v.v, big, horn: v.horn as i32 as f32 })
+            (g, Pass { id: v.id + 1, gain: g, pan: u.dot(right), shift: (1.0 - (vel - mine).dot(u) / 340.0).clamp(0.7, 1.4), speed: v.v, big, horn: v.horn as i32 as f32, bike: (v.kind == seoul_sim::traffic::Kind::Bike) as i32 as f32 })
         })
         .filter(|v| v.0 > 0.01)
         .collect();
+    // 막 선 버스의 공기 빼는 소리
+    let mut now = vec![];
+    for v in town.traffic.list.iter().filter(|v| v.kind == seoul_sim::traffic::Kind::Bus) {
+        let d = v.pos.distance(ear);
+        if d > 60.0 {
+            continue;
+        }
+        let was = s.bus.iter().find(|b| b.0 == v.id).is_some_and(|b| b.1);
+        let moving = if was { v.v > 0.25 } else { v.v > 2.5 };
+        if was && !moving && play {
+            s.link.hit(Hit::Air((8.0 / (d + 4.0)).min(1.0), ((v.pos - ear) / d.max(1.0)).dot(right)));
+        }
+        now.push((v.id, moving));
+    }
+    s.bus = now;
+    // 멀지 않은 곳의 따릉이 종
+    s.bell -= time.delta_secs();
+    if s.bell < 0.0 {
+        let r = (clim.clock * 7.31).fract() as f32;
+        s.bell = 25.0 + 60.0 * r;
+        if play && a.crowd > 0.12 && day > 0.5 && rain < 0.2 && snow < 0.2 && p.mode == Mode::Walk {
+            s.link.hit(Hit::Bell(0.20 + 0.35 * r, r * 1.6 - 0.8));
+        }
+    }
     list.sort_by(|a, b| b.0.total_cmp(&a.0));
     list.truncate(PASS);
     let mut free: Vec<Pass> = vec![];

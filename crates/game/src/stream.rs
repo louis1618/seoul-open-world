@@ -224,6 +224,10 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
             ground.cut(e.p, e.d, seoul_world::street::HOLE[0], seoul_world::street::HOLE[1]);
         }
     }
+    if lod < 3 && seoul_world::brook::near(&t) && let Some(b) = &w.brook {
+        b.carve(t.origin(), &mut ground);
+        seoul_world::brook::soil(w, &t, &mut ground);
+    }
     let ground = to_mesh(ground);
     let mut b = Built { ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, leaf: None, wire: None, glow: None, beacon: None, cover: None, inst: vec![], lamps: vec![], tile: None, collider: None, edges: vec![] };
     if lod == 3 {

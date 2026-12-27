@@ -102,25 +102,34 @@ impl MeshBuf {
     }
     /// 위에서 본 네모(가운데 c, 방향 d, 반크기 hx·hz) 안을 도려낸다.
     pub fn cut(&mut self, c: V2, d: V2, hx: f32, hz: f32) {
+        let r = right(d);
+        self.cut_by([(d, dot(c, d) + hx), (mul(d, -1.0), hx - dot(c, d)), (r, dot(c, r) + hz), (mul(r, -1.0), hz - dot(c, r))]);
+    }
+    /// 볼록한 네모 안을 도려낸다.
+    pub fn cut4(&mut self, q: [V2; 4]) {
+        let s = area(&q).signum();
+        self.cut_by(std::array::from_fn(|i| {
+            let d = norm(sub(q[(i + 1) % 4], q[i]));
+            let n = mul([d[1], -d[0]], s);
+            (n, dot(q[i], n))
+        }));
+    }
+    /// 네 반평면(바깥을 보는 법선 n, n·p의 한계)에 모두 드는 곳을 도려낸다.
+    fn cut_by(&mut self, k: [(V2, f32); 4]) {
         #[derive(Clone, Copy)]
         struct P {
             f: [f32; 14],
             id: Option<u32>,
         }
-        let r = right(d);
         let two = !self.uv1.is_empty();
-        let side = |f: &[f32; 14], k: usize| {
-            let q = [f[0] - c[0], f[2] - c[1]];
-            match k {
-                0 => dot(q, d) - hx,
-                1 => -dot(q, d) - hx,
-                2 => dot(q, r) - hz,
-                _ => -dot(q, r) - hz,
-            }
-        };
+        let side = |f: &[f32; 14], i: usize| dot([f[0], f[2]], k[i].0) - k[i].1;
         let idx = std::mem::take(&mut self.idx);
         let mut out = Vec::with_capacity(idx.len());
         for t in idx.chunks_exact(3) {
+            if (0..4).any(|i| t.iter().all(|v| { let p = self.pos[*v as usize]; dot([p[0], p[2]], k[i].0) - k[i].1 >= -1e-4 })) {
+                out.extend_from_slice(t);
+                continue;
+            }
             let get = |i: u32| {
                 let j = i as usize;
                 let (p, n, u, c) = (self.pos[j], self.nor[j], self.uv[j], self.col[j]);
@@ -128,10 +137,6 @@ impl MeshBuf {
                 P { f: [p[0], p[1], p[2], n[0], n[1], n[2], u[0], u[1], v[0], v[1], c[0], c[1], c[2], c[3]], id: Some(i) }
             };
             let mut poly: Vec<P> = t.iter().map(|i| get(*i)).collect();
-            if (0..4).any(|k| poly.iter().all(|v| side(&v.f, k) >= -1e-4)) {
-                out.extend_from_slice(t);
-                continue;
-            }
             for k in 0..4 {
                 let (mut far, mut near) = (vec![], vec![]);
                 for i in 0..poly.len() {

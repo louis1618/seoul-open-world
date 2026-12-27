@@ -52,9 +52,11 @@ impl Hits {
             Hit::Ok => (0.9, [Svf::at(1200.0, 1.0, sr); 3], 0.24),
             Hit::Shutter => (0.4, [Svf::at(2600.0, 1.4, sr), Svf::at(900.0, 2.0, sr), Svf::at(5200.0, 1.0, sr)], 0.55),
             Hit::Blink(_) => (0.09, [Svf::at(1450.0, 4.0, sr), Svf::at(520.0, 3.0, sr), Svf::at(3000.0, 1.0, sr)], 0.20),
+            Hit::Air(v, _) => (1.5, [Svf::at(3400.0 * j, 0.7, sr), Svf::at(1250.0, 1.6, sr), Svf::at(7200.0, 0.8, sr)], v * 0.55),
+            Hit::Bell(v, _) => (1.1, [Svf::at(5200.0, 2.0, sr); 3], v * 0.30),
             Hit::Shift => (0.16, [Svf::at(240.0, 1.5, sr), Svf::at(1300.0, 2.0, sr), Svf::at(3000.0, 1.0, sr)], 0.16),
         };
-        let p = if let Hit::Step(..) = kind { rng.range(-0.12, 0.12) } else { 0.0 };
+        let p = match kind { Hit::Step(..) => rng.range(-0.12, 0.12), Hit::Air(_, p) | Hit::Bell(_, p) => p, _ => 0.0 };
         self.list.push(One { t: 0.0, life, kind, pan: pan(p), f, ph: [0.0; 3], rng, v });
     }
     pub fn step(&mut self) -> [f32; 2] {
@@ -99,6 +101,19 @@ impl Hits {
                     o.f[0].bp(n) * k * 1.4 + o.f[1].bp(n) * k * 1.2 + o.f[2].bp(n) * k * 0.6
                 }
                 Hit::Blink(up) => (o.f[0].bp(n) * if up { 1.0 } else { 0.6 } + o.f[1].bp(n) * 1.2) * env(t, 0.0005, 0.006) * 2.0,
+                Hit::Air(..) => {
+                    // 피식— 하고 새다가 끝에 한 번 더 턴다
+                    let e = env(t, 0.012, 0.26) + env(t - 0.62, 0.006, 0.07) * 0.8;
+                    (o.f[0].bp(n) * 1.1 + o.f[2].bp(n) * 0.5) * e + o.f[1].bp(n) * e * 0.5
+                }
+                Hit::Bell(..) => {
+                    let mut s = 0.0;
+                    for (i, (f, a, d)) in [(2093.0f32, 1.0f32, 0.30f32), (5480.0, 0.45, 0.16), (8720.0, 0.18, 0.07)].into_iter().enumerate() {
+                        o.ph[i] += f * dt;
+                        s += sine(o.ph[i]) * a * (env(t, 0.0008, d) + env(t - 0.17, 0.0008, d) * 0.9);
+                    }
+                    s
+                }
                 Hit::Shift => o.f[0].bp(n) * env(t, 0.002, 0.03) * 3.0 + o.f[1].bp(n) * env(t, 0.001, 0.008),
             } * o.v;
             out[0] += s * o.pan[0];

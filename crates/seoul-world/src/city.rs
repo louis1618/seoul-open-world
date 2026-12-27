@@ -81,7 +81,9 @@ pub fn build(w: &World, t: &TileData, detail: bool) -> CityMesh {
         building(w, t, b, detail, &mut m);
         m.walls.uv1.resize(m.walls.pos.len(), [0.0; 2]);
     }
+    crate::walls::build(w, t, detail, &mut m.walls);
     crate::hero::build(t, &mut m);
+    crate::brook::stone(w, t, detail, &mut m.walls);
     m.walls.uv1.resize(m.walls.pos.len(), [0.0; 2]);
     m
 }
@@ -105,7 +107,7 @@ pub fn build_far(t: &TileData, min_h: f32) -> MeshBuf {
 }
 
 /// 양식 번호와 벽 길이를 수 하나에 싣는다.
-fn pack(style: u8, len: f32) -> f32 {
+pub fn pack(style: u8, len: f32) -> f32 {
     style as f32 + (len / 1024.0).min(0.99)
 }
 
@@ -152,6 +154,7 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, m: &mut Cit
     let kyobo = ["kyobo", "kyobo_end"].map(|n| world.looks.names.get(n).copied().unwrap_or(0));
     let mut fronts: Vec<Wall> = vec![];
     let mut backs: Vec<Wall> = vec![];
+    let mut ends: Vec<Wall> = vec![];
     let shop_kind = matches!(b.kind, 0 | 4 | 5 | 10) && !hall || b.hero || !b.shops.is_empty() && !matches!(b.kind, 3 | 9);
     for mut q in walls(&b.pts) {
         let along = dot(norm(sub(q.r, q.l)), d).abs();
@@ -195,6 +198,8 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, m: &mut Cit
         }
         if part == SHOP {
             fronts.push(q);
+        } else if b.hero && q.len > 12.0 {
+            ends.push(q);
         } else if part == WALL && q.len > 2.6 && b.lift < 0.1 {
             backs.push(q);
         }
@@ -214,7 +219,7 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, m: &mut Cit
             clutter(w, b, &lay, &backs, &mut rng);
         }
     }
-    marks(&mut m.letters, world, b, &lay, &fronts, top, detail);
+    marks(&mut m.letters, world, b, &lay, &fronts, &ends, top, detail);
     if pitched {
         roof_pitched(w, b, c, d, hx, hz, wall_top, eave);
     } else {
@@ -500,10 +505,11 @@ fn shop_signs(s: &mut MeshBuf, w: &World, b: &Building, lay: &Layout, fronts: &[
 }
 
 /// 이름난 건물의 큰 글자. 꼭대기 글자는 길 쪽으로 넓은 두 면에 붙인다.
-fn marks(s: &mut MeshBuf, w: &World, b: &Building, lay: &Layout, fronts: &[Wall], top: f32, detail: bool) {
+fn marks(s: &mut MeshBuf, w: &World, b: &Building, lay: &Layout, fronts: &[Wall], ends: &[Wall], top: f32, detail: bool) {
     for m in &b.marks {
         let tw = w.glyphs.width(&m.text, m.font as usize);
-        for q in fronts.iter().filter(|q| q.len > 7.0).take(if m.top { 3 } else { 2 }) {
+        // 꼭대기 글자는 창 없는 옆면에도 붙는다
+        for q in fronts.iter().filter(|q| q.len > 7.0).take(if m.top { 3 } else { 2 }).chain(ends.iter().filter(|_| m.top)) {
             let em = m.size.min(q.len * 0.8 / tw);
             let band = (b.height - lay.gf - lay.floors * lay.fh).max(0.8);
             let y = if m.top { top - (band * 0.5).max(em * 0.62) } else { b.base + lay.gf - 0.55f32.max(em * 0.5) };

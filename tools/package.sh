@@ -7,7 +7,7 @@ CARGO_TARGET_DIR=$T cargo build --release --target x86_64-pc-windows-gnu -p seou
 rm -rf dist; mkdir -p "$D"
 cp $T/x86_64-pc-windows-gnu/release/seoul.exe "$D/"
 cp -r assets "$D/assets"
-for f in "읽어 보세요" "자료와 라이선스"; do { printf '\xef\xbb\xbf'; sed 's/$/\r/' "docs/$f.txt"; } > "$D/$f.txt"; done
+for f in "읽어 보세요" "자료와 라이선스" "참고 사진"; do { printf '\xef\xbb\xbf'; sed 's/$/\r/' "docs/$f.txt"; } > "$D/$f.txt"; done
 python3 tools/12_licenses.py "$D/라이브러리 라이선스.txt" | head -1
 { printf '\r\n\r\n==============================================================================\r\nMicrosoft Rocketbox Avatar Library\r\n------------------------------------------------------------------------------\r\n'; sed 's/$/\r/' docs/rocketbox-license.txt; } >> "$D/라이브러리 라이선스.txt"
 python3 - <<'P'

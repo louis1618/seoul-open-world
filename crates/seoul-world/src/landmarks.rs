@@ -10,31 +10,29 @@ pub struct Shape {
     pub solid: MeshBuf,
     pub prop: MeshBuf,
 }
-type C4 = [f32; 4];
-const RED: C4 = [0.30, 0.045, 0.025, 0.0];
-const GREEN: C4 = [0.035, 0.16, 0.13, 0.0];
-const STONE: C4 = [0.46, 0.44, 0.40, 0.0];
+pub type C4 = [f32; 4];
+pub const STONE: C4 = [0.46, 0.44, 0.40, 0.0];
 const WHITE: C4 = [0.74, 0.74, 0.72, 0.0];
 const STEEL: C4 = [0.60, 0.62, 0.64, 0.8];
 
-struct Frame {
-    d: V2,
-    r: V2,
+pub struct Frame {
+    pub d: V2,
+    pub r: V2,
 }
 impl Frame {
     /// a: 긴 축, b: 오른쪽, y: 높이
-    fn p(&self, a: f32, b: f32, y: f32) -> V3 {
+    pub fn p(&self, a: f32, b: f32, y: f32) -> V3 {
         [self.d[0] * a + self.r[0] * b, y, self.d[1] * a + self.r[1] * b]
     }
-    fn dir(&self, a: f32, b: f32, y: f32) -> V3 {
+    pub fn dir(&self, a: f32, b: f32, y: f32) -> V3 {
         self.p(a, b, y)
     }
 }
-fn d3(a: V3, b: V3) -> f32 {
+pub fn d3(a: V3, b: V3) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 /// 바깥 방향을 알려 주면 앞면이 그쪽을 보도록 놓는 사각형.
-fn face(m: &mut MeshBuf, p: [V3; 4], out: V3, uv: [V2; 4], c: C4) {
+pub fn face(m: &mut MeshBuf, p: [V3; 4], out: V3, uv: [V2; 4], c: C4) {
     let mut n = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
     if n[0].abs() + n[1].abs() + n[2].abs() < 1e-7 {
         n = cross3(sub3(p[2], p[0]), sub3(p[3], p[0]));
@@ -42,7 +40,7 @@ fn face(m: &mut MeshBuf, p: [V3; 4], out: V3, uv: [V2; 4], c: C4) {
     if d3(n, out) >= 0.0 { m.quad(p, uv, c) } else { m.quad([p[0], p[3], p[2], p[1]], [uv[0], uv[3], uv[2], uv[1]], c) }
 }
 /// u, v ∈ [0,1] 격자로 만든 매끈한 곡면.
-fn surf(m: &mut MeshBuf, nu: usize, nv: usize, f: impl Fn(f32, f32) -> V3, uv: impl Fn(f32, f32) -> V2, out: impl Fn(f32, f32) -> V3, c: C4) {
+pub fn surf(m: &mut MeshBuf, nu: usize, nv: usize, f: impl Fn(f32, f32) -> V3, uv: impl Fn(f32, f32) -> V2, out: impl Fn(f32, f32) -> V3, c: C4) {
     let e = 1e-3;
     let nrm = |u: f32, v: f32| {
         let du = sub3(f((u + e).min(1.0), v), f((u - e).max(0.0), v));
@@ -92,7 +90,7 @@ fn cap(m: &mut MeshBuf, ring: &[V3], c: C4) {
     m.polygon(&[p], |_| y, c);
 }
 /// 둥근 회전체: (반지름, 높이) 목록.
-fn lathe(m: &mut MeshBuf, c: V3, prof: &[(f32, f32)], n: usize, col: C4) {
+pub fn lathe(m: &mut MeshBuf, c: V3, prof: &[(f32, f32)], n: usize, col: C4) {
     for w in prof.windows(2) {
         let ((r0, y0), (r1, y1)) = (w[0], w[1]);
         let slope = norm([y1 - y0, r0 - r1]);
@@ -116,7 +114,7 @@ fn lathe(m: &mut MeshBuf, c: V3, prof: &[(f32, f32)], n: usize, col: C4) {
         }
     }
 }
-fn lit(m: &mut MeshBuf, from: usize, tone: f32, lum: f32) {
+pub fn lit(m: &mut MeshBuf, from: usize, tone: f32, lum: f32) {
     for u in &mut m.uv[from..] {
         *u = [1000.0 + tone, lum];
     }
@@ -144,10 +142,13 @@ pub fn build(l: &Landmark) -> Shape {
         6 => nseoul(&mut s),
         7 => lotte(&mut s),
         8 => ddp(&mut s, &f),
-        9 => hall(&mut s, &f, hx, hz),
-        10 => gate(&mut s, &f, hx, hz, 3),
-        11 => gate(&mut s, &f, hx, hz, 1),
-        12 => gate(&mut s, &f, hx * 0.62, hz * 0.52, 1),
+        9 => crate::palace::hall(&mut s, &f, hx, hz),
+        10..=12 => {
+            // 앞이 남쪽(광화문, 숭례문)이나 동쪽(흥인지문)을 보게 돌린다
+            let front = if l.id == 12 { [1.0, 0.0] } else { [0.0, 1.0] };
+            let f = if dot(f.r, front) < 0.0 { Frame { d: mul(f.d, -1.0), r: mul(f.r, -1.0) } } else { f };
+            crate::palace::gate(&mut s, &f, l.id);
+        }
         14 => stadium(&mut s, true),
         15 => stadium(&mut s, false),
         _ => {}
@@ -368,235 +369,6 @@ fn ddp(s: &mut Shape, f: &Frame) {
     surf(&mut s.solid, 72, 30, at, |t, k| [t * 280.0, k * 80.0], |t, k| { let c = f.p(ddp_path(t).0[0], ddp_path(t).0[1], 2.0); sub3(at(t, k), c) }, code(17, 2, 128, 30.0, 60.0));
 }
 
-/// 우진각·팔작 기와지붕. 처마 끝이 살짝 들린다.
-#[allow(clippy::too_many_arguments)]
-fn roof(s: &mut Shape, f: &Frame, hx: f32, hz: f32, y: f32, rise: f32, lift: f32, gable: bool, top: f32) {
-    let ridge = hx - hz * if gable { 0.55 } else if hx - hz < 0.1 { 0.97 } else { 0.86 };
-    let s0 = if gable { 0.55 } else { 1.0 };
-    // top<1 이면 윗부분이 잘린 아래층 지붕
-    let prof = |v: f32| rise * (0.55 * v + 0.45 * v.powf(1.9));
-    let up = |t: f32, v: f32| lift * t.abs().powf(3.4) * (1.0 - v).powi(2);
-    let xe = |v: f32| lerp(hx, ridge, (v / s0).min(1.0));
-    let tile = code(9, 3, 40, 12.0, 2.0);
-    let und = [0.05, 0.13, 0.10, 0.0];
-    for k in [-1.0, 1.0f32] {
-        let front = |u: f32, v: f32| { let (t, v) = (u * 2.0 - 1.0, v * top); f.p(xe(v) * t, k * hz * (1.0 - v) + k * up(t, v) * 0.35, y + prof(v) + up(t, v)) };
-        surf(&mut s.solid, 28, 8, front, |u, v| [(u * 2.0 - 1.0) * hx, v * top * hz * 1.25], |_, _| f.dir(0.0, k * 0.4, 1.0), tile);
-        surf(&mut s.prop, 28, 2, |u, v| { let p = front(u, v * 0.42); [p[0], p[1] - 0.42 - v * 0.25, p[2]] }, |_, _| [0.0; 2], |_, _| [0.0, -1.0, 0.0], und);
-        let e = top.min(s0);
-        let side = |u: f32, v: f32| { let (t, v) = (u * 2.0 - 1.0, v * e); f.p(k * xe(v) + k * up(t, v) * 0.35, hz * (1.0 - v) * t, y + prof(v) + up(t, v)) };
-        surf(&mut s.solid, 16, 8, side, |u, v| [(u * 2.0 - 1.0) * hz, v * e * hz * 1.25], |_, _| f.dir(k * 0.4, 0.0, 1.0), tile);
-        surf(&mut s.prop, 16, 2, |u, v| { let p = side(u, v * 0.42); [p[0], p[1] - 0.42 - v * 0.25, p[2]] }, |_, _| [0.0; 2], |_, _| [0.0, -1.0, 0.0], und);
-        if gable && top > 0.99 {
-            let g = |t: f32| f.p(k * (ridge - 0.5), hz * (1.0 - s0) * t, y + prof(s0));
-            face(&mut s.prop, [g(-1.0), g(1.0), f.p(k * (ridge - 0.5), 0.0, y + rise), f.p(k * (ridge - 0.5), 0.0, y + rise)], f.dir(k, 0.0, 0.0), [[0.0; 2]; 4], RED);
-        }
-        // 추녀마루와 내림마루
-        let lime = [0.50, 0.50, 0.47, 0.0];
-        for j in [-1.0, 1.0f32] {
-            let n = 6;
-            for i in 0..n {
-                let p = |i: i32| { let v = i as f32 / n as f32 * e; let q = f.p(j * (xe(v) + up(1.0, v) * 0.35), k * (hz * (1.0 - v) + up(1.0, v) * 0.35), y + prof(v) + up(1.0, v) + 0.18); q };
-                s.prop.tube(p(i), p(i + 1), 0.30, 0.30, 6, lime, true);
-            }
-            if gable && top > 0.99 {
-                s.prop.tube(f.p(j * ridge, k * hz * (1.0 - s0), y + prof(s0) + 0.2), f.p(j * ridge, 0.0, y + rise + 0.3), 0.30, 0.30, 6, lime, true);
-            }
-        }
-        // 처마 끝 서까래 띠
-        for i in 0..28 {
-            let q = |i: i32| { let p = front(i as f32 / 28.0, 0.0); [p[0], p[1] - 0.22, p[2]] };
-            s.prop.tube(q(i), q(i + 1), 0.2, 0.2, 4, [0.10, 0.22, 0.16, 0.0], false);
-        }
-    }
-    if top > 0.99 && ridge > 1.5 {
-        let p = f.p(0.0, 0.0, y + rise - 0.1);
-        s.prop.block(p, f.d, ridge + 0.4, 0.34, 1.0, [0.52, 0.52, 0.49, 0.0]);
-        for k in [-1.0, 1.0] {
-            s.prop.block(f.p(k * (ridge + 0.1), 0.0, y + rise), f.d, 0.7, 0.42, 1.9, [0.12, 0.12, 0.13, 0.0]);
-        }
-    }
-}
-/// 기둥과 문살, 단청 띠로 된 한 층.
-fn bays(s: &mut Shape, f: &Frame, hx: f32, hz: f32, y: f32, h: f32, nx: i32, nz: i32, open: bool) {
-    let r = 0.34;
-    for i in 0..=nx {
-        for k in [-1.0, 1.0] {
-            let x = lerp(-hx, hx, i as f32 / nx as f32);
-            s.prop.tube(f.p(x, k * hz, y), f.p(x, k * hz, y + h), r, r * 0.92, 8, RED, false);
-        }
-    }
-    for i in 1..nz {
-        for k in [-1.0, 1.0] {
-            let z = lerp(-hz, hz, i as f32 / nz as f32);
-            s.prop.tube(f.p(k * hx, z, y), f.p(k * hx, z, y + h), r, r * 0.92, 8, RED, false);
-        }
-    }
-    let q = if open { 0.42 } else { 0.72 };
-    let lattice = if open { RED } else { [0.05, 0.15, 0.11, 0.0] };
-    s.prop.block(f.p(0.0, 0.0, y), f.d, hx - 0.12, hz - 0.12, h * q, lattice);
-    // 창방·평방과 공포: 초록, 붉은 띠, 파랑이 겹친 단청
-    for (a, b, o, c) in [(0.70, 0.80, 0.10, GREEN), (0.80, 0.85, 0.22, [0.34, 0.07, 0.03, 0.0]), (0.85, 0.96, 0.42, [0.03, 0.10, 0.20, 0.0]), (0.96, 1.06, 0.85, GREEN)] {
-        s.prop.block2(f.p(0.0, 0.0, y + h * a), f.d, hx + o, hz + o, h * (b - a), c, c, true);
-    }
-    // 살대
-    if !open {
-        let n = (hx * 2.0 / 0.9) as i32;
-        for i in 0..=n {
-            for k in [-1.0, 1.0] {
-                s.prop.block(f.p(lerp(-hx, hx, i as f32 / n as f32), k * (hz - 0.08), y), f.d, 0.05, 0.08, h * 0.70, [0.09, 0.24, 0.17, 0.0]);
-            }
-        }
-    }
-}
-/// 홍예문이 뚫린 돌 축대.
-fn stone(s: &mut Shape, f: &Frame, hx: f32, hz: f32, h: f32, arches: &[(f32, f32, f32)]) {
-    let c = code(18, 2, 100, h, hx);
-    let mut ring: Vec<V2> = vec![[-hx, -1.5], [-hx, h], [hx, h], [hx, -1.5]];
-    let mut v = arches.to_vec();
-    v.sort_by(|a, b| b.0.total_cmp(&a.0));
-    for (x, w, t) in &v {
-        ring.push([x + w, -1.5]);
-        for i in 0..=12 {
-            let a = i as f32 / 12.0 * PI;
-            ring.push([x + w * a.cos(), t - w + w * a.sin()]);
-        }
-        ring.push([x - w, -1.5]);
-        // 문 안쪽 벽과 둥근 천장
-        let arc = |u: f32| if u < 0.2 { [x + w, lerp(-1.5, t - w, u / 0.2)] } else if u > 0.8 { [x - w, lerp(t - w, -1.5, (u - 0.8) / 0.2)] } else { let a = (u - 0.2) / 0.6 * PI; [x + w * a.cos(), t - w + w * a.sin()] };
-        surf(&mut s.solid, 30, 1, |u, k| f.p(arc(u)[0], lerp(-hz, hz, k), arc(u)[1]), |u, k| [k * hz * 2.0, u * 12.0], |u, _| { let p = arc(u); f.dir(x - p[0], 0.0, t - w - p[1] + 0.01) }, c);
-    }
-    for t in triangulate(&[ring]) {
-        for k in [-1.0, 1.0] {
-            let p = t.map(|q| f.p(q[0], k * hz, q[1]));
-            let n = cross3(sub3(p[1], p[0]), sub3(p[2], p[0]));
-            let o = f.dir(0.0, k, 0.0);
-            let ix = if d3(n, o) > 0.0 { [0, 1, 2] } else { [0, 2, 1] };
-            let b = s.solid.pos.len() as u32;
-            for i in ix {
-                s.solid.v(p[i], o, t[i], c);
-            }
-            s.solid.idx.extend([b, b + 1, b + 2]);
-        }
-    }
-    for k in [-1.0, 1.0] {
-        face(&mut s.solid, [f.p(k * hx, -hz, -1.5), f.p(k * hx, hz, -1.5), f.p(k * hx, hz, h), f.p(k * hx, -hz, h)], f.dir(k, 0.0, 0.0), [[-hz, -1.5], [hz, -1.5], [hz, h], [-hz, h]], c);
-    }
-    face(&mut s.solid, [f.p(-hx, -hz, h), f.p(hx, -hz, h), f.p(hx, hz, h), f.p(-hx, hz, h)], [0.0, 1.0, 0.0], [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]], c);
-    // 여장(낮은 담)
-    let c2 = code(18, 2, 60, 1.4, hx);
-    for k in [-1.0, 1.0] {
-        s.solid.block(f.p(0.0, k * (hz - 0.35), h), f.d, hx, 0.35, 1.3, c2);
-        s.solid.block(f.p(k * (hx - 0.35), 0.0, h), f.d, 0.35, hz - 0.7, 1.3, c2);
-    }
-}
-/// 기념비전: 네 면이 트인 한 칸 전각. 사모지붕에 절병통을 얹고 안에 비석이 선다.
-pub fn pavilion() -> Shape {
-    let mut s = Shape::default();
-    let f = Frame { d: [1.0, 0.0], r: [0.0, 1.0] };
-    let h = 3.9;
-    for i in 0..4 {
-        for j in 0..4 {
-            if (1..3).contains(&i) && (1..3).contains(&j) {
-                continue;
-            }
-            let k = [-4.0, -1.5, 1.5, 4.0f32];
-            s.prop.tube([k[i], 0.0, k[j]], [k[i], 0.75, k[j]], 0.36, 0.33, 10, STONE, true);
-            s.prop.tube([k[i], 0.75, k[j]], [k[i], h, k[j]], 0.27, 0.25, 10, RED, false);
-        }
-    }
-    for (a, b, o, c) in [(0.78f32, 0.88f32, 0.12f32, GREEN), (0.88, 0.92, 0.24, [0.34, 0.07, 0.03, 0.0]), (0.92, 1.02, 0.60, [0.03, 0.10, 0.20, 0.0]), (1.02, 1.14, 1.15, GREEN), (1.14, 1.20, 1.5, [0.34, 0.07, 0.03, 0.0])] {
-        for k in [-1.0f32, 1.0] {
-            s.prop.block2([0.0, h * a, k * 4.0], [1.0, 0.0], 4.0 + o, 0.22 + o * 0.5, h * (b - a), c, c, true);
-            s.prop.block2([k * 4.0, h * a, 0.0], [1.0, 0.0], 0.22 + o * 0.5, 4.0 + o, h * (b - a), c, c, true);
-        }
-    }
-    // 포의 쇠서: 바깥으로 겹겹이 내민 나무
-    for i in 0..13 {
-        let t = -4.2 + i as f32 * 0.7;
-        for k in [-1.0f32, 1.0] {
-            for (y, l) in [(0.93f32, 0.55f32), (1.02, 0.95), (1.11, 1.35)] {
-                s.prop.block2([t, h * y, k * (4.0 + l * 0.5)], [1.0, 0.0], 0.07, l * 0.5, 0.17, GREEN, GREEN, true);
-                s.prop.block2([k * (4.0 + l * 0.5), h * y, t], [1.0, 0.0], l * 0.5, 0.07, 0.17, GREEN, GREEN, true);
-            }
-        }
-    }
-    // 붉은 난간과 문살
-    for k in [-1.0f32, 1.0] {
-        for i in 0..23 {
-            let t = -3.8 + i as f32 * 0.345;
-            if k > 0.0 && t.abs() < 1.3 {
-                continue;
-            }
-            s.prop.block([t, 0.0, k * 4.0], [1.0, 0.0], 0.035, 0.035, 1.65, RED);
-            s.prop.block([k * 4.0, 0.0, t], [1.0, 0.0], 0.035, 0.035, 1.65, RED);
-        }
-        for y in [0.12f32, 0.85, 1.6] {
-            s.prop.block2([k * 4.0, y, 0.0], [1.0, 0.0], 0.05, 4.0, 0.09, RED, RED, true);
-            if k < 0.0 {
-                s.prop.block2([0.0, y, -4.0], [1.0, 0.0], 4.0, 0.05, 0.09, RED, RED, true);
-            } else {
-                for q in [-2.75f32, 2.75] {
-                    s.prop.block2([q, y, 4.0], [1.0, 0.0], 1.25, 0.05, 0.09, RED, RED, true);
-                }
-            }
-        }
-    }
-    // 비석: 거북 받침과 몸돌, 머릿돌
-    s.prop.block([0.0, 0.0, 0.0], [1.0, 0.0], 0.95, 1.3, 0.55, STONE);
-    s.prop.block([0.0, 0.55, 0.0], [1.0, 0.0], 0.55, 0.22, 2.0, [0.30, 0.30, 0.29, 0.1]);
-    s.prop.block([0.0, 2.55, 0.0], [1.0, 0.0], 0.68, 0.30, 0.5, STONE);
-    roof(&mut s, &f, 7.4, 7.4, h * 1.18, 4.3, 1.05, false, 1.0);
-    lathe(&mut s.prop, [0.0, h * 1.18 + 4.2, 0.0], &[(0.42, 0.0), (0.42, 0.3), (0.22, 0.4), (0.38, 0.7), (0.20, 1.0), (0.26, 1.2), (0.10, 1.4), (0.14, 1.6), (0.01, 2.0)], 12, [0.12, 0.12, 0.13, 0.0]);
-    for u in &mut s.prop.uv {
-        *u = [1000.15, 14.0];
-    }
-    s
-}
-/// 광화문, 숭례문, 흥인지문
-fn gate(s: &mut Shape, f: &Frame, hx: f32, hz: f32, arches: i32) {
-    let h = 7.6;
-    let (hx, hz) = if arches == 3 { (hx.max(17.0), hz.max(6.6)) } else { (hx.max(15.0), hz.max(7.6)) };
-    let holes: Vec<(f32, f32, f32)> = if arches == 3 { vec![(0.0, 2.8, 6.0), (-8.6, 2.3, 5.2), (8.6, 2.3, 5.2)] } else { vec![(0.0, 2.7, 5.8)] };
-    stone(s, f, hx, hz, h, &holes);
-    let a = s.prop.pos.len();
-    let (bx, bz) = (hx * 0.66, hz * 0.56);
-    bays(s, f, bx, bz, h, 4.6, 5, 2, true);
-    roof(s, f, bx + 3.0, bz + 2.7, h + 4.9, 5.0, 1.0, false, 0.46);
-    bays(s, f, bx * 0.90, bz * 0.80, h + 7.0, 3.5, 5, 2, true);
-    roof(s, f, bx * 0.90 + 3.0, bz * 0.80 + 2.7, h + 10.7, 4.8, 1.0, false, 1.0);
-    lit(&mut s.prop, a, 0.15, 17.0);
-}
-/// 근정전: 두 단의 월대 위 두 층 지붕.
-fn hall(s: &mut Shape, f: &Frame, hx: f32, hz: f32) {
-    let (bx, bz) = (hx.min(15.0), hz.min(10.5));
-    let c = code(18, 2, 160, 3.0, 40.0);
-    for (i, k) in [(0, 11.0f32), (1, 6.5)] {
-        let i = i as f32;
-        s.solid.block2(f.p(0.0, 0.0, -1.2 + i * 1.5), f.d, bx + k, bz + k, 2.7, c, c, false);
-        // 돌난간
-        let (rx, rz, y) = (bx + k - 0.4, bz + k - 0.4, 1.5 + i * 1.5);
-        for q in [-1.0, 1.0] {
-            s.prop.block2(f.p(0.0, q * rz, y + 0.75), f.d, rx, 0.1, 0.16, STONE, STONE, true);
-            s.prop.block2(f.p(q * rx, 0.0, y + 0.75), f.d, 0.1, rz, 0.16, STONE, STONE, true);
-            let n = (rx * 2.0 / 2.4) as i32;
-            for j in 0..=n {
-                s.prop.block(f.p(lerp(-rx, rx, j as f32 / n as f32), q * rz, y), f.d, 0.14, 0.14, 1.15, STONE);
-            }
-            let n = (rz * 2.0 / 2.4) as i32;
-            for j in 1..n {
-                s.prop.block(f.p(q * rx, lerp(-rz, rz, j as f32 / n as f32), y), f.d, 0.14, 0.14, 1.15, STONE);
-            }
-        }
-    }
-    let y = 3.0;
-    bays(s, f, bx, bz, y, 7.2, 5, 5, false);
-    roof(s, f, bx + 3.6, bz + 3.4, y + 7.6, 7.2, 1.3, false, 0.42);
-    bays(s, f, bx * 0.78, bz * 0.72, y + 10.4, 4.2, 5, 5, false);
-    roof(s, f, bx * 0.78 + 3.6, bz * 0.72 + 3.4, y + 14.8, 7.0, 1.3, true, 1.0);
-    lit(&mut s.prop, 0, 0.15, 10.0);
-}
-
 /// 서울월드컵경기장(흰 돛 지붕)과 잠실 주경기장(콘크리트 곡선 살).
 fn stadium(s: &mut Shape, cup: bool) {
     let (r0, r1, h) = if cup { (88.0, 112.0, 30.0) } else { (100.0, 124.0, 27.0) };
@@ -715,10 +487,18 @@ pub fn blocks(l: &Landmark) -> Vec<(Vec<V2>, f32, f32)> {
             vec![(bx(0.0, 0.0, x + 11.0, z + 11.0), y - 3.0, y + 1.5), (bx(0.0, 0.0, x + 6.5, z + 6.5), y - 3.0, y + 3.0), (bx(0.0, 0.0, x, z), y, y + 22.0)]
         }
         10 | 11 | 12 => {
-            let (hx, hz) = if l.id == 12 { (hx * 0.62, hz * 0.52) } else { (hx, hz) };
-            let (hx, hz) = if l.id == 10 { (hx.max(17.0), hz.max(6.6)) } else { (hx.max(15.0), hz.max(7.6)) };
-            let gaps: Vec<(f32, f32)> = if l.id == 10 { vec![(-10.9, -6.3), (-2.8, 2.8), (6.3, 10.9)] } else { vec![(-2.7, 2.7)] };
-            let mut v = vec![(bx(0.0, 0.0, hx, hz), y + 5.4, y + 8.6), (bx(0.0, 0.0, hx * 0.66, hz * 0.56), y + 8.6, y + 22.0)];
+            let g = crate::palace::dims(l.id);
+            let (hx, hz) = (g.base[0], g.base[1]);
+            let gaps: Vec<(f32, f32)> = if l.id == 10 { vec![(-10.85, -6.55), (-2.55, 2.55), (6.55, 10.85)] } else { vec![(-2.7, 2.7)] };
+            let mut v = vec![(bx(0.0, 0.0, hx, hz), y + 5.3, y + g.h + 1.0), (bx(0.0, 0.0, g.low[0], g.low[1]), y + g.h, y + g.h + 14.0)];
+            if l.id == 10 {
+                // 월대: 앞은 남쪽
+                let [w, len, h] = crate::palace::TERRACE;
+                let k = if f.r[1] > 0.0 { 1.0 } else { -1.0 };
+                let m = hz + len * 0.5;
+                v.push((bx(0.0, k * m, w, len * 0.5), y - 3.0, y + h - 0.30));
+                v.extend([-1.0f32, 1.0].map(|q| (bx(q * (w - 0.3), k * m, 0.2, len * 0.5 - 0.4), y - 3.0, y + h + 0.7)));
+            }
             let mut x = -hx;
             for (a, b) in gaps.into_iter().chain([(hx, hx)]) {
                 v.push((bx((x + a) * 0.5, 0.0, (a - x) * 0.5, hz), y - 3.0, y + 5.4));

@@ -6,9 +6,17 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     else if k == 4 { // 안내판과 정류장 등: g=밝기 b=빛깔 (0.95면 도착 안내기)
         let wp = vin.world_position.xyz; let h = wp.xz + w.origin; let on = dim(260.0, 24.0, w.night) * c.g;
         if c.b > 0.4 && c.b < 0.6 { // 대형 전광판: 천천히 바뀌는 추상 화면과 LED 알갱이
-            let p = vin.uv / 9.0; let t = w.time * 0.10; let k = floor(t); let f = smoothstep(0.85, 1.0, fract(t)); let a = vec2(fbm(p * 1.3 + vec2(w.time * 0.05, k * 7.0)), fbm(p * 1.1 - vec2(0.0, w.time * 0.04) + k * 3.0));
-            let h0 = 0.5 + 0.5 * cos(6.2832 * (hash1(vec2(k, 1.0)) + a.x * 0.8 + vec3(0.0, 0.22, 0.45))); let h1 = 0.5 + 0.5 * cos(6.2832 * (hash1(vec2(k + 1.0, 1.0)) + a.x * 0.8 + vec3(0.0, 0.22, 0.45)));
-            var col = mix(h0, h1, f) * (0.35 + 0.9 * a.y); let r = abs(length(p - vec2(0.9 + 0.3 * sin(k), 1.3)) - 0.5 - 0.1 * sin(w.time * 0.4)); col += vec3(0.9) * smoothstep(0.03, 0.0, r); let g = abs(fract(vin.uv * 16.0) - 0.5); let far = smoothstep(0.3, 0.8, fwidth(vin.uv.x) * 16.0);
+            let p = vin.uv / 9.0; let t = w.time * 0.10; let scene = floor(t); let fade = smoothstep(0.0, 0.06, fract(t)) * (1.0 - smoothstep(0.94, 1.0, fract(t))); let pick = hash1(vec2(scene, 1.0));
+            let hue = 0.5 + 0.5 * cos(6.2832 * (pick + vec3(0.0, 0.22, 0.45))); var col = vec3(0.0);
+            if scene - 3.0 * floor(scene / 3.0) < 0.5 { // 해 뜨는 산줄기
+                col = mix(vec3(0.98, 0.72, 0.42), vec3(0.22, 0.42, 0.80), smoothstep(0.6, 2.6, p.y)); let d = length(p - vec2(0.55 + 0.12 * fract(t), 1.25 + 0.35 * fract(t))); col = mix(col, vec3(1.0, 0.93, 0.78), 1.0 - smoothstep(0.15, 0.17, d));
+                for (var i = 0; i < 3; i++) { let f = f32(i); let m = 1.15 - 0.33 * f + 0.55 * (vnoise(vec2(p.x * (1.6 + f) + f * 9.0 + w.time * 0.012 * (f + 1.0), scene)) - 0.5); col = mix(col, mix(vec3(0.35, 0.50, 0.62), vec3(0.05, 0.16, 0.15), f * 0.5), 1.0 - smoothstep(m, m + 0.02, p.y)); }
+            } else if scene - 3.0 * floor(scene / 3.0) < 1.5 { // 넓은 색면이 비스듬히 지나간다
+                let q = p.x * 0.55 + p.y * 0.8 - w.time * 0.10; let k = floor(q); let a = hash1(vec2(k, scene)); let h1 = 0.5 + 0.5 * cos(6.2832 * (pick + a * 0.22 + vec3(0.0, 0.22, 0.45))); col = mix(h1 * 0.85 + 0.08, vec3(0.95), step(0.86, a)) * (0.80 + 0.25 * fract(q));
+            } else { // 물결
+                let y = p.y + 0.10 * sin(p.x * 4.0 + w.time * 0.6) + 0.06 * sin(p.x * 9.0 - w.time * 0.9); col = mix(hue * 0.35 + 0.05, hue * 0.6 + 0.35, smoothstep(0.2, 2.6, y)); col += vec3(0.25) * smoothstep(0.06, 0.0, abs(fract(y * 3.0) - 0.5) - 0.02) * 0.5;
+            }
+            col *= fade; let g = abs(fract(vin.uv * 16.0) - 0.5); let far = smoothstep(0.3, 0.8, fwidth(vin.uv.x) * 16.0);
             s.base = vec3(0.02); s.glow = col * col * dim(2400.0, 60.0, w.night) * mix(1.9 * step(max(g.x, g.y), 0.36), 1.0, far); return shade(vin, front, s); }
         if c.b > 0.9 { let row = floor(wp.y / 0.085); let col = floor(dot(h, vec2(0.71, 0.71)) / 0.035); let t = step(0.42, hash1(vec2(col, row) + floor(h / 9.0))) * step(0.22, fract(wp.y / 0.085)); s.base = vec3(0.01); s.glow = mix(vec3(1.0, 0.42, 0.05), vec3(0.15, 1.0, 0.25), step(0.6, hash1(vec2(row, 3.0) + floor(h / 9.0)))) * t * on * 1.6; }
         else if c.b > 0.1 && c.b < 0.3 { // 광고판: 자리마다 다른 색면과 큰 도형, 글줄

@@ -290,12 +290,12 @@ def frus(p, y0, y1, a, b, m, dz=0.0):   # 위로 좁아지는 돌 덩어리. a, 
     q = lambda h, y: [(-h[0], y, -h[1]+dz), (h[0], y, -h[1]+dz), (h[0], y, h[1]+dz), (-h[0], y, h[1]+dz)]; A_, B_ = q(a, y0), q(b, y1)
     for i in range(4): j = (i+1) % 4; quad(p, A_[i], B_[i], B_[j], A_[j], m)
     quad(p, B_[0], B_[3], B_[2], B_[1], m)
-col("gran1", .47, .46, .43); col("gran2", .34, .335, .32); col("joint", .20, .195, .185); col("verd", .10, .115, .095, .5); I.update(C)
+col("gran1", .315, .308, .292); col("gran2", .22, .216, .207); col("joint", .13, .127, .12); col("yi1", .245, .240, .228); col("yi2", .185, .180, .172); col("verd", .10, .115, .095, .5); I.update(C)
 p = Part()
 for k in range(3): p.box((0, .09+.18*k, .6), (6.2-.45*k, .09, 6.8-.45*k), I["gran2" if k % 2 else "gran1"], .01)
-frus(p, .54, 11.1, (2.05, 2.25), (1.78, 1.95), I["gran1"]); p.box((0, 11.14, 0), (1.90, .06, 2.06), I["gran2"], .02)
-for k in range(1, 7): y = .54+k*1.5; f = (y-.54)/10.56; p.box((0, y, 0), (2.052-.27*f, .012, 2.252-.30*f), I["joint"])
-frus(p, .54, 3.3, (1.95, 1.5), (1.75, 1.15), I["gran1"], 3.0); p.box((0, 3.34, 3.0), (1.85, .06, 1.25), I["gran2"], .02)
+frus(p, .54, 11.1, (1.80, 2.0), (1.52, 1.70), I["yi1"]); p.box((0, 11.14, 0), (1.62, .06, 1.80), I["yi2"], .02)
+for k in range(1, 7): y = .54+k*1.5; f = (y-.54)/10.56; p.box((0, y, 0), (1.802-.28*f, .012, 2.002-.30*f), I["joint"])
+frus(p, .54, 3.3, (1.85, 1.5), (1.66, 1.15), I["yi1"], 2.8); p.box((0, 3.34, 2.8), (1.74, .06, 1.25), I["yi2"], .02)
 # 거북선: 둥근 등과 용머리, 노
 hull = [[(x*np.cos(a), 3.72+.42*np.sin(a)*(.8+.2*np.cos(x*2)), 3.0+.0*x+np.sin(a)*0+ .55*np.cos(a)*np.sqrt(max(0, 1-(x/1.45)**2))) for a in np.linspace(0, np.pi, 11)] for x in np.linspace(-1.44, 1.44, 17)]
 hull = np.array(hull); hull[..., 0] = np.linspace(-1.44, 1.44, 17)[:, None]; p.grid(hull, I["verd"], flip=False, smooth=60); p.grid(hull, I["verd"], flip=True, smooth=60)
@@ -314,7 +314,7 @@ for x in np.arange(-4.4, 4.5, 1.1): quad(p, (x-.01, .02, 5.91), (x+.01, .02, 5.9
 # 혼천의와 측우기, 해시계 받침
 for r, ax in ((.62, 0), (.60, 1), (.58, 2)): p.tube([(4.3+r*(np.cos(a) if ax else 0), 1.25+r*np.sin(a)*(1 if ax != 1 else .35), 9.2+r*(np.cos(a) if not ax else (np.sin(a)*.94 if ax == 1 else 0))) for a in np.linspace(0, 2*np.pi, 33)], .030, I["verd"], 6)
 p.lathe([(0, .55), (.10, .55), (.14, .16), (.5, .10), (.62, .20), (.66, .001)], I["verd"], 16, axis=1, c=(4.3, 0, 9.2)); p.box((-4.3, .45, 9.2), (.34, .45, .34), I["gran1"], .03); p.lathe([(.90, .14), (1.30, .14), (1.30, .115), (1.0, .11)], I["verd"], 18, axis=1, c=(-4.3, 0, 9.2))
-statue("sejong", (.34, .20, .095), .72, p)
+statue("sejong", (.170, .118, .072), .55, p)
 M = Part(); head_ = {"colors": T, "parts": {}}; blob = b""
 for k, (v, i) in out.items():
     head_["parts"][k] = [len(blob), len(v), len(i)]; blob += v[:, :6].astype("<f4").tobytes()+v[:, 8].astype("u1").tobytes()+b"\0"*((-len(v)) % 4)+i.astype("<u4").tobytes(); print(f"{k:14s} 꼭짓점 {len(v):6d} 삼각형 {len(i)//3:6d} 크기 {np.ptp(v[:, :3], 0).round(2)}")

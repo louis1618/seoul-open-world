@@ -22,6 +22,8 @@ pub struct Pass {
     /// 버스·트럭처럼 큰 차
     pub big: f32,
     pub horn: f32,
+    /// 배달 오토바이
+    pub bike: f32,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
@@ -37,6 +39,10 @@ pub enum Hit {
     Shutter,
     Blink(bool),
     Shift,
+    /// 버스가 서며 내뿜는 공기 (크기, 왼쪽·오른쪽)
+    Air(f32, f32),
+    /// 따릉이 종 (크기, 왼쪽·오른쪽)
+    Bell(f32, f32),
 }
 /// 지금 들려야 할 것들. 크기는 모두 0..1 언저리다.
 #[derive(Clone, Copy, Debug, Default)]
@@ -74,6 +80,11 @@ pub struct Params {
     pub walk_kind: f32,
     pub walk_pan: f32,
     pub subway: f32,
+    /// 가게 앞 스피커에서 새어 나오는 음악
+    pub shop: f32,
+    pub shop_pan: f32,
+    /// 벽에 달린 실외기의 웅웅거림
+    pub fan: f32,
     pub pass: [Pass; PASS],
     pub jet: Pass,
 }
@@ -103,6 +114,7 @@ struct Lane {
     far: Lp,
     ph: f32,
     honk: f32,
+    pop: f32,
 }
 const BLOCK: usize = 64;
 pub struct Synth {
@@ -138,7 +150,7 @@ pub struct Synth {
 }
 impl Synth {
     pub fn new(sr: f32, link: Shared) -> Self {
-        let lane = || Lane { p: Pass::default(), f: [Svf::at(160.0, 0.8, sr), Svf::at(900.0, 0.7, sr)], far: Lp::at(3000.0, sr), ph: 0.0, honk: 0.0 };
+        let lane = || Lane { p: Pass::default(), f: [Svf::at(160.0, 0.8, sr), Svf::at(900.0, 0.7, sr)], far: Lp::at(3000.0, sr), ph: 0.0, honk: 0.0, pop: 0.0 };
         Synth {
             sr,
             link,
@@ -193,7 +205,7 @@ impl Synth {
             ease!(a, b, (k * 24.0).min(1.0), rpm load);
         }
         ease!(a, b, q, volume game roll rough wet skid horn air stall inside walk walk_pan);
-        ease!(a, b, slow, music tunnel wind river rain city crowd cicada birds subway);
+        ease!(a, b, slow, music tunnel wind river rain city crowd cicada birds subway shop shop_pan fan);
         a.walk_kind = b.walk_kind;
         for (l, w) in self.lanes.iter_mut().zip(&b.pass) {
             let to = if l.p.id == w.id { w.gain } else { 0.0 };
@@ -202,7 +214,7 @@ impl Synth {
                 l.p = Pass { gain: 0.0, ..*w };
             }
             if l.p.id == w.id {
-                ease!(l.p, w, q, pan shift speed big horn);
+                ease!(l.p, w, q, pan shift speed big horn bike);
             }
             l.f[0].set(90.0 + l.p.speed * 5.0, 0.8, self.sr);
             l.f[1].set((520.0 + l.p.speed * 34.0) * l.p.shift.clamp(0.7, 1.4), 0.7, self.sr);
@@ -310,6 +322,12 @@ impl Synth {
             l.ph = (l.ph + (28.0 + l.p.speed * 2.2 - l.p.big * 8.0) * l.p.shift * dt).fract();
             let hum = (1.0 - l.ph).powi(2) - 0.33;
             let mut s = hum * (0.20 + 0.30 * l.p.big) + l.f[0].bp(k[0]) * (0.25 + v * 0.7) + l.f[1].bp(k[1]) * v * (0.75 + p.wet * 0.5) + w[0] * v * p.wet * 0.05;
+            if l.p.bike > 0.01 {
+                // 110cc 단기통: 느슨한 폭발음이 회전수를 따라 오르내린다
+                l.pop = (l.pop + (24.0 + l.p.speed * 5.2) * l.p.shift * dt).fract();
+                let e = (-l.pop * 9.0).exp();
+                s = s * 0.45 + ((e - 0.11) * 2.2 + w[0] * e * 0.7).tanh() * l.p.bike * (0.55 + 0.25 * v);
+            }
             if l.p.horn > 0.01 {
                 l.honk = (l.honk + 440.0 * l.p.shift * dt).fract();
                 s += ((sine(l.honk) + sine(l.honk * 1.25)) * 1.6).tanh() * l.p.horn * 0.6;

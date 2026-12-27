@@ -1,0 +1,310 @@
+참고한 사진
+
+
+거리와 건물의 모양, 색, 글자를 맞추려고 보기만 한 사진입니다. 사진 자체는 게임에 들어 있지 않습니다.
+사진 속 사람 얼굴과 자동차 번호판은 옮기지 않았습니다. 모두 위키미디어 공용(Wikimedia Commons)에서 찾았습니다.
+
+
+사진을 구하지 못한 곳
+
+- G1서울(공평동): 준공 전후라 쓸 수 있는 사진이 없어, 보도에 나온 층수와 높이(25층 104 m, 12층)로 짐작해 지었습니다.
+- 그랑서울(청진동): 자리는 지도로 쟀고, 두 동을 잇는 모양과 층수는 사진으로 확인하지 못했습니다.
+- 종로 뒷골목의 낮은 건물과 가게 안: 건물 자리, 높이, 가게 이름은 자료 그대로이고 겉모습은 동네에 맞춰 지어냈습니다.
+- 광화문~종각 바깥의 동네: 지도와 가게 자료에 동네별 특징을 입힌 것이며, 건물 하나하나를 사진과 견주지는 않았습니다.
+- 주한 미국 대사관: 보안이 필요한 곳이라 일부러 단순한 건물로 두었습니다. 군사·보안 시설은 재현하지 않았습니다.
+
+
+자리를 맞춰 견준 사진
+
+1. 경복궁과 월대, 북악산 (공중)
+   DJI 0706+복사.jpg
+   저작자 미상, KOGL Type 1
+   https://commons.wikimedia.org/?curid=164021506
+2. 고종 즉위 40년 칭경기념비전
+   Monument for the 40th Anniversary of King Gojong's Enthronement-서울 고종 어극 40년 칭경기념비.jpg
+   RyuMinjoo, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=152946974
+3. 광화문 광장에서 본 광화문과 북악산
+   Gwanghwamun (2).jpg
+   Christian Bolz, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=53414461
+4. 광화문 문루와 석축
+   Gyeongbokgung Palace across from the street.jpg
+   Ewong17, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=152492656
+5. 광화문역 7번 출입구
+   20240413 광화문 7번출구.jpg
+   Striker9498, CC0
+   https://commons.wikimedia.org/?curid=147331540
+6. 교보생명 빌딩
+   Sejong-daero looking north.jpg
+   Sgroey, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=154259379
+7. 세종대로 공중
+   Korea-Seoul-Gwanghwamun ソウル特別市 - panoramio (3).jpg
+   Yoshio Kohara, CC BY 3.0
+   https://commons.wikimedia.org/?curid=54524189
+8. 세종대로 남쪽 (동화면세점, 코리아나호텔)
+   Seong-daero looking south.jpg
+   Sgroey, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=154549546
+9. 세종대로사거리 (동아미디어센터)
+   Sejong daero gwanghwamun.jpg
+   Sgroey, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=154259381
+10. 세종대로사거리 횡단보도
+   20240413 종로구 세종대로사거리 2.jpg
+   Striker9498, CC0
+   https://commons.wikimedia.org/?curid=164879331
+11. 세종대로사거리에서 본 종로 동쪽
+   20240413 Jong-ro.jpg
+   Jjw, CC BY 4.0
+   https://commons.wikimedia.org/?curid=147338398
+12. 세종대왕상
+   20240413 Embassy of the United States in Seoul.jpg
+   Jjw, CC BY 4.0
+   https://commons.wikimedia.org/?curid=147338372
+13. 세종대왕상 앞면
+   King Sejong the Great.jpg
+   Ewong17, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=152492654
+14. 세종문화회관 공중
+   Sejong Center and MOFA along Sejong-daero in 2020.jpg
+   서울연구원, CC BY 4.0
+   https://commons.wikimedia.org/?curid=147625980
+15. 이순신장군상 받침과 거북선
+   2012-05-06 Seoul Downtown.jpg
+   Mario Sánchez Prada, CC BY-SA 2.0
+   https://commons.wikimedia.org/?curid=115670591
+16. 이순신장군상 옆면
+   Admiral Yi Soon Shin.jpg
+   Jaydub666, CC BY 4.0
+   https://commons.wikimedia.org/?curid=198895506
+17. 이순신장군상과 교보생명 쪽
+   Gwanghwamun Plaza, Seoul.jpg
+   Tristan Surtel, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=90068213
+18. 이순신장군상과 세종대로
+   Seoul (53853383717).jpg
+   David Lee from Redmond, WA, USA, CC BY 2.0
+   https://commons.wikimedia.org/?curid=157294868
+19. 일민미술관 밤
+   Jongno 1 ga 10775199015.jpg
+   Michael Sean Gallagher from London, United Kingdom, CC BY-SA 2.0
+   https://commons.wikimedia.org/?curid=68772122
+20. 일민미술관, 동아미디어센터, 전광판
+   20240413 종로구 세종대로사거리.jpg
+   Striker9498, CC0
+   https://commons.wikimedia.org/?curid=164879328
+21. 종로 동쪽 (D타워 쪽)
+   Downtown Seoul along Jongno Street in 2020.jpg
+   서울연구원, CC BY 4.0
+   https://commons.wikimedia.org/?curid=146810201
+22. 종로에서 본 세종대로사거리
+   20240413 국도 제6호선(서울 중구).jpg
+   Striker9498, CC0
+   https://commons.wikimedia.org/?curid=147331282
+23. 종로타워
+   WeWork Jongno Tower - Seoul, South Korea 07.jpg
+   Steve46814, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=78786871
+24. 청계광장
+   Seoul (53854262286).jpg
+   David Lee from Redmond, WA, USA, CC BY 2.0
+   https://commons.wikimedia.org/?curid=157294934
+25. 청계천
+   Seoul (53853383792).jpg
+   David Lee from Redmond, WA, USA, CC BY 2.0
+   https://commons.wikimedia.org/?curid=157294871
+26. 청계천
+   Cheonggyecheon stream with flowers and bridge at sunrise near Cheonggye Plaza in Seoul.jpg
+   Basile Morin, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=151279671
+27. 청계천 모전교
+   Cheonggyecheon around Mojeongyo, Seoul (모전교 부근 청계천).JPG
+   Hoseoklee88, CC BY-SA 3.0
+   https://commons.wikimedia.org/?curid=32327493
+28. 청계천 모전교 밤
+   청계천 모전교 - panoramio.jpg
+   Bohao Zhao, CC BY 3.0
+   https://commons.wikimedia.org/?curid=56304856
+29. 청계천 산책로와 돌계단
+   20240413 청계천.jpg
+   Striker9498, CC0
+   https://commons.wikimedia.org/?curid=147334096
+30. 청계천 아래쪽 물가와 화단
+   Cheonggyecheon tree-lined stream and footbridge at sunrise in Seoul.jpg
+   Basile Morin, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=154220961
+
+
+둘레를 살피는 데 쓴 사진
+
+1. Seoul - panoramio - AwOiSoAk KaOsIoWa (8).jpg
+   AwOiSoAk KaOsIoWa, CC BY-SA 3.0
+   https://commons.wikimedia.org/?curid=52904615
+2. 대한민국 외교부 청사.jpg
+   Leslieyun, CC BY 4.0
+   https://commons.wikimedia.org/?curid=176338864
+3. Seoul - panoramio (2).jpg
+   ::::=UT=::::, CC BY-SA 3.0
+   https://commons.wikimedia.org/?curid=57922928
+4. 20140413 Jongno-gu Office.jpg
+   Jjw, CC BY 4.0
+   https://commons.wikimedia.org/?curid=147338660
+5. 광화문 - panoramio.jpg
+   Seongrae Kim, CC BY 3.0
+   https://commons.wikimedia.org/?curid=60656593
+6. 대한민국역사박물관take by Chanson2.jpg
+   Chanson taku, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=186901178
+7. 대한민국역사박물관take by Chanson.jpg
+   Chanson taku, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=186899431
+8. 대한민국역사박물관taken by Chanson3.jpg
+   Chanson taku, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=186901413
+9. 광화문광장 Gwanghwamun Plaza 光化門広場 - panoramio.jpg
+   Bohao Zhao, CC BY 3.0
+   https://commons.wikimedia.org/?curid=56765963
+10. 2013-10-04 IMG 6174 최광모.JPG
+   최광모 (Choe Kwangmo), CC0
+   https://commons.wikimedia.org/?curid=45583869
+11. Central Government Complex (Annex), Seoul (정부서울청사 별관).JPG
+   Hoseoklee88, CC BY-SA 3.0
+   https://commons.wikimedia.org/?curid=32048374
+12. Korea Gwanghwamun 20140406 04 (13688110493).jpg
+   Republic of Korea from Seoul, Republic of Korea, CC BY-SA 2.0
+   https://commons.wikimedia.org/?curid=109150133
+13. Sejong-ro pedestrian stretch.jpg
+   Adbar, CC BY-SA 3.0
+   https://commons.wikimedia.org/?curid=31657373
+14. Seoul - panoramio - AwOiSoAk KaOsIoWa (6).jpg
+   AwOiSoAk KaOsIoWa, CC BY-SA 3.0
+   https://commons.wikimedia.org/?curid=52904609
+15. 대한민국 외교부.jpg
+   Gcd822, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=68147731
+16. 首爾, 漢城, 韓國, 南韓, 大韓民國, Seoul, South Korea, Republic of Korea, ROK, Daehan Minguk, 서울, 대한민국 (45698979042).jpg
+   bryan..., CC BY-SA 2.0
+   https://commons.wikimedia.org/?curid=104707628
+17. 首爾, 漢城, 韓國, 南韓, 大韓民國, Seoul, South Korea, Republic of Korea, ROK, Daehan Minguk, 서울, 대한민국 (44835520495).jpg
+   bryan..., CC BY-SA 2.0
+   https://commons.wikimedia.org/?curid=104707627
+18. Seoul, Korea - panoramio.jpg
+   gary4now, CC BY 3.0
+   https://commons.wikimedia.org/?curid=53040864
+19. Saemunanno, Seoul (새문안로).JPG
+   Hoseoklee88, CC BY-SA 3.0
+   https://commons.wikimedia.org/?curid=32328114
+20. Sejong-daero, Seoul.jpg
+   Tristan Surtel, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=90068214
+21. Gwanghwamun plaza.jpg
+   Dwkfolder, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=70968142
+22. 청계천로(淸溪川路) - panoramio.jpg
+   Bohao Zhao, CC BY 3.0
+   https://commons.wikimedia.org/?curid=56310211
+23. 구 동아일보 사옥 (the Old Dong-A Ilbo Company Office).jpg
+   민건오, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=41885111
+24. Korea Seoul 20140507 12 (13941922320).jpg
+   Republic of Korea from Seoul, Republic of Korea, CC BY-SA 2.0
+   https://commons.wikimedia.org/?curid=109147818
+25. Korea Seoul 20140507 13 (13941880489).jpg
+   Republic of Korea from Seoul, Republic of Korea, CC BY-SA 2.0
+   https://commons.wikimedia.org/?curid=109147835
+26. Seoul city center - panoramio.jpg
+   gary4now, CC BY 3.0
+   https://commons.wikimedia.org/?curid=53040795
+27. Seoul - panoramio - AwOiSoAk KaOsIoWa (19).jpg
+   AwOiSoAk KaOsIoWa, CC BY-SA 3.0
+   https://commons.wikimedia.org/?curid=52904727
+28. Seoul (53853383087).jpg
+   David Lee from Redmond, WA, USA, CC BY 2.0
+   https://commons.wikimedia.org/?curid=157294875
+29. Seoul (53854528058).jpg
+   David Lee from Redmond, WA, USA, CC BY 2.0
+   https://commons.wikimedia.org/?curid=157294872
+30. Seoul City Tour Bus, Gwanghwamun Stop 20200115.jpg
+   Exj, CC BY-SA 4.0
+   https://commons.wikimedia.org/?curid=86116478
+31. 20240413 Statue of Jeon Bongjun.jpg
+   Jjw, CC BY 4.0
+   https://commons.wikimedia.org/?curid=147338878
+32. Blood Donation Center (Gwanghwamoon).jpg
+   고려, CC BY 4.0
+   https://commons.wikimedia.org/?curid=98420735
+33. 20240413 종각역 승강장.jpg
+   Striker9498, CC0
+   https://commons.wikimedia.org/?curid=147330749
+34. 20260509 광화문역 5번 출구.jpg
+   Striker9498, CC0
+   https://commons.wikimedia.org/wiki/File:20260509_광화문역_5번_출구.jpg
+35. 20240413 광화문 7번출구.jpg
+   Striker9498, CC0
+   https://commons.wikimedia.org/wiki/File:20240413_%EA%B4%91%ED%99%94%EB%AC%B8_7%EB%B2%88%EC%B6%9C%EA%B5%AC.jpg
+36. 533gwanghwamun.jpg
+   sz1161, CC BY-SA 3.0
+   https://commons.wikimedia.org/wiki/File:533gwanghwamun.jpg
+37. 533 광화문 엘리베이터.jpg
+   ko:User:Pectus Solentis (前 ko:User:바리반디), CC BY-SA 2.0 kr
+   https://commons.wikimedia.org/wiki/File:533_광화문_엘리베이터.jpg
+38. Safety screen doors being installed at Gwanghwamun Station.jpg
+   Rickinasia, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Safety_screen_doors_being_installed_at_Gwanghwamun_Station.jpg
+39. Seoul-metro-533-Gwanghwamun-station-entrance-8-20180915-125516.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-533-Gwanghwamun-station-entrance-8-20180915-125516.jpg
+40. Seoul-metro-533-Gwanghwamun-station-entrance-1-20180915-125414.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-533-Gwanghwamun-station-entrance-1-20180915-125414.jpg
+41. Seoul-metro-533-Gwanghwamun-station-platform-20180915-125016.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-533-Gwanghwamun-station-platform-20180915-125016.jpg
+42. Seoul-metro-533-Gwanghwamun-station-sign-20180915-124830.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-533-Gwanghwamun-station-sign-20180915-124830.jpg
+43. Q498108 Gwanghwamun A01.JPG
+   분당선M, CC BY-SA 3.0
+   https://commons.wikimedia.org/wiki/File:Q498108_Gwanghwamun_A01.JPG
+44. Q498108 Gwanghwamun A02.JPG
+   분당선M, CC BY-SA 3.0
+   https://commons.wikimedia.org/wiki/File:Q498108_Gwanghwamun_A02.JPG
+45. Q498108 Gwanghwamun A03.JPG
+   분당선M, CC BY-SA 3.0
+   https://commons.wikimedia.org/wiki/File:Q498108_Gwanghwamun_A03.JPG
+46. Gwanghwamun station entrance 2 20130309 101707.jpg
+   myself (User:Piotrus), CC BY-SA 3.0
+   https://commons.wikimedia.org/wiki/File:Gwanghwamun_station_entrance_2_20130309_101707.jpg
+47. Seoul centre 071.JPG
+   myself (User:Piotrus), CC BY-SA 3.0
+   https://commons.wikimedia.org/wiki/File:Seoul_centre_071.JPG
+48. Seoul centre 021.JPG
+   myself (User:Piotrus), CC BY-SA 3.0
+   https://commons.wikimedia.org/wiki/File:Seoul_centre_021.JPG
+49. Seoul Subway Line 5 Gwanghwamun Station Platform Direction info.jpg
+   阿貴, CC BY-SA 3.0
+   https://commons.wikimedia.org/wiki/File:Seoul_Subway_Line_5_Gwanghwamun_Station_Platform_Direction_info.jpg
+50. Ghmsta01.jpg
+   Marcopolis at en.wikipedia, Public domain
+   https://commons.wikimedia.org/wiki/File:Ghmsta01.jpg
+51. Ghmsta02.jpg
+   Marcopolis at en.wikipedia, Public domain
+   https://commons.wikimedia.org/wiki/File:Ghmsta02.jpg
+52. Ghmsta04.jpg
+   Marcopolis at English Wikipedia, Public domain
+   https://commons.wikimedia.org/wiki/File:Ghmsta04.jpg
+53. Ghmsta05.jpg
+   Marcopolis at en.wikipedia, Public domain
+   https://commons.wikimedia.org/wiki/File:Ghmsta05.jpg
+54. Seoul subway 5 Gwanghwamun station platform.jpg
+   Marcopolis at English Wikipedia, Public domain
+   https://commons.wikimedia.org/wiki/File:Seoul_subway_5_Gwanghwamun_station_platform.jpg
+55. Seoul subway 5 Gwanghwamun Station Platform1.jpg
+   ko:User:Wundermacht, CC BY-SA 3.0
+   https://commons.wikimedia.org/wiki/File:Seoul_subway_5_Gwanghwamun_Station_Platform1.jpg
+56. Seoul Subway Line 5 Gwanghwamun Station Platform.JPG
+   ko:User:Hnc197, CC BY-SA 2.5
+   https://commons.wikimedia.org/wiki/File:Seoul_Subway_Line_5_Gwanghwamun_Station_Platform.JPG

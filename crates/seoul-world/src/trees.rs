@@ -24,7 +24,7 @@ struct Shape {
 const SHAPES: [Shape; KINDS] = [
     Shape { first: 0.27, limbs: 13, spread: 3.7, rise: 1.02, trunk: 0.185, bend: 0.50 },
     Shape { first: 0.20, limbs: 11, spread: 3.9, rise: 0.80, trunk: 0.190, bend: 0.75 },
-    Shape { first: 0.25, limbs: 19, spread: 2.5, rise: 0.72, trunk: 0.170, bend: -0.10 },
+    Shape { first: 0.25, limbs: 21, spread: 3.0, rise: 0.70, trunk: 0.170, bend: -0.10 },
     Shape { first: 0.46, limbs: 13, spread: 2.9, rise: 0.30, trunk: 0.165, bend: 0.10 },
 ];
 
@@ -186,12 +186,15 @@ pub fn grow(kind: usize, variant: u32, lod: u8) -> MeshBuf {
     }
     m
 }
-/// 길 이름으로 가로수를 고른다. 종로와 세종대로는 은행나무 길이다 (현장 사진).
+/// 길 이름으로 가로수를 고른다. 종로는 은행나무, 세종대로와 청계천로는 둥근 잎의 큰키나무 길이다 (현장 사진).
 pub fn street_kind(name: &str) -> u8 {
-    const GINKGO: [&str; 11] = ["종로", "세종대로", "사직로", "율곡로", "새문안로", "우정국로", "을지로", "퇴계로", "대학로", "강남대로", "신촌로"];
+    const GINKGO: [&str; 10] = ["종로", "사직로", "율곡로", "새문안로", "우정국로", "을지로", "퇴계로", "대학로", "강남대로", "신촌로"];
     const CHERRY: [&str; 5] = ["여의서로", "여의동로", "석촌호수로", "윤중로", "남산공원길"];
     if GINKGO.iter().any(|n| name.starts_with(n)) {
         return 2;
+    }
+    if name.starts_with("세종대로") || name.starts_with("청계천로") {
+        return 0;
     }
     if CHERRY.iter().any(|n| name.starts_with(n)) {
         return 1;

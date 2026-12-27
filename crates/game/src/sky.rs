@@ -29,7 +29,7 @@ impl Weather {
     /// 목표값: 안개, 구름, 비, 눈
     fn target(self) -> [f32; 4] {
         match self {
-            Weather::Clear => [1.6, 0.30, 0.0, 0.0],
+            Weather::Clear => [2.0, 0.30, 0.0, 0.0],
             Weather::Cloudy => [5.0, 0.86, 0.0, 0.0],
             Weather::Dust => [34.0, 0.10, 0.0, 0.0],
             Weather::Rain => [22.0, 1.0, 1.0, 0.0],
@@ -145,7 +145,7 @@ fn setup(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>) {
 /// 카메라에 붙일 화면 효과 묶음.
 pub fn view() -> impl Bundle {
     let f = |n: &str, d: f32| std::env::var(n).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
-    let tm = match std::env::var("SEOUL_TM").as_deref() { Ok("agx") => Tonemapping::AgX, Ok("tony") => Tonemapping::TonyMcMapface, Ok("neutral") => Tonemapping::KhronosPbrNeutral, Ok("filmic") => Tonemapping::BlenderFilmic, Ok("aces") => Tonemapping::AcesFitted, _ => Tonemapping::BlenderFilmic };
+    let tm = match std::env::var("SEOUL_TM").as_deref() { Ok("agx") => Tonemapping::AgX, Ok("tony") => Tonemapping::TonyMcMapface, Ok("neutral") => Tonemapping::KhronosPbrNeutral, Ok("filmic") => Tonemapping::BlenderFilmic, Ok("aces") => Tonemapping::AcesFitted, _ => Tonemapping::AcesFitted };
     (
         Hdr,
         Msaa::Off,
@@ -153,7 +153,7 @@ pub fn view() -> impl Bundle {
         tm,
         Bloom { intensity: 0.06, ..Bloom::NATURAL },
         // 그늘의 푸른 기를 눌러 눈으로 보는 느낌에 가깝게
-        ColorGrading { global: ColorGradingGlobal { post_saturation: f("SEOUL_SAT", 1.10), exposure: f("SEOUL_EV", 0.1), ..default() }, shadows: ColorGradingSection { saturation: 0.82, contrast: f("SEOUL_CON", 1.05), ..default() }, highlights: ColorGradingSection { contrast: f("SEOUL_CON", 1.05), ..default() }, midtones: ColorGradingSection { saturation: 0.97, contrast: f("SEOUL_CON", 1.05), ..default() }, ..default() },
+        ColorGrading { global: ColorGradingGlobal { post_saturation: f("SEOUL_SAT", 1.06), exposure: f("SEOUL_EV", 0.0), ..default() }, shadows: ColorGradingSection { saturation: 0.82, contrast: f("SEOUL_CON", 1.05), ..default() }, highlights: ColorGradingSection { contrast: f("SEOUL_CON", 1.05), ..default() }, midtones: ColorGradingSection { saturation: 0.97, contrast: f("SEOUL_CON", 1.05), ..default() }, ..default() },
         TemporalAntiAliasing::default(),
         ScreenSpaceAmbientOcclusion::default(),
         AtmosphereSettings { aerial_view_lut_max_distance: 48_000.0, ..default() },
@@ -242,9 +242,9 @@ fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut 
             ev = w[0].1 + (w[1].1 - w[0].1) * (low - w[0].0) / (w[1].0 - w[0].0);
         }
     }
-    ev -= cloud * (1.0 - night) * 1.9;
+    ev -= cloud * (1.0 - night) * 1.45;
     // 건물 사이 그늘에서는 눈이 조금 더 열린다
-    let ev = ev - 0.35 * st.town * (1.0 - night) * (1.0 - cloud);
+    let ev = ev - 0.20 * st.town * (1.0 - night) * (1.0 - cloud);
     // 구름이 받는 빛
     let el = (d.y + 0.03).max(0.0);
     let mass = 1.0 / (el + 0.15 * (el.asin().to_degrees() + 3.885).powf(-1.253));

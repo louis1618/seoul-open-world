@@ -8,6 +8,8 @@ pub mod hanok;
 pub mod hero;
 pub mod landmarks;
 pub mod mesh;
+pub mod brook;
+pub mod palace;
 pub mod net;
 pub mod props;
 pub mod roads;
@@ -16,5 +18,6 @@ pub mod street;
 pub mod terrain;
 pub mod trees;
 pub mod util;
+pub mod walls;
 
 pub use data::{Building, Edge, Point, TileData, World};

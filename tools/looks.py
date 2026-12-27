@@ -5,7 +5,8 @@ BASE = dict(fh=3.6, gf=0, cw=3, x0=.2, x1=.8, y0=.28, y1=.8, dep=.16, wall=(.5,.
             frame=(.12,.12,.125), fw=.05, nx=1, ny=1, lit=.42, office=0, acc=(.3,.3,.3), pat=0, s0=0, s1=0, top=.6, crown=0, gtype=0, ends=0, metal=0, col=0)
 STYLES = []; NAME = {}
 def S(name, **k):
-    d = {**BASE, **k}; r = [d[c] for c in COLS[:8]]+list(d["wall"])+[d["layer"], d["scale"], d["rough"], d["jx"], d["jy"]]+list(d["glass"])+[d["mirror"]]+list(d["frame"])+[d["fw"]]
+    d = {**BASE, **k}; y = max(d["wall"]); d["wall"] = tuple(v*(min(y, .44)+(max(y, .44)-.44)*.5)/y for v in d["wall"])   # 때 탄 외벽은 새 칠보다 어둡다
+    r = [d[c] for c in COLS[:8]]+list(d["wall"])+[d["layer"], d["scale"], d["rough"], d["jx"], d["jy"]]+list(d["glass"])+[d["mirror"]]+list(d["frame"])+[d["fw"]]
     r += [d["nx"], d["ny"], d["lit"], d["office"]]+list(d["acc"])+[d["pat"], d["s0"], d["s1"], d["top"], d["crown"], d["gtype"], d["ends"], d["metal"], d["col"]]
     assert len(r) == len(COLS); NAME[name] = len(STYLES); STYLES.append([float(v) for v in r])
 # pat: 1 창 안쪽에 스팬드럴 판(s0~s1) 2 기둥 띠를 둘째 색으로 3 층 띠를 둘째 색으로 4 가로 루버 5 도톰한 정사각 창
@@ -22,11 +23,11 @@ S("shop_ribbon", wall=(.60,.57,.50), layer=5, scale=.3, fh=3.4, gf=3.4, cw=2.4, 
 S("shop_glass", wall=(.10,.105,.11), layer=5, rough=.4, fh=3.6, gf=3.8, cw=1.5, x0=.03, x1=.97, y0=.02, y1=.98, dep=.05, glass=(.03,.045,.05), mirror=.4, pat=1, s0=.80, s1=.98, acc=(.05,.055,.06), gtype=1, lit=.5, ends=.2)
 S("shop_conc_dark", wall=(.29,.285,.275), layer=10, scale=.28, fh=3.4, gf=3.5, cw=3.4, x0=.12, x1=.88, y0=.24, y1=.88, dep=.22, nx=2, ny=1, frame=(.05,.05,.05), jx=1.2, jy=1.7, gtype=1, lit=.45, ends=.5)
 # --- 빌라 (1) 주택 (2) ---
-S("villa_red", wall=(.36,.150,.095), layer=6, scale=.55, fh=2.9, cw=3.3, x0=.24, x1=.76, y0=.34, y1=.82, dep=.14, nx=2, frame=(.62,.62,.60), lit=.5, ends=.3)
-S("villa_yellow", wall=(.50,.34,.20), layer=6, scale=.55, fh=2.9, cw=3.5, x0=.22, x1=.78, y0=.34, y1=.82, dep=.14, nx=2, frame=(.62,.62,.60), lit=.5, ends=.3)
+S("villa_red", wall=(.285,.140,.100), layer=6, scale=.55, fh=2.9, cw=3.3, x0=.24, x1=.76, y0=.34, y1=.82, dep=.14, nx=2, frame=(.62,.62,.60), lit=.5, ends=.3)
+S("villa_yellow", wall=(.43,.33,.225), layer=6, scale=.55, fh=2.9, cw=3.5, x0=.22, x1=.78, y0=.34, y1=.82, dep=.14, nx=2, frame=(.62,.62,.60), lit=.5, ends=.3)
 S("villa_granite", wall=(.56,.52,.46), layer=9, scale=.35, rough=.6, fh=2.95, cw=3.7, x0=.18, x1=.82, y0=.32, y1=.84, dep=.12, nx=3, frame=(.60,.60,.59), jx=.9, jy=.48, lit=.5, ends=.35)
 S("villa_dark", wall=(.21,.12,.095), layer=6, scale=.55, fh=2.95, cw=3.3, x0=.22, x1=.78, y0=.32, y1=.84, dep=.14, nx=2, frame=(.09,.09,.09), lit=.5, ends=.35)
-S("house_red", wall=(.38,.17,.11), layer=6, scale=.55, fh=2.9, cw=3.6, x0=.28, x1=.72, y0=.34, y1=.78, dep=.15, nx=2, frame=(.35,.22,.13), lit=.5, ends=.4)
+S("house_red", wall=(.28,.145,.105), layer=6, scale=.55, fh=2.9, cw=3.6, x0=.28, x1=.72, y0=.34, y1=.78, dep=.15, nx=2, frame=(.35,.22,.13), lit=.5, ends=.4)
 S("house_stucco", wall=(.62,.585,.51), layer=5, scale=.4, fh=2.9, cw=3.8, x0=.28, x1=.72, y0=.34, y1=.78, dep=.12, nx=2, frame=(.60,.60,.58), lit=.5, ends=.4)
 # --- 아파트 (3) 주상복합 (10) ---
 S("apt_white", wall=(.70,.69,.66), layer=5, scale=.18, fh=2.85, cw=4.2, x0=.04, x1=.96, y0=.18, y1=.93, dep=.30, glass=(.04,.05,.055), nx=4, ny=1, fw=.05, frame=(.52,.52,.51), pat=3, acc=(.55,.545,.53), lit=.55, ends=.2, top=1.2)
@@ -59,7 +60,7 @@ S("gold63", wall=(.26,.165,.065), rough=.3, metal=.8, fh=3.9, cw=1.55, x0=.03, x
 S("parc1", wall=(.075,.08,.085), rough=.35, metal=.6, fh=4.1, cw=1.5, x0=.03, x1=.97, y0=0, y1=1, dep=.06, glass=(.030,.036,.042), mirror=.55, pat=1, s0=.8, s1=.99, acc=(.03,.034,.038), office=1, lit=.45)
 S("lotte", wall=(.50,.53,.55), rough=.3, metal=.7, fh=4.2, cw=1.9, x0=.025, x1=.975, y0=0, y1=1, dep=.05, glass=(.075,.105,.125), mirror=.75, pat=1, s0=.82, s1=.99, acc=(.12,.15,.165), office=1, lit=.45)
 # --- 광화문~종각: 사진을 보고 맞춘 건물 ---
-S("kyobo", wall=(.30,.185,.115), layer=8, scale=.5, rough=.38, fh=3.92, gf=9.5, cw=1.55, x0=0, x1=1, y0=.40, y1=1, dep=.30, glass=(.020,.028,.034), mirror=.5, nx=1, fw=.05, frame=(.05,.04,.035), office=1, gtype=3, lit=.42, ends=3.2, jx=1.55, jy=.40, top=5.5, col=7.6)
+S("kyobo", wall=(.225,.150,.105), layer=8, scale=.5, rough=.38, fh=3.92, gf=9.5, cw=1.55, x0=0, x1=1, y0=.40, y1=1, dep=.30, glass=(.020,.028,.034), mirror=.5, nx=1, fw=.05, frame=(.05,.04,.035), office=1, gtype=3, lit=.42, ends=3.2, jx=1.55, jy=.40, top=5.5, col=7.6)
 S("kyobo_end", wall=(.075,.055,.045), layer=8, scale=.5, rough=.38, fh=3.92, gf=9.5, cw=1.5, x0=.03, x1=.97, y0=0, y1=1, dep=.10, glass=(.020,.038,.052), mirror=.65, pat=1, s0=0, s1=.24, acc=(.030,.050,.062), office=1, gtype=2, lit=.42, ends=2.6, top=5.5, frame=(.05,.045,.04))
 S("kt_west", wall=(.62,.545,.455), layer=10, scale=.22, rough=.7, fh=3.75, gf=6.5, cw=3.6, x0=.03, x1=.97, y0=.42, y1=.90, dep=.75, glass=(.025,.030,.034), nx=2, fw=.06, office=1, gtype=2, lit=.42, ends=9.5, jx=1.8, jy=1.87, top=4.5)
 S("kt_east", wall=(.74,.75,.75), rough=.3, metal=.3, fh=4.2, gf=9, cw=1.35, x0=.05, x1=.97, y0=0, y1=1, dep=.22, glass=(.045,.066,.075), mirror=.55, pat=1, s0=.72, s1=.99, acc=(.40,.43,.44), office=1, gtype=2, lit=.55, top=5, crown=2)
@@ -67,18 +68,19 @@ S("museum", wall=(.66,.69,.70), rough=.3, metal=.3, fh=4.0, gf=4.5, cw=2.0, x0=.
 S("four", wall=(.56,.50,.415), layer=9, scale=.3, rough=.4, fh=3.7, gf=8, cw=3.7, x0=.13, x1=.87, y0=.06, y1=.92, dep=.24, glass=(.026,.036,.042), mirror=.45, nx=2, frame=(.10,.09,.08), jx=1.2, jy=.92, gtype=2, lit=.55, ends=1.6, top=5, crown=2)
 S("hyundai_fire", wall=(.40,.385,.365), layer=9, scale=.3, rough=.35, fh=3.7, gf=6, cw=1.9, x0=.10, x1=.90, y0=.16, y1=.90, dep=.20, glass=(.022,.034,.042), mirror=.5, jx=.95, jy=.92, office=1, gtype=2, lit=.42, ends=1.2, top=3)
 S("dongwha", wall=(.10,.13,.145), rough=.3, metal=.5, fh=3.85, gf=5, cw=1.45, x0=.03, x1=.97, y0=0, y1=1, dep=.06, glass=(.018,.060,.080), mirror=.65, pat=1, s0=.70, s1=.99, acc=(.020,.052,.066), office=1, gtype=2, lit=.42, top=4, crown=1)
-S("ilmin", wall=(.53,.415,.245), layer=8, scale=.55, rough=.5, fh=4.0, gf=4.4, cw=4.6, x0=.23, x1=.77, y0=.26, y1=.80, dep=.24, glass=(.03,.034,.036), nx=2, ny=2, fw=.075, frame=(.055,.05,.045), office=1, lit=.3, ends=1.4, top=2.4, col=9.2)
+S("ilmin", wall=(.47,.385,.265), layer=8, scale=.55, rough=.5, fh=4.0, gf=4.4, cw=4.6, x0=.23, x1=.77, y0=.26, y1=.80, dep=.24, glass=(.03,.034,.036), nx=2, ny=2, fw=.075, frame=(.055,.05,.045), office=1, lit=.3, ends=1.4, top=2.4, col=9.2)
 S("donga", wall=(.62,.65,.65), rough=.3, metal=.55, fh=3.95, gf=8, cw=1.7, x0=0, x1=1, y0=.17, y1=1, dep=.55, glass=(.030,.055,.055), mirror=.5, nx=1, fw=.04, frame=(.45,.47,.47), office=1, gtype=2, lit=.5, top=4)
-S("post", wall=(.68,.695,.70), layer=5, scale=.12, rough=.3, metal=.2, fh=4.15, gf=7.5, cw=1.45, x0=0, x1=1, y0=.42, y1=1, dep=.10, glass=(.018,.045,.068), mirror=.55, nx=1, fw=.05, frame=(.32,.33,.34), office=1, gtype=2, lit=.42, ends=1.8, jx=1.45, top=5.5, col=8.7)
+S("post", wall=(.62,.64,.65), layer=5, scale=.12, rough=.3, metal=.2, fh=4.15, gf=7.5, cw=1.45, x0=0, x1=1, y0=.42, y1=1, dep=.10, glass=(.022,.070,.125), mirror=.5, nx=1, fw=.05, frame=(.32,.33,.34), office=1, gtype=2, lit=.42, ends=1.8, jx=1.45, top=5.5, col=8.7)
 S("sk", wall=(.040,.038,.036), rough=.32, metal=.75, fh=4.25, gf=10, cw=1.5, x0=.10, x1=.90, y0=0, y1=1, dep=.24, glass=(.020,.021,.022), mirror=.5, pat=1, s0=.78, s1=.99, acc=(.026,.025,.024), office=1, gtype=2, lit=.45, top=8, crown=2)
 S("youngpoong", wall=(.47,.385,.32), layer=9, scale=.3, rough=.35, fh=3.75, gf=6, cw=3.1, x0=.10, x1=.90, y0=.30, y1=.88, dep=.20, glass=(.022,.030,.036), mirror=.4, nx=2, jx=1.55, jy=.75, office=1, gtype=3, lit=.42, ends=1.8, top=4, col=9.3)
 S("sc", wall=(.60,.585,.545), layer=9, scale=.25, rough=.45, fh=4.0, gf=12, cw=1.65, x0=.20, x1=.88, y0=0, y1=1, dep=.42, glass=(.022,.030,.036), mirror=.4, pat=1, s0=0, s1=.30, acc=(.26,.25,.235), office=1, gtype=3, lit=.42, ends=2.4, top=6)
-S("dtower", wall=(.30,.175,.105), rough=.38, metal=.55, fh=3.9, gf=5.5, cw=1.95, x0=.16, x1=.84, y0=.24, y1=.78, dep=.42, glass=(.026,.026,.026), mirror=.45, pat=5, acc=(.46,.30,.18), office=1, gtype=1, lit=.5, ends=.6, top=2.2)
+S("dtower", wall=(.085,.068,.056), rough=.38, metal=.55, fh=3.9, gf=5.5, cw=1.95, x0=.16, x1=.84, y0=.24, y1=.78, dep=.42, glass=(.026,.026,.026), mirror=.45, pat=5, acc=(.47,.325,.225), office=1, gtype=1, lit=.5, ends=.6, top=2.2)
 S("lemeil", wall=(.54,.52,.485), layer=9, scale=.3, rough=.42, fh=3.75, gf=8, cw=3.3, x0=.09, x1=.91, y0=.16, y1=.90, dep=.20, glass=(.022,.036,.046), mirror=.5, nx=2, jx=1.1, jy=.94, gtype=1, lit=.5, ends=1.2, top=3.5, crown=2)
 S("tower8", wall=(.70,.70,.69), rough=.3, metal=.35, fh=4.15, gf=10, cw=1.5, x0=.12, x1=.98, y0=0, y1=1, dep=.45, glass=(.024,.038,.046), mirror=.55, pat=1, s0=.80, s1=.99, acc=(.12,.13,.14), office=1, gtype=2, lit=.5, top=6, crown=2)
 S("centro", wall=(.36,.26,.17), rough=.32, metal=.7, fh=4.2, gf=9, cw=1.5, x0=.07, x1=.98, y0=0, y1=1, dep=.36, glass=(.028,.040,.046), mirror=.6, pat=1, s0=.80, s1=.99, acc=(.10,.095,.085), office=1, gtype=2, lit=.55, top=5, crown=2)
-S("sfc", wall=(.50,.43,.355), layer=9, scale=.3, rough=.38, fh=3.95, gf=9, cw=3.0, x0=.18, x1=.82, y0=.10, y1=.90, dep=.26, glass=(.022,.026,.030), mirror=.45, nx=2, jx=1.0, jy=.98, office=1, gtype=3, lit=.42, ends=2.0, top=7, crown=0, col=9)
-S("koreana", wall=(.70,.70,.69), layer=5, scale=.12, rough=.45, fh=3.4, gf=6, cw=3.3, x0=.20, x1=.80, y0=.26, y1=.82, dep=.14, nx=2, jx=1.65, jy=1.7, gtype=2, lit=.5, ends=2.5, top=6)
+S("sfc", wall=(.40,.325,.265), layer=9, scale=.3, rough=.38, fh=3.95, gf=9, cw=3.0, x0=.18, x1=.82, y0=.10, y1=.90, dep=.26, glass=(.022,.026,.030), mirror=.45, nx=2, jx=1.0, jy=.98, office=1, gtype=3, lit=.42, ends=2.0, top=7, crown=0, col=9)
+S("koreana", wall=(.70,.70,.69), layer=5, scale=.12, rough=.45, fh=3.4, gf=6, cw=3.3, x0=.20, x1=.80, y0=.26, y1=.82, dep=.14, nx=2, jx=1.1, jy=3.4, gtype=2, lit=.5, ends=9.5, top=6)
+S("premier", wall=(.60,.59,.56), layer=9, scale=.25, rough=.45, fh=3.7, gf=6, cw=2.1, x0=.34, x1=.98, y0=0, y1=1, dep=.55, glass=(.022,.026,.030), mirror=.4, pat=1, s0=0, s1=.26, acc=(.10,.10,.10), office=1, gtype=3, lit=.42, ends=2.0, top=6)
 S("samil", wall=(.030,.028,.026), rough=.38, metal=.7, fh=3.55, gf=5.5, cw=1.55, x0=.07, x1=.93, y0=0, y1=1, dep=.20, glass=(.030,.026,.021), mirror=.55, pat=1, s0=0, s1=.27, acc=(.022,.021,.020), office=1, gtype=2, lit=.42, top=5, crown=2)
 S("ktwin", wall=(.46,.48,.49), rough=.3, metal=.5, fh=4.0, gf=6, cw=1.4, x0=.04, x1=.96, y0=0, y1=1, dep=.16, glass=(.030,.056,.066), mirror=.65, pat=1, s0=.78, s1=.99, acc=(.08,.11,.12), office=1, gtype=2, lit=.5, top=3)
 S("twintree", wall=(.050,.053,.057), rough=.22, metal=.4, fh=3.7, gf=5, cw=1.25, x0=.02, x1=.98, y0=.06, y1=1, dep=.05, glass=(.018,.024,.030), mirror=.7, pat=1, s0=.82, s1=.99, acc=(.022,.027,.032), office=1, gtype=2, lit=.42, top=2)
@@ -91,8 +93,12 @@ S("jt_shaft", wall=(.50,.52,.53), rough=.34, metal=.7, fh=4.1, gf=0, cw=2.4, x0=
 S("jt_ring", wall=(.56,.58,.59), rough=.34, metal=.6, fh=3.5, gf=0, cw=3.5, x0=.12, x1=.88, y0=.12, y1=.88, dep=.6, glass=(.035,.055,.06), mirror=.45, nx=2, ny=2, fw=.28, frame=(.50,.52,.53), lit=.5, top=.2)
 S("gran", wall=(.66,.67,.67), rough=.32, metal=.4, fh=4.1, gf=9.5, cw=1.5, x0=.13, x1=.99, y0=0, y1=1, dep=.40, glass=(.024,.040,.050), mirror=.55, pat=1, s0=.80, s1=.99, acc=(.11,.125,.135), office=1, gtype=2, lit=.55, top=5, crown=2)
 S("g1", wall=(.44,.37,.30), rough=.35, metal=.55, fh=4.1, gf=9.5, cw=1.5, x0=.10, x1=.99, y0=0, y1=1, dep=.34, glass=(.026,.042,.050), mirror=.6, pat=1, s0=.80, s1=.99, acc=(.10,.11,.115), office=1, gtype=2, lit=.55, top=5, crown=2)
+# --- 담장 ---
+S("fence_brick", wall=(.33,.155,.10), layer=6, scale=.55, x0=.5, x1=.5, dep=0, top=0)
+S("fence_block", wall=(.43,.42,.395), layer=10, scale=.4, x0=.5, x1=.5, dep=0, top=0, jx=2.0, jy=.62)
+S("fence_noise", wall=(.40,.47,.46), layer=5, scale=.1, rough=.45, metal=.35, x0=.5, x1=.5, dep=0, top=0, jx=4.0, jy=.5)
 # 종류별로 고를 수 있는 양식
-KINDS = {0: ["shop_tile_white","shop_tile_brown","shop_granite","shop_brick","shop_metal","shop_ribbon","shop_glass","shop_conc_dark"], 1: ["villa_red","villa_red","villa_yellow","villa_granite","villa_dark"], 2: ["house_red","house_stucco","villa_yellow","house_red"],
+KINDS = {0: ["shop_tile_white","shop_tile_brown","shop_granite","shop_brick","shop_metal","shop_ribbon","shop_glass","shop_conc_dark"], 1: ["villa_red","villa_granite","villa_yellow","villa_granite","villa_dark"], 2: ["house_red","house_stucco","villa_yellow","house_stucco"],
     3: ["apt_white","apt_beige","apt_grey","apt_white"], 4: ["curtain_blue","curtain_green","curtain_dark","curtain_fin","curtain_grid"], 5: ["stone_beige","stone_grey","stone_white","ribbon_beige","ribbon_white","pier_brown","conc_old"],
     6: ["plant"], 7: ["school","public","public"], 8: ["church"], 9: ["blank"], 10: ["mixed_blue","mixed_bronze"], 11: ["green"], 12: ["blank"], 13: ["blank"]}
 # 이름난 건물: (x, z, 양식, 높이 또는 None, [(간판 글자, 글자 높이 m, 색, 글꼴, 놓는 곳)])  놓는 곳: t 꼭대기, g 1층 위
@@ -104,12 +110,12 @@ HERO = [
  (4724,-4919,"post",51,[("광화문우체국",2.6,RD,0,"t")]), (4932,-4915,"sk",160,[("SK",4.0,RD,0,"t")]), (5097,-4904,"youngpoong",88,[("영풍문고",2.6,WH,0,"t"),("영풍문고",1.6,WH,0,"g")]),
  (5108,-5048,"sc",99,[("SC제일은행",3.0,(10,120,80),0,"t"),("SC제일은행",1.4,WH,0,"g")]), (4809,-5046,"dtower",105,[("D TOWER",1.6,WH,0,"g")]), (4893,-5035,"lemeil",87,[("르메이에르",1.6,WH,0,"g")]),
  (4947,-5011,"tower8",105,[("TOWER 8",1.6,WH,0,"g")]), (5209,-5127,"centro",120,[("CENTROPOLIS",1.4,WH,0,"g")]), (5270,-5090,"centro",120,[]), (4753,-4764,"sfc",124,[("SEOUL FINANCE CENTER",1.3,GD,3,"g")]),
- (4607,-4744,"koreana",84,[("조선일보",3.4,NV,3,"t"),("KOREANA HOTEL",1.4,NV,0,"g")]), (5533,-4787,"samil",111,[("삼일빌딩",1.2,WH,0,"g")]), (4816,-5463,"ktwin",64,[]), (4868,-5469,"ktwin",64,[]),
+ (4607,-4744,"koreana",84,[("조선일보",4.2,NV,3,"t"),("KOREANA HOTEL",1.4,NV,0,"g")]), (5533,-4787,"samil",111,[("삼일빌딩",1.2,WH,0,"g")]), (4816,-5463,"ktwin",64,[]), (4868,-5469,"ktwin",64,[]),
  (4949,-5549,"twintree",61,[]), (4883,-5545,"twintree",64,[]), (4516,-5224,"sejong",None,[]), (4524,-5156,"sejong",None,[]), (4563,-5143,"sejong",None,[]),
  (5373,-5005,"ymca",26,[("서울YMCA",1.5,WH,0,"t")]), (4920,-4784,"citi",106,[("citibank",2.4,WH,0,"t")]), (4970,-4780,"citi",102,[("예금보험공사",2.0,WH,0,"t")]), (4900,-5171,"curtain_fin",104,[("SIGNATURE TOWER",1.2,WH,0,"g")]),
  (4801,-4919,"stone_beige",70,[("한국무역보험공사",1.9,WH,0,"t")]), (5047,-4778,"stone_white",70,[("HiKR GROUND",1.4,WH,0,"g")]), (5022,-4867,"curtain_blue",82,[]), (5102,-4757,"curtain_green",68,[]), (4945,-5320,"pier_brown",50,[("코리안리",1.8,WH,0,"t")]),
  (4948,-5422,"stone_grey",69,[("연합뉴스",2.2,WH,0,"t")]), (5005,-5445,"curtain_dark",70,[]), (4812,-5375,"ribbon_beige",57,[("이마빌딩",1.4,WH,0,"g")]), (4815,-5331,"ribbon_white",52,[]), (5000,-5242,"stone_white",67,[("신라스테이",1.6,WH,0,"t")]),
- (5063,-5224,"mixed_bronze",45,[]), (5190,-4756,"stone_beige",52,[("신한은행",2.2,WH,0,"t")]), (5333,-5162,"stone_grey",50,[("태화빌딩",1.2,WH,0,"g")]), (4796,-4884,"ribbon_beige",72,[]), (4743,-4811,"stone_white",65,[("서울특별시",1.8,WH,0,"t")]),
+ (5063,-5224,"mixed_bronze",45,[]), (5190,-4756,"stone_beige",52,[("신한은행",2.2,WH,0,"t")]), (5333,-5162,"stone_grey",50,[("태화빌딩",1.2,WH,0,"g")]), (4796,-4884,"ribbon_beige",72,[]), (4743,-4811,"premier",65,[]),
  (5030,-4919,"curtain_grid",80,[("서울글로벌센터",1.4,WH,0,"t")]), (5350,-4815,"mixed_blue",65,[]), (5215,-5438,"stone_white",45,[("NINE TREE",1.4,WH,0,"t")]), (5551,-5275,"mixed_bronze",91,[("ORAKAI",1.6,WH,0,"t")])]
 # 지도 자료에 아직 없는 건물 (꼭짓점 [x,z], 양식, 높이, 뜬 높이, 간판). 터는 둘레 길에서 쟀고, G1서울의 층수와 높이(25층 104 m, 12층)는 준공 보도와 서울시 자료를 따랐다
 def R4(x, z, w, d, a=0.0):

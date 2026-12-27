@@ -2,7 +2,7 @@ struct Lay { c: vec3<f32>, layer: i32, scale: f32, rough: f32, green: f32, slab:
 fn lay(k: u32, season: f32) -> Lay {
     var l: Lay; l.layer = 5; l.scale = 0.12; l.rough = 0.92; l.green = 0.0; l.slab = 0.0; l.c = vec3(0.33, 0.32, 0.30);
     // 계절: 0 봄 1 여름 2 가을 3 겨울
-    let grass = mix(mix(vec3(0.135, 0.185, 0.065), vec3(0.10, 0.155, 0.055), clamp(season, 0.0, 1.0)), mix(vec3(0.20, 0.19, 0.07), vec3(0.27, 0.225, 0.13), clamp(season - 2.0, 0.0, 1.0)), clamp(season - 1.0, 0.0, 1.0));
+    let grass = mix(mix(vec3(0.135, 0.185, 0.065), vec3(0.10, 0.155, 0.055), clamp(season, 0.0, 1.0)), mix(vec3(0.18, 0.175, 0.075), vec3(0.215, 0.185, 0.125), clamp(season - 2.0, 0.0, 1.0)), clamp(season - 1.0, 0.0, 1.0));
     switch k {
         case 1u, 15u: { l.c = grass; l.layer = 2; l.scale = 0.22; l.green = 1.0; }
         case 2u: { l.c = mix(grass * 0.55, vec3(0.13, 0.095, 0.06), 0.45); l.layer = 3; l.scale = 0.3; l.green = 0.6; }
@@ -16,7 +16,7 @@ fn lay(k: u32, season: f32) -> Lay {
         case 10u: { l.c = vec3(0.36, 0.17, 0.10); l.layer = 4; l.scale = 0.2; }
         case 11u: { l.c = vec3(0.27, 0.265, 0.255); l.layer = 5; }
         case 12u: { l.slab = 1.0; l.c = vec3(0.40, 0.33, 0.27); l.layer = 1; l.scale = 0.42; }
-        case 13u: { l.c = vec3(0.29, 0.275, 0.25); l.layer = 7; }
+        case 13u: { l.c = vec3(0.235, 0.225, 0.205); l.layer = 7; }
         case 14u: { l.c = mix(grass, vec3(0.17, 0.15, 0.09), 0.5); l.layer = 2; l.scale = 0.2; l.green = 0.7; }
         case 16u: { l.c = vec3(0.34, 0.34, 0.335); l.layer = 5; l.scale = 0.1; }
         case 17u: { l.c = vec3(0.44, 0.35, 0.245); l.layer = 4; l.scale = 0.2; }
@@ -36,8 +36,8 @@ fn cls(p: vec2<i32>, size: vec2<i32>) -> u32 {
 fn canopy(p: vec2<f32>, w: World, fine: f32) -> vec4<f32> {
     let h = vnoise(p / 7.5) * 0.6 + vnoise(p / 17.0 + 3.0) * 0.4; let t = vnoise(p / 24.0 + 8.0); let mixp = smoothstep(0.42, 0.62, fbm(p / 90.0));
     let k = w.season + (t - 0.5) * 0.5; let green = mix(vec3(0.090, 0.130, 0.042), vec3(0.046, 0.088, 0.027), clamp(k, 0.0, 1.0)); let red = mix(vec3(0.150, 0.085, 0.036), vec3(0.165, 0.128, 0.045), t);
-    var c = mix(mix(green, red, smoothstep(1.35, 1.95, k) * (0.45 + 0.4 * h)), vec3(0.120, 0.100, 0.078), smoothstep(2.4, 2.8, k)); c = mix(c, vec3(0.030, 0.062, 0.027), mixp * 0.8);
-    return vec4(c * mix(1.0, 0.45 + 1.1 * h, fine) * (0.8 + 0.4 * t), h);
+    var c = mix(mix(green, red, smoothstep(1.35, 1.95, k) * (0.45 + 0.4 * h)), vec3(0.112, 0.098, 0.082), smoothstep(2.4, 2.8, k)); c = mix(c, vec3(0.030, 0.062, 0.027), mixp * 0.8);
+    return vec4(c * 0.66 * mix(1.0, 0.45 + 1.1 * h, fine) * (0.8 + 0.4 * t), h);
 }
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
@@ -52,11 +52,13 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     } else {
         let size = vec2<i32>(textureDimensions(cover)); let jit = (vec2(vnoise(gp * 0.55), vnoise(gp * 0.55 + 31.0)) - 0.5) * 1.1 * select(0.0, 1.0, ext.w < 0.5);
         let q = (gp - ext.xy) / ext.z - 0.5 + jit; let i = floor(q); let f = smoothstep(vec2(0.0), vec2(1.0), fract(q));
+        // 바위산: 화강암이 드러난 곳 사이사이를 숲이 메운다
+        let tors = 1.0 - smoothstep(0.54, 0.60, fbm(gp / 21.0) * 0.62 + 0.38 * vnoise(gp * vec2(0.13, 0.05)));
         var best = 0.0; var sum = 0.0;
         for (var k = 0; k < 4; k++) {
             let o = vec2(f32(k & 1), f32(k >> 1u)); let a = mix(1.0 - f, f, o); let id = cls(vec2<i32>(i + o), size);
             let wt = a.x * a.y * select(1.0, 0.004, id == 20u); sum += wt; // 건물 발치는 둘레의 바닥을 따른다
-            let l = lay(id, w.season); wood += select(0.0, wt, id == 2u); c += l.c * wt; rough += l.rough * wt; green += l.green * wt; slab += l.slab * wt;
+            let l = lay(id, w.season); wood += wt * select(select(0.0, tors, id == 13u), 1.0, id == 2u); c += l.c * wt; rough += l.rough * wt; green += l.green * wt; slab += l.slab * wt;
             if wt > best { best = wt; layer = l.layer; scale = l.scale; }
         }
         c /= sum; rough /= sum; green /= sum; slab /= sum; wood /= sum;

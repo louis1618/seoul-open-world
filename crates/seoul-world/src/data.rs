@@ -1,5 +1,5 @@
 //! `assets/world` 자료 형식.
-use crate::util::V2;
+use crate::util::{V2, add, sub, mul, len};
 use flate2::read::ZlibDecoder;
 use serde::Deserialize;
 use std::{io::Read, path::Path};
@@ -94,6 +94,7 @@ impl Glyphs {
 pub struct World {
     pub places: std::collections::HashMap<(i32, i32), Vec<crate::street::Place>>,
     pub meta: Meta,
+    walls: std::collections::HashMap<(i32, i32), Vec<Fence>>,
     pub looks: Looks,
     pub glyphs: Glyphs,
     shops: (Vec<(u32, u32)>, Vec<u8>),
@@ -102,6 +103,7 @@ pub struct World {
     /// 16 m 간격 지표 분류 (먼 지형과 지도용). 타일당 32×32.
     pub cover16: Vec<u8>,
     pub bridges: Vec<crate::landmarks::Bridge>,
+    pub brook: Option<crate::brook::Brook>,
     index: Vec<(u32, u32)>,
     blob: Vec<u8>,
 }
@@ -164,6 +166,11 @@ pub struct Edge {
     pub vflags: Vec<u8>,
 }
 impl Edge {
+    /// 땅보다 낮은 물가 산책로: 사람만 다니고 따로 그리지 않는다
+    pub const LOW: u16 = u16::MAX;
+    pub fn low(&self) -> bool {
+        self.name == Self::LOW
+    }
     pub fn oneway(&self) -> bool {
         self.flags & 1 != 0
     }
@@ -215,7 +222,19 @@ pub struct Point {
     pub ang: f32,
     pub par: u8,
 }
+/// 담장 한 토막. 타일 좌표.
+#[derive(Clone, Copy)]
+pub struct Fence {
+    /// 0 궁궐 담 1 성곽 2 옹벽 3 방음벽 4 기와 담 5 벽돌·콘크리트 담
+    pub k: u8,
+    pub h: f32,
+    pub a: V2,
+    pub b: V2,
+    /// 담이 시작된 곳에서 a까지의 길이
+    pub s: f32,
+}
 pub struct TileData {
+    pub walls: Vec<Fence>,
     pub tx: i32,
     pub tz: i32,
     pub cover: Vec<u8>,
@@ -327,7 +346,30 @@ impl World {
             let (Ok(x), Ok(z)) = (x.parse::<f32>(), z.parse::<f32>()) else { continue };
             places.entry(((x / TILE).floor() as i32, (z / TILE).floor() as i32)).or_default().push(crate::street::Place { exit: k == "E", at: [x, z], name: name.into(), no: no.into(), lines: lines.into() });
         }
-        Ok(World { places, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, far, cover16, bridges, index, blob: rd("tiles.bin")? })
+        let mut walls: std::collections::HashMap<(i32, i32), Vec<Fence>> = Default::default();
+        for l in String::from_utf8_lossy(&inflate(&rd("walls.tsv.z")?)?).lines() {
+            let v: Vec<&str> = l.split('\t').collect();
+            let [k, h, p] = v[..] else { continue };
+            let (Ok(k), Ok(h)) = (k.parse::<u8>(), h.parse::<f32>()) else { continue };
+            let p: Vec<V2> = p.split(' ').filter_map(|q| q.split_once(',')).filter_map(|(x, z)| Some([x.parse().ok()?, z.parse().ok()?])).collect();
+            let mut s = 0.0;
+            for q in p.windows(2) {
+                let l = len(sub(q[1], q[0]));
+                let n = (l / 5.0).ceil().max(1.0);
+                for i in 0..n as i32 {
+                    let at = |i: f32| add(q[0], mul(sub(q[1], q[0]), i / n));
+                    let (a, b) = (at(i as f32), at(i as f32 + 1.0));
+                    let t = (((a[0] + b[0]) * 0.5 / TILE).floor() as i32, ((a[1] + b[1]) * 0.5 / TILE).floor() as i32);
+                    let o = [t.0 as f32 * TILE, t.1 as f32 * TILE];
+                    walls.entry(t).or_default().push(Fence { k, h, a: sub(a, o), b: sub(b, o), s: s + l * i as f32 / n });
+                }
+                s += l;
+            }
+        }
+        let brook = rd("stream.json")?;
+        let mut w = World { brook: None, places, walls, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, far, cover16, bridges, index, blob: rd("tiles.bin")? };
+        w.brook = Some(crate::brook::Brook::load(&brook, |x, z| w.height(x, z))?);
+        Ok(w)
     }
     pub fn has_tile(&self, tx: i32, tz: i32) -> bool {
         let m = &self.meta;
@@ -386,9 +428,9 @@ impl World {
         if r.1 != raw.len() {
             return None;
         }
-        // 큰길가 보도와 건물 사이의 빈 땅은 보도블록으로 이어진다 (칸 여섯, 12 m까지)
+        // 큰길가 보도와 건물 사이의 빈 땅은 보도블록으로 이어진다 (칸 열둘, 24 m까지)
         let mut cover = cover;
-        for _ in 0..6 {
+        for _ in 0..12 {
             let old = cover.clone();
             for j in 1..COVER - 1 {
                 for i in 1..COVER - 1 {
@@ -399,9 +441,15 @@ impl World {
                 }
             }
         }
-        let mut t = TileData { tx, tz, cover, buildings, edges, sidewalks, waters, points, exits: vec![], stops: vec![] };
+        // 길이 지나는 곳은 문으로 보고 비운다
+        let road = |p: V2| cover[((p[1] * 0.5) as usize).min(COVER - 1) * COVER + ((p[0] * 0.5) as usize).min(COVER - 1)] & 32 != 0;
+        let walls = self.walls.get(&(tx, tz)).map_or(vec![], |v| v.iter().filter(|f| !road(mul(add(f.a, f.b), 0.5)) && !road(f.a) && !road(f.b)).copied().collect());
+        let mut t = TileData { walls, tx, tz, cover, buildings, edges, sidewalks, waters, points, exits: vec![], stops: vec![] };
         crate::hero::patch(self, &mut t);
         crate::street::locate(self, &mut t);
+        if let Some(b) = self.brook.as_ref().filter(|_| crate::brook::near(&t)) {
+            b.patch(&mut t);
+        }
         Some(t)
     }
     /// 이름난 건물의 양식과 큰 글자, 건물마다 든 상호를 붙인다.

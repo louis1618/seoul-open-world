@@ -60,6 +60,57 @@ struct Chirp {
     v: f32,
     pan: [f32; 2],
 }
+/// 가게 스피커의 경쾌한 노래. 직접 지은 여덟 마디를 돌리며, 열린 문으로 새어 나오듯 먹먹하게 들린다
+struct Tune {
+    sr: f32,
+    t: f32,
+    ph: [f32; 6],
+    out: [Lp; 2],
+    hat: Svf,
+    box_: Svf,
+}
+impl Tune {
+    fn new(sr: f32) -> Self {
+        Tune { sr, t: 0.0, ph: [0.0; 6], out: [Lp::at(1500.0, sr); 2], hat: Svf::at(7000.0, 0.8, sr), box_: Svf::at(620.0, 0.5, sr) }
+    }
+    fn step(&mut self, n: f32) -> f32 {
+        const BPM: f32 = 112.0;
+        // 장조 네 화음 (밑음, 화음 셋): 반음 번호, 라2 = 0
+        const CH: [[f32; 4]; 4] = [[3.0, 15.0, 19.0, 22.0], [10.0, 14.0, 17.0, 22.0], [0.0, 12.0, 15.0, 19.0], [8.0, 15.0, 20.0, 24.0]];
+        const LEAD: [i8; 32] = [31, -1, 29, 27, -1, 27, 29, -1, 34, -1, 31, -1, 29, -1, -1, -1, 27, -1, 27, 29, -1, 31, -1, 27, 32, -1, 31, 29, -1, 27, -1, -1];
+        let hz = |s: f32| 110.0 * (s / 12.0).exp2();
+        let dt = 1.0 / self.sr;
+        self.t += dt;
+        let b = self.t * BPM / 60.0;
+        let (bar, x) = ((b / 4.0) as usize, b.fract());
+        let c = CH[bar % 4];
+        let gap = |x: f32, d: f32| (-(x * 60.0 / BPM) / d).exp();
+        // 북, 손뼉, 하이햇
+        let kick = sine(0.11 * 48.0 * (1.0 - (-x * 60.0 / BPM * 26.0).exp()) + x * 26.0) * gap(x, 0.13);
+        let clap = if (b as usize) % 2 == 1 { n * gap(x, 0.055) } else { 0.0 };
+        let h = (b * 2.0).fract() * 0.5;
+        let hat = self.hat.bp(n) * gap(h, 0.028);
+        // 베이스와 화음은 엇박에
+        let e = (b * 2.0) as usize;
+        let mut s = kick * 0.9 + clap * 0.32 + hat * 0.22;
+        self.ph[0] = (self.ph[0] + hz(c[0] - 12.0) * dt).fract();
+        s += (self.ph[0] * 2.0 - 1.0) * 0.30 * gap(h, 0.20);
+        let off = if e % 2 == 1 { gap(h, 0.16) } else { gap(h, 0.05) * 0.4 };
+        for i in 1..4 {
+            self.ph[i] = (self.ph[i] + hz(c[i]) * dt).fract();
+            s += (self.ph[i] * 2.0 - 1.0) * 0.13 * off;
+        }
+        let l = LEAD[e % 32];
+        if l >= 0 && (bar / 8) % 2 == 1 || l >= 0 && bar % 8 >= 4 {
+            self.ph[4] = (self.ph[4] + hz(l as f32) * dt).fract();
+            s += (if self.ph[4] < 0.5 { 1.0 } else { -1.0 }) * 0.12 * gap(h, 0.22);
+        }
+        let s = (s * 0.8).tanh();
+        let far = self.out[0].lp(s);
+        let far = self.out[1].lp(far);
+        (far * 0.8 + self.box_.bp(s) * 0.5) * 0.16
+    }
+}
 pub struct Place {
     sr: f32,
     r: Rng,
@@ -94,6 +145,9 @@ pub struct Place {
     train_wait: f32,
     rail: [Svf; 2],
     water: [Svf; 2],
+    // 가게 음악과 실외기
+    tune: Tune,
+    fan: (f32, Svf, Drift),
 }
 impl Place {
     pub fn new(sr: f32) -> Self {
@@ -127,6 +181,8 @@ impl Place {
             train_wait: 14.0,
             rail: [Svf::at(64.0, 1.4, sr), Svf::at(210.0, 2.0, sr)],
             water: [Svf::at(480.0, 0.9, sr), Svf::at(900.0, 0.9, sr)],
+            tune: Tune::new(sr),
+            fan: (0.0, Svf::at(520.0, 0.8, sr), Drift::new(8.0)),
             r,
         }
     }
@@ -235,6 +291,21 @@ impl Place {
             }
         }
         self.cic_t += dt;
+        if p.shop > 0.001 {
+            let s = self.tune.step(w[0]) * p.shop;
+            let q = pan(p.shop_pan);
+            out[0] += s * q[0];
+            out[1] += s * q[1];
+        }
+        if p.fan > 0.001 {
+            // 60 Hz 압축기와 날개 바람
+            self.fan.0 += dt;
+            let e = 0.75 + 0.35 * self.fan.2.step(dt, &mut self.r);
+            let t = self.fan.0;
+            let s = (sine(t * 59.4) * 0.5 + sine(t * 118.8) * 0.34 + sine(t * 237.6) * 0.10 + self.fan.1.bp(k[1]) * (0.8 + 0.2 * sine(t * 14.2))) * e * p.fan * 0.10;
+            out[0] += s;
+            out[1] += s * 0.92;
+        }
         // 매미: 끊임없이 우는 말매미 위로 참매미가 맴맴 운다
         if p.cicada > 0.001 {
             let e = 0.55 + 0.6 * self.cic_env.step(dt, &mut self.r);

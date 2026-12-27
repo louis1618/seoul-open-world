@@ -73,6 +73,21 @@ impl TileCollider {
             }
             c.blocks.push(Block { pts: b.pts.clone(), y0: if b.lift > 0.1 { b.base + b.lift } else { b.low - 3.0 }, y1: b.base + b.height, min, max });
         }
+        for f in &t.walls {
+            let (d, h) = (norm(sub(f.b, f.a)), crate::walls::half(f.k));
+            let r = mul(right(d), h);
+            let mut pts = vec![add(f.a, r), sub(f.a, r), sub(f.b, r), add(f.b, r)];
+            if area(&pts) < 0.0 {
+                pts.reverse();
+            }
+            let (min, max) = bounds(&pts);
+            for k in cells(min, max) {
+                c.gb[k].push(c.blocks.len() as u16);
+            }
+            let y = |p: V2| w.height(o[0] + p[0], o[1] + p[1]);
+            let (a, b) = (y(f.a), y(f.b));
+            c.blocks.push(Block { pts, y0: a.min(b) - 2.0, y1: a.max(b) + f.h, min, max });
+        }
         // 지하철 계단은 난간 둘레로 막는다
         for e in t.exits.iter().filter(|e| e.hole) {
             let pts: Vec<V2> = [(-3.3, -1.6), (3.4, -1.6), (3.4, 1.6), (-3.3, 1.6)].iter().map(|(x, z)| crate::street::local(e.p, e.d, *x, *z)).collect();
@@ -82,6 +97,15 @@ impl TileCollider {
             }
             let y = w.height(o[0] + e.p[0], o[1] + e.p[1]);
             c.blocks.push(Block { pts, y0: y - 3.0, y1: y + if e.roof { 3.3 } else { 1.6 }, min, max });
+        }
+        if let Some(b) = w.brook.as_ref().filter(|_| crate::brook::near(t)) {
+            for (pts, y0, y1) in b.blocks(o) {
+                let (min, max) = bounds(&pts);
+                for k in cells(min, max) {
+                    c.gb[k].push(c.blocks.len() as u16);
+                }
+                c.blocks.push(Block { pts, y0, y1, min, max });
+            }
         }
         for l in &w.meta.landmarks {
             for (pts, y0, y1) in crate::landmarks::blocks(l) {
@@ -98,7 +122,7 @@ impl TileCollider {
             }
         }
         for e in &t.edges {
-            if e.k == 8 || !e.pts.iter().any(|p| !p[1].is_nan()) {
+            if e.k == 8 || e.low() || !e.pts.iter().any(|p| !p[1].is_nan()) {
                 continue;
             }
             let rb = ribbon(w, o, e, 8.0);
@@ -210,6 +234,13 @@ impl Colliders {
         if water {
             surface = Surface::Water;
         }
+        // 청계천: 다리 위가 아니면 바닥은 물가로 내려간다
+        let bed = w.brook.as_ref().and_then(|b| b.bed(x, z)).filter(|b| !(b.span && ref_y > ty.min(b.top) - 1.6));
+        if let Some(b) = &bed {
+            (base, water) = (b.y, b.water);
+            surface = if b.water { Surface::Water } else { Surface::Walk };
+        }
+        let water = water || bed.is_some();
         let mut best = Ground { y: base, normal: if water { [0.0, 1.0, 0.0] } else { w.normal(x, z) }, surface, deck: false };
         let mut have = base <= step;
         // 구간 끝의 둥근 자리: 이어지는 면이 없을 때만 쓴다 (넓은 비탈에서 옆 구간 높이가 섞이지 않게)
@@ -217,7 +248,7 @@ impl Colliders {
         self.each(x, z, |c, p| {
             for i in &c.gd[c.cell(p)] {
                 let d = &c.decks[*i as usize];
-                if d.foot && !foot {
+                if d.foot && !foot || d.tunnel && bed.is_some() {
                     continue;
                 }
                 let (q, t) = closest(d.a, d.b, p);
@@ -267,7 +298,7 @@ impl Colliders {
     /// 원통(반지름 r, y~y+h)이 건물에 파고든 만큼 밀어낼 벡터. 부딪히지 않으면 None.
     pub fn push_out(&self, x: f32, z: f32, y: f32, h: f32, r: f32) -> Option<V2> {
         // 굴 속에서는 위에 선 건물에 부딪히지 않는다
-        if y + h < self.world.height(x, z) - 1.2 {
+        if y + h < self.world.height(x, z) - 1.2 && !self.world.brook.as_ref().is_some_and(|b| b.inside(x, z)) {
             return None;
         }
         let mut best: Option<V2> = None;

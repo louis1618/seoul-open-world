@@ -36,7 +36,9 @@ fn drive(t: f32, k: usize, top: f32, inside: f32) -> Params {
     let v = top * ((t - 1.0) / 9.0).clamp(0.0, 1.0);
     Params { motor: k, run: 1.0, rpm, load: if (1.0..10.0).contains(&t) { 1.0 } else { 0.0 }, roll: v, air: v, inside, city: 0.3, ..base() }
 }
-const LIST: [Scene; 16] = [
+const LIST: [Scene; 18] = [
+    ("종로 가게 앞", 14.0, |t, s| { if (t * 100.0) as i32 == 300 { s.hit(Hit::Air(0.8, -0.4)) } if (t * 100.0) as i32 == 700 { s.hit(Hit::Bell(0.8, 0.5)) } Params { shop: 0.8, shop_pan: 0.4, fan: 0.6, crowd: 0.5, city: 0.6, ..base() } }),
+    ("배달 오토바이", 6.0, |t, _| { let x: f32 = (t - 3.0) * 13.0; let d = x.hypot(4.0); let mut p = Params { city: 0.2, ..base() }; p.pass[0] = Pass { id: 9, gain: (6.0 / (d + 2.0)).min(1.0), pan: x / d, shift: 1.0 - 13.0 * x / d / 340.0, speed: 13.0, bike: 1.0, ..Default::default() }; p }),
     ("승용차 밖", 12.0, |t, _| drive(t, 0, 30.0, 0.0)),
     ("승용차 안", 12.0, |t, _| drive(t, 0, 30.0, 1.0)),
     ("스포츠카 밖", 12.0, |t, _| drive(t, 1, 45.0, 0.0)),
@@ -50,7 +52,7 @@ const LIST: [Scene; 16] = [
     ("여름 공원", 14.0, |t, s| { if (t * 100.0) as i32 % 36 == 0 { s.hit(Hit::Step(3.4, 2)) } Params { cicada: 0.9, birds: 0.8, wind: 0.4, city: 0.3, river: 0.8, ..base() } }),
     ("횡단보도 뻐꾸기", 5.0, |_, _| Params { walk: 1.0, walk_kind: 1.0, city: 0.5, ..base() }),
     ("지하철", 34.0, |_, _| Params { subway: 1.0, city: 0.4, ..base() }),
-    ("지나가는 차", 8.0, |t, _| { let x: f32 = (t % 4.0 - 2.0) * 16.0; let d = x.hypot(4.0); let mut p = Params { city: 0.3, ..base() }; p.pass[0] = Pass { id: 1 + (t / 4.0) as u32, gain: (5.0 / d).min(1.0), pan: x / d, shift: 1.0 - 16.0 * x / d / 340.0, speed: 16.0, big: (t > 4.0) as i32 as f32, horn: 0.0 }; p.jet = Pass { gain: 0.1, shift: 1.0, ..Default::default() }; p }),
+    ("지나가는 차", 8.0, |t, _| { let x: f32 = (t % 4.0 - 2.0) * 16.0; let d = x.hypot(4.0); let mut p = Params { city: 0.3, ..base() }; p.pass[0] = Pass { id: 1 + (t / 4.0) as u32, gain: (5.0 / d).min(1.0), pan: x / d, shift: 1.0 - 16.0 * x / d / 340.0, speed: 16.0, big: (t > 4.0) as i32 as f32, horn: 0.0, bike: 0.0 }; p.jet = Pass { gain: 0.1, shift: 1.0, ..Default::default() }; p }),
     ("음악", 60.0, |_, _| Params { music: 1.0, ..base() }),
     ("단추", 7.0, |t, s| { let i = (t * 100.0) as i32; if i % 100 == 0 { s.hit([Hit::Click, Hit::Ok, Hit::Shutter, Hit::Door, Hit::Touch(2.0), Hit::Crash, Hit::Blink(true)][(i / 100) as usize % 7]) } Params { horn: ((6.0..6.6).contains(&t)) as i32 as f32, ..base() } }),
 ];

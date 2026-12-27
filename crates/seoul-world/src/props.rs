@@ -103,6 +103,7 @@ pub fn build(w: &World, t: &TileData, detail: bool) -> PropMesh {
     }
     streets(&c, &mut m, &mut rng, detail);
     greens(&c, &mut m, &mut rng, detail);
+    crate::brook::green(w, t, &mut m, detail);
     for p in &t.points {
         let q = [p.x, p.z];
         if !c.inside(q) {
@@ -128,6 +129,8 @@ pub fn build(w: &World, t: &TileData, detail: bool) -> PropMesh {
 fn greens(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
     // 8 m 격자마다 지표 종류에 맞는 확률로 심는다
     let n = 64;
+    // 궁궐 뜰은 오래된 나무로 빽빽하다
+    let court = c.t.buildings.iter().filter(|b| b.kind == 9 && b.height > 3.7).count() > 12;
     for j in 0..n {
         for i in 0..n {
             let p = [(i as f32 + rng.f()) * 8.0, (j as f32 + rng.f()) * 8.0];
@@ -138,6 +141,7 @@ fn greens(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
             }
             let (prob, h0, h1, kind) = match v & 31 {
                 2 => (0.62, 7.0, 13.0, if r < 0.45 { 3 } else { 0 }),
+                1 if court => (0.36, 7.0, 13.0, if r < 0.42 { 3 } else if r < 0.5 { 1 } else { 0 }),
                 1 => (0.13, 5.0, 10.0, if r < 0.25 { 3 } else if r < 0.5 { 1 } else { 0 }),
                 7 => (0.15, 4.5, 9.0, if r < 0.4 { 3 } else { 0 }),
                 17 => (0.03, 5.0, 8.0, 0),
@@ -167,6 +171,9 @@ fn clear(c: &Ctx, p: V2, r: f32) -> bool {
 
 /// kind 0 느티나무 1 벚나무 2 은행나무 3 소나무
 fn tree(c: &Ctx, m: &mut PropMesh, p: V2, h: f32, kind: u8, rng: &mut Rng, detail: bool) {
+    if c.w.brook.as_ref().is_some_and(|b| b.inside(c.o[0] + p[0], c.o[1] + p[1])) {
+        return;
+    }
     let wood = c.cover(p) & 31 == 2;
     if !wood {
         if !c.free(p, 0.9) {
@@ -210,7 +217,7 @@ fn tree(c: &Ctx, m: &mut PropMesh, p: V2, h: f32, kind: u8, rng: &mut Rng, detai
 }
 
 fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
-    for e in &c.t.edges {
+    for e in c.t.edges.iter().filter(|e| !e.low()) {
         if e.k > 7 || e.k == 0 {
             continue;
         }
@@ -229,7 +236,7 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
         let kind = crate::trees::street_kind(c.w.name(e.name));
         let major = (1..=5).contains(&e.k) && half > 2.6;
         if major {
-            let step = 8.0;
+            let step = 7.6;
             let mut s = e.trim[0] + 6.0;
             while s < total - e.trim[1] - 5.0 {
                 let (p, d, _, ground, _) = at(s);
@@ -238,9 +245,17 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
                         if side < 0.0 && e.oneway() {
                             continue;
                         }
-                        let q = add(p, mul(right(d), side * (half + 1.0)));
-                        if c.inside(q) && c.cover(q) & 128 == 0 && c.cover(q) & 31 == 9 {
-                            tree(c, m, q, if kind == 2 { rng.range(9.0, 13.0) } else { rng.range(7.0, 10.0) }, kind, rng, detail);
+                        // 지표 칸이 2 m라서 심는 자리보다 조금 안쪽을 보고 보도인지 가린다
+                        let at = |o: f32| add(p, mul(right(d), side * (half + o)));
+                        let walk = |q: V2| c.inside(q) && c.cover(q) & 160 == 0 && matches!(c.cover(q) & 31, 6 | 9 | 12);
+                        // 넓은 보도와 광장 가에는 안쪽에 한 줄 더 선다
+                        let back = at(7.0 + 1.6 * rng.f());
+                        if e.k <= 3 && walk(back) && walk(at(9.6)) && walk(at(5.4)) && rng.chance(0.55) {
+                            tree(c, m, back, rng.range(7.0, 10.5), 0, rng, detail);
+                        }
+                        let q = at(1.55);
+                        if c.inside(q) && c.cover(q) & 128 == 0 && walk(at(2.3)) {
+                            tree(c, m, q, match (kind, e.k <= 3) { (2, true) => rng.range(10.5, 14.5), (2, _) => rng.range(8.5, 12.0), (_, true) => rng.range(9.0, 12.5), _ => rng.range(7.0, 10.0) }, kind, rng, detail);
                         }
                     }
                 }
