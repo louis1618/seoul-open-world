@@ -678,7 +678,7 @@ fn adjust(id: Id, d: i32, save: &mut Save, p: &mut Player, c: &mut Climate) {
         Id::Flow => c.flow = near(&[0.0, 1.0, 10.0, 30.0, 60.0, 180.0], c.flow),
         Id::Season => c.season = pick(c.season, 4),
         Id::Weather => {
-            c.weather = Weather::ALL[pick(c.weather as usize, 4)];
+            c.weather = Weather::ALL[pick(Weather::ALL.iter().position(|w| *w == c.weather).unwrap_or(0), 5)];
             c.settle();
         }
         Id::Quality => o.quality = pick(o.quality as usize, 3) as u8,

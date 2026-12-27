@@ -19,16 +19,18 @@ pub enum Weather {
     Dust,
     Rain,
     Snow,
+    Cloudy,
 }
 impl Weather {
-    pub const ALL: [Weather; 4] = [Weather::Clear, Weather::Dust, Weather::Rain, Weather::Snow];
+    pub const ALL: [Weather; 5] = [Weather::Clear, Weather::Cloudy, Weather::Dust, Weather::Rain, Weather::Snow];
     pub fn name(self) -> &'static str {
-        ["맑음", "미세먼지", "장마", "눈"][self as usize]
+        ["맑음", "미세먼지", "장마", "눈", "흐림"][self as usize]
     }
     /// 목표값: 안개, 구름, 비, 눈
     fn target(self) -> [f32; 4] {
         match self {
             Weather::Clear => [1.6, 0.30, 0.0, 0.0],
+            Weather::Cloudy => [5.0, 0.86, 0.0, 0.0],
             Weather::Dust => [34.0, 0.10, 0.0, 0.0],
             Weather::Rain => [22.0, 1.0, 1.0, 0.0],
             Weather::Snow => [26.0, 1.0, 0.0, 1.0],
@@ -74,7 +76,7 @@ impl Climate {
         1.0 - 0.28 * self.wet - 0.62 * self.snow
     }
     pub fn wind(&self) -> Vec3 {
-        let k = [1.2, 0.8, 4.2, 2.6][self.weather as usize];
+        let k = [1.2, 0.8, 4.2, 2.6, 2.2][self.weather as usize];
         let g = 1.0 + 0.35 * ((self.clock * 0.31).sin() + 0.5 * (self.clock * 0.83).sin()) as f32;
         Vec3::new(0.86, 0.0, 0.51) * k * g
     }
