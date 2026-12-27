@@ -90,13 +90,22 @@ impl TileCollider {
         }
         // 지하철 계단은 난간 둘레로 막는다
         for e in t.exits.iter().filter(|e| e.hole) {
-            let pts: Vec<V2> = [(-3.3, -1.6), (3.4, -1.6), (3.4, 1.6), (-3.3, 1.6)].iter().map(|(x, z)| crate::street::local(e.p, e.d, *x, *z)).collect();
+            let kind = e.look().0;
+            let (x1, z1) = if kind == 'G' { (7.1, 1.95) } else { (3.55, 1.85) };
+            let pts: Vec<V2> = [(-3.5, -z1), (x1, -z1), (x1, z1), (-3.5, z1)].iter().map(|(x, z)| crate::street::local(e.p, e.d, *x, *z)).collect();
             let (min, max) = bounds(&pts);
             for k in cells(min, max) {
                 c.gb[k].push(c.blocks.len() as u16);
             }
             let y = w.height(o[0] + e.p[0], o[1] + e.p[1]);
-            c.blocks.push(Block { pts, y0: y - 3.0, y1: y + if e.roof { 3.3 } else { 1.6 }, min, max });
+            c.blocks.push(Block { pts, y0: y - 3.0, y1: y + if kind == 'O' { 1.6 } else { 3.4 }, min, max });
+        }
+        for (pts, y0, y1) in crate::street::slab_blocks(w, t) {
+            let (min, max) = bounds(&pts);
+            for k in cells(min, max) {
+                c.gb[k].push(c.blocks.len() as u16);
+            }
+            c.blocks.push(Block { pts, y0, y1, min, max });
         }
         if let Some(b) = w.brook.as_ref().filter(|_| crate::brook::near(t)) {
             for (pts, y0, y1) in b.blocks(o) {
@@ -338,6 +347,38 @@ impl Colliders {
     /// 이 점이 건물 안이나 땅속인지 (카메라, 비행기 충돌).
     pub fn solid(&self, x: f32, y: f32, z: f32) -> bool {
         self.push_out(x, z, y, 0.1, 0.05).is_some()
+    }
+    /// p에서 s 쪽(해)을 볼 때 far 안의 건물에 가리는지.
+    pub fn shaded(&self, p: V3, s: V3, far: f32) -> bool {
+        let mut hit = false;
+        self.each(p[0], p[2], |c, o| {
+            for b in &c.blocks {
+                if hit || b.y1 < p[1] {
+                    continue;
+                }
+                let (mut t0, mut t1) = (0.0f32, far);
+                for (o, d, lo, hi) in [(o[0], s[0], b.min[0], b.max[0]), (o[1], s[2], b.min[1], b.max[1])] {
+                    if d.abs() < 1e-5 {
+                        if o < lo || o > hi {
+                            t1 = -1.0;
+                        }
+                        continue;
+                    }
+                    let (a, e) = ((lo - o) / d, (hi - o) / d);
+                    t0 = t0.max(a.min(e));
+                    t1 = t1.min(a.max(e));
+                }
+                if t0 < t1 && p[1] + s[1] * t0 < b.y1 && p[1] + s[1] * t1 > b.y0 {
+                    // 비스듬한 건물은 둘레 상자보다 작다: 지나는 길의 몇 곳이 정말 안쪽인지 본다
+                    hit = (1..8).any(|i| {
+                        let t = t0 + (t1 - t0) * i as f32 / 8.0;
+                        let y = p[1] + s[1] * t;
+                        y < b.y1 && y > b.y0 && inside(&b.pts, [o[0] + s[0] * t, o[1] + s[2] * t])
+                    });
+                }
+            }
+        });
+        hit
     }
     /// 가까운 건물 꼭대기 높이 (비행 보조용).
     pub fn roof_near(&self, x: f32, z: f32, r: f32) -> f32 {

@@ -344,6 +344,7 @@ pub enum Id {
     Season,
     Weather,
     Quality,
+    Rays,
     Full,
     Volume,
     Text,
@@ -401,6 +402,13 @@ fn rows(s: Screen, save: &Save, p: &Player, c: &Climate) -> Vec<Row> {
         Screen::Settings => vec![
             val(Id::Assist, "조작 도움", match p.assist { Assist::Easy => "쉬움", Assist::Standard => "표준", Assist::Real => "리얼" }),
             val(Id::Quality, "그래픽", ["낮음", "보통", "높음"][o.quality.min(2) as usize]),
+            val(Id::Rays, "레이 트레이싱 반사", match (crate::rays::can(), o.rays, crate::rays::on()) {
+                (false, ..) => "지원하지 않는 그래픽카드",
+                (_, true, true) => "켬",
+                (_, false, false) => "끔",
+                (_, true, _) => "켬 (다시 시작하면 적용)",
+                (_, false, _) => "끔 (다시 시작하면 적용)",
+            }),
             val(Id::Full, "전체 화면", on(o.full)),
             val(Id::Volume, "소리", pc(o.volume)),
             val(Id::Text, "글자 크기", pc(o.text)),
@@ -682,6 +690,7 @@ fn adjust(id: Id, d: i32, save: &mut Save, p: &mut Player, c: &mut Climate) {
             c.settle();
         }
         Id::Quality => o.quality = pick(o.quality as usize, 3) as u8,
+        Id::Rays => o.rays = !o.rays && crate::rays::can(),
         Id::Full => o.full = !o.full,
         Id::Volume => o.volume = near(&[0.0, 0.2, 0.4, 0.6, 0.8, 1.0], o.volume),
         Id::Text => o.text = near(&[0.85, 1.0, 1.15, 1.3, 1.5], o.text),

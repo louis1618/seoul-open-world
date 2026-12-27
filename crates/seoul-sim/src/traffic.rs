@@ -294,9 +294,16 @@ impl Traffic {
             let node = e.node[end];
             if e.sig[end] {
                 let st = signal_state(node, e.axis[end], sc.time);
-                let stop = to_end - 9.8 - half;
+                // 큰 교차로에 붙은 짧은 길은 들어서자마자 정지선을 지나므로, 선을 교차로 쪽으로 당겨 잡는다
+                let line = 9.8f32.min((e.len - leave(e, c.fwd) - enter(e, c.fwd) - 2.0 * half) * 0.5).max(0.5);
+                let stop = to_end - line - half;
                 let can = c.v * c.v / (2.0 * 3.4 * slow);
-                if stop > -1.5 && (st == 0 || (st == 1 && stop > can)) {
+                // 건너편에 들어갈 자리가 없으면 파란불이어도 정지선에서 기다린다 (꼬리물기를 하지 않는다)
+                let full = stop < 30.0 && c.next.is_some_and(|(ne, nf)| net.edges.get(&ne).is_some_and(|q| {
+                    let lane = c.lane.min(q.lanes_dir() - 1);
+                    lanes.get(&(ne, nf, lane)).and_then(|l| l.first()).is_some_and(|x| { let o = &self.list[x.1]; o.v < 1.5 && x.0 - enter(q, nf) < o.kind.size().0 + 2.0 * half + 2.0 })
+                }));
+                if stop > -1.5 && (st == 0 || (st == 1 && stop > can) || (full && stop > can * 0.8)) {
                     acc = acc.min(idm(stop + 2.2, 0.0, vmax));
                 }
             } else if e.k >= 5 && to_end < 30.0 {
@@ -443,7 +450,7 @@ impl Traffic {
             for (id, e) in ids {
                 let (p, _) = e.at(e.len * 0.5);
                 if (Vec2::new(p[0], p[2]) - e2).length() < FAR + 40.0 {
-                    sum += e.len * e.lanes.max(1) as f32 * [1.4, 1.4, 1.5, 1.3, 0.8, 0.35, 0.03][e.k as usize];
+                    sum += e.len * e.lanes.max(1) as f32 * [1.6, 2.2, 2.2, 1.8, 0.9, 0.30, 0.03][e.k as usize];
                     self.pool.push((*id, sum));
                 }
             }
@@ -495,6 +502,9 @@ impl Traffic {
             } else if kind == Kind::Bus {
                 lane = n - 1;
             }
+            if e.isle.is_some() && kind != Kind::Bus {
+                lane = lane.max(2).min(n - 1);
+            }
             let p = spot(e, fwd, s, e.lane_x(lane));
             let d = p - sc.eye;
             let flat = Vec2::new(d.x, d.z).length();
@@ -511,8 +521,13 @@ impl Traffic {
             }
             let (_, dir) = e.along(fwd, s);
             let f = Vec3::new(dir[0], 0.0, dir[1]);
+            // 신호 앞에 새로 놓을 때는 정지선에서 설 수 있는 빠르기로, 선을 넘은 자리에는 놓지 않는다
+            let room = if e.sig[fwd as usize] { e.len - leave(e, fwd) - s - 9.8 - kind.size().0 } else { f32::MAX };
+            if room < 1.0 {
+                continue;
+            }
             self.seq += 1;
-            let mut c = Vehicle { id: self.seq, kind, look: rng.below(1 << 24), edge: id, fwd, lane, s, next: None, curve: None, lat: e.lane_x(lane), v: e.limit() * 0.7, acc: 0.0, front: p, rear: p - f * kind.size().0 * 1.15, pos: p, yaw: 0.0, pitch: 0.0, brake: false, blink: 0, shove: Vec3::ZERO, shove_v: Vec3::ZERO, spin: 0.0, spin_v: 0.0, hurt: 0.0, wait: 0.0, factor: rng.range(0.82, 1.08), swap: rng.range(2.0, 12.0), side: 0.0, side_to: 0.0, horn: false, back: 0.0 };
+            let mut c = Vehicle { id: self.seq, kind, look: rng.below(1 << 24), edge: id, fwd, lane, s, next: None, curve: None, lat: e.lane_x(lane), v: (e.limit() * 0.7).min((5.0 * (room - 1.0)).sqrt()), acc: 0.0, front: p, rear: p - f * kind.size().0 * 1.15, pos: p, yaw: 0.0, pitch: 0.0, brake: false, blink: 0, shove: Vec3::ZERO, shove_v: Vec3::ZERO, spin: 0.0, spin_v: 0.0, hurt: 0.0, wait: 0.0, factor: rng.range(0.82, 1.08), swap: rng.range(2.0, 12.0), side: 0.0, side_to: 0.0, horn: false, back: 0.0 };
             c.choose(net, rng);
             c.pose();
             self.list.push(c);
@@ -620,6 +635,10 @@ impl Vehicle {
                 if q.bus && self.kind != Kind::Bus {
                     lane = lane.max(1).min(n1 - 1);
                 }
+                // 중앙정류장이 있는 길: 버스는 섬 안쪽, 나머지는 바깥 차로로
+                if q.isle.is_some() {
+                    lane = if self.kind == Kind::Bus && q.bus { 0 } else { lane.max(2).min(n1 - 1) };
+                }
                 let p0 = spot(e, self.fwd, end, self.lat);
                 let p3 = spot(q, nf, enter(q, nf), q.lane_x(lane));
                 let l = (p3 - p0).length();
@@ -690,7 +709,7 @@ impl Vehicle {
             }
         }
         let here = free(self.lane);
-        let lo = if e.bus && self.kind != Kind::Bus { 1 } else { 0 };
+        let lo = if e.isle.is_some_and(|r| self.s < r[1] + 6.0) { 2 } else if e.bus && self.kind != Kind::Bus { 1 } else { 0 };
         let cand: Vec<u32> = match goal {
             Some(g) if g != self.lane => vec![if g > self.lane { self.lane + 1 } else { self.lane - 1 }],
             Some(_) => vec![],
@@ -698,6 +717,9 @@ impl Vehicle {
             _ => vec![],
         };
         for l in cand {
+            if e.shut(l, self.s, f32::MAX) {
+                continue;
+            }
             let f = free(l);
             if f > 16.0 && (goal.is_some() || f > here + 14.0) {
                 self.lane = l;

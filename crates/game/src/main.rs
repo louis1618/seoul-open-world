@@ -9,6 +9,7 @@ mod mapview;
 mod models;
 mod people;
 mod player;
+mod rays;
 mod save;
 mod shot;
 mod sky;
@@ -64,9 +65,15 @@ fn main() {
         .insert_resource(stream::Col(Colliders::new(world)))
         .insert_resource(stream::Eye { pos: DVec3::new(0.0, 60.0, 0.0), vel: Vec3::ZERO })
         .add_plugins((gfx::GfxPlugin, models::ModelsPlugin, people::PeoplePlugin, sky::SkyPlugin, stream::StreamPlugin, input::InputPlugin, player::PlayerPlugin, dash::DashPlugin, town::TownPlugin, ui::UiPlugin, mapview::MapPlugin, save::SavePlugin, audio::SoundPlugin, beacon::BeaconPlugin));
+    // 레이 트레이싱은 장면 가속 구조를 처음부터 쌓아야 해서 켤 때만 올린다
+    let rays = std::env::var("SEOUL_RT").map_or(app.world().resource::<save::Save>().opts.rays, |v| v == "1");
+    app.add_systems(PreStartup, rays::probe);
+    if rays {
+        app.add_plugins(rays::RaysPlugin);
+    }
     if let Some(s) = shots {
         app.insert_resource(s).add_systems(Startup, shot::setup).add_systems(PreUpdate, shot::run.after(bevy::input::InputSystems).before(input::read)).add_systems(Update, shot::aim.after(player::Drive).after(ui::Steering));
     }
-    app.add_systems(Startup, |mut c: Commands| { c.spawn((player::Cam, bevy::camera::visibility::RenderLayers::layer(0), Camera3d::default(), Projection::Perspective(PerspectiveProjection { near: 0.06, far: 300_000.0, ..default() }), Transform::default(), sky::view())); });
+    app.add_systems(Startup, move |mut c: Commands| { let mut c = c.spawn((player::Cam, bevy::camera::visibility::RenderLayers::layer(0), Camera3d::default(), Projection::Perspective(PerspectiveProjection { near: 0.06, far: 300_000.0, ..default() }), Transform::default(), sky::view())); if rays { c.insert(rays::Traced); } });
     app.run();
 }

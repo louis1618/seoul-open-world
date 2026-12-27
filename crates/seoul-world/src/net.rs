@@ -30,8 +30,14 @@ pub struct NetEdge {
     /// 월드 좌표 x, y, z와 시작에서의 거리
     pub pts: Vec<[f32; 4]>,
     pub len: f32,
+    /// 안쪽에서 둘째 차로를 막은 중앙정류장 승강장의 시작과 끝
+    pub isle: Option<[f32; 2]>,
 }
 impl NetEdge {
+    /// s에서 ahead 앞까지 가는 동안 이 차로가 승강장에 막히는지.
+    pub fn shut(&self, lane: u32, s: f32, ahead: f32) -> bool {
+        lane == 1 && self.isle.is_some_and(|r| s + ahead > r[0] && s < r[1] + 6.0)
+    }
     /// 거리 s에서의 위치와 진행 방향(단위 벡터, x/z).
     pub fn at(&self, s: f32) -> (V3, V2) {
         let n = self.pts.len();
@@ -91,7 +97,7 @@ pub fn tile_edges(w: &World, t: &TileData) -> Vec<(EdgeId, NetEdge)> {
             let pts = rb.iter().map(|r| [r.p[0] + o[0], r.y, r.p[1] + o[1], r.s]).collect();
             // 진출입로는 표시를 지운 구간이 길어서, 달리는 길로는 짧게만 비운다
             let cap = if e.link() { 7.0 } else { 40.0f32 }.min(len * 0.45);
-            Some((edge_id(&w.meta, t.tx, t.tz, i), NetEdge { k: e.k, lanes: e.lane_count(), oneway: e.oneway(), link: e.link(), bus: e.busway(), bridge: e.bridge(), tunnel: e.tunnel(), half: e.width * 0.5, name: e.name, node: [e.a, e.b], trim: [e.trim[0].min(cap), e.trim[1].min(cap)], sig: [e.signal(0), e.signal(1)], axis: [e.axis(0), e.axis(1)], pts, len }))
+            Some((edge_id(&w.meta, t.tx, t.tz, i), NetEdge { k: e.k, lanes: e.lane_count(), oneway: e.oneway(), link: e.link(), bus: e.busway(), bridge: e.bridge(), tunnel: e.tunnel(), half: e.width * 0.5, name: e.name, node: [e.a, e.b], trim: [e.trim[0].min(cap), e.trim[1].min(cap)], sig: [e.signal(0), e.signal(1)], axis: [e.axis(0), e.axis(1)], pts, len, isle: t.stops.iter().find_map(|s| s.slab.filter(|v| v.0 == i)).map(|v| [v.1, v.2]) }))
         })
         .collect()
 }
@@ -435,6 +441,8 @@ impl Route {
             // 되돌아가는 회전은 안쪽 차로에서 왼쪽으로
             let bend = if bend.abs() > 2.5 { -3.0 } else { bend };
             let l = if bend > 0.6 { n - 1 } else if bend < -0.6 { (e.bus && n > 1) as u32 } else { fit.unwrap_or(l) };
+            // 중앙정류장 승강장이 있는 길은 그 바깥 차로로
+            let l = if e.isle.is_some() { l.max(2) } else { l };
             let x = e.lane_x(l.min(n - 1));
             let (t0, t1) = (e.trim[!*fwd as usize], e.trim[*fwd as usize]);
             let (a, b) = ((t0 + 1.0).min(e.len * 0.45), (e.len - t1 - 1.0).max(e.len * 0.55));
@@ -454,7 +462,7 @@ impl Route {
                 let s = lerp(a, b, i as f32 / k as f32);
                 let (p, d) = e.along(*fwd, s);
                 // 차로는 천천히 옮긴다
-                let u = smoothstep(0.0, 1.0, ((s - a) / (b - a).clamp(1.0, 70.0)).min(1.0));
+                let u = smoothstep(0.0, 1.0, ((s - a) / (b - a).clamp(1.0, e.isle.map_or(70.0, |r| (r[0] - a - 2.0).clamp(4.0, 70.0)))).min(1.0));
                 let x = x_was.filter(|q| (q - x).abs() < 7.5).map_or(x, |q| lerp(q, x, u));
                 lane.push([p[0] - d[1] * x, p[2] + d[0] * x, e.limit(), s0 + s]);
             }

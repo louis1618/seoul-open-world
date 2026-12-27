@@ -15,8 +15,13 @@ import bevy_pbr::render::{
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var gnor: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var cover: texture_2d<u32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> ext: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var lit: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(107) var beam: texture_2d<f32>;
 
-struct World { time: f32, night: f32, wet: f32, snow: f32, origin: vec2<f32>, season: f32, signal: f32, rain: f32, sky: f32, wind: f32, lamps: f32, sun: vec3<f32>, cloud: f32, amb: vec3<f32>, high: f32, drift: vec4<f32>, town: f32 };
+// [잡음
+// 화질 기법을 하나씩 끄고 켜며 견줄 때 쓰는 스위치 (gfx.rs의 fx). 보통은 모두 켜져 있다
+fn fx(i: u32) -> bool { return ((FX >> i) & 1u) != 0u; }
+struct World { time: f32, night: f32, wet: f32, snow: f32, origin: vec2<f32>, season: f32, signal: f32, rain: f32, sky: f32, wind: f32, lamps: f32, sun: vec3<f32>, cloud: f32, amb: vec3<f32>, high: f32, drift: vec4<f32>, town: f32, rt: f32 };
 fn world() -> World {
     let a = textureLoad(par, vec2<i32>(0, 0), 0);
     let b = textureLoad(par, vec2<i32>(1, 0), 0);
@@ -27,7 +32,7 @@ fn world() -> World {
     w.time = a.x; w.night = a.y; w.wet = a.z; w.snow = a.w;
     w.origin = b.xy; w.season = b.z; w.signal = b.w;
     w.rain = c.x; w.sky = c.y; w.wind = c.z; w.lamps = c.w;
-    w.sun = d.xyz; w.cloud = d.w; w.amb = e.xyz; w.high = e.w; w.drift = textureLoad(par, vec2<i32>(5, 0), 0); w.town = textureLoad(par, vec2<i32>(8, 0), 0).x;
+    w.sun = d.xyz; w.cloud = d.w; w.amb = e.xyz; w.high = e.w; w.drift = textureLoad(par, vec2<i32>(5, 0), 0); w.town = textureLoad(par, vec2<i32>(8, 0), 0).x; w.rt = textureLoad(par, vec2<i32>(9, 0), 0).x;
     return w;
 }
 
@@ -42,6 +47,7 @@ fn hash2(p: vec2<f32>) -> vec2<f32> {
     return fract((q.xx + q.yz) * q.zy);
 }
 fn vnoise(p: vec2<f32>) -> f32 {
+    if !fx(0u) { return 0.5; }
     let i = floor(p);
     let f = fract(p);
     let u = f * f * (3.0 - 2.0 * f);
@@ -61,16 +67,19 @@ fn stripe(x: f32, a: f32, b: f32, w: f32) -> f32 {
     let k = max(w, 1e-4);
     return clamp((min(x + k * 0.5, b) - max(x - k * 0.5, a)) / k, 0.0, 1.0);
 }
+// 스스로 빛나는 것의 낮과 밤 밝기: 눈이 적응하는 것처럼 비율로 섞는다 (곧게 섞으면 해질녘에 하얗게 탄다)
+fn dim(day: f32, night: f32, n: f32) -> f32 { return day * pow(night / day, n); }
+// 잡음]
 fn tex(layer: i32, uv: vec2<f32>) -> vec3<f32> { return textureSample(gcol, gsam, uv, layer).rgb * 4.545; }
 fn texg(layer: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> { return textureSampleGrad(gcol, gsam, uv, layer, dx, dy).rgb * 4.545; }
 // 바닥(위를 보는 면)의 법선 지도: xy 기울기와 거칠기
 fn bump(layer: i32, uv: vec2<f32>) -> vec3<f32> {
     let t = textureSample(gnor, gsam, uv, layer).rgb;
-    return vec3(t.xy * 2.0 - 1.0, t.b);
+    return vec3((t.xy * 2.0 - 1.0) * select(0.0, 1.0, fx(1u)), t.b);
 }
 fn bumpg(layer: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
     let t = textureSampleGrad(gnor, gsam, uv, layer, dx, dy).rgb;
-    return vec3(t.xy * 2.0 - 1.0, t.b);
+    return vec3((t.xy * 2.0 - 1.0) * select(0.0, 1.0, fx(1u)), t.b);
 }
 fn ground_normal(n: vec3<f32>, b: vec2<f32>, k: f32) -> vec3<f32> {
     return normalize(vec3(n.x + b.x * k, n.y, n.z - b.y * k));
@@ -84,6 +93,8 @@ fn pave(p: vec2<f32>, size: vec2<f32>) -> Pave {
     o.c = vec3(0.246, 0.244, 0.238) * tone * mix(vec3(1.0), tex(9, p * 1.7), 0.75 * (1.0 - far)) * (1.0 - 0.62 * j) * (0.80 + 0.36 * fbm(p * 0.33)) * (1.0 - 0.16 * smoothstep(0.55, 0.75, fbm(p * 1.9 + 31.0)));
     o.n = (h - 0.5) * 0.030 * (1.0 - far); o.rough = 0.72 + 0.12 * h.x; return o;
 }
+// 스캔한 때: R 흘러내린 때(v 0이 위) G 가는 물줄기 B 긁힘과 얼룩
+fn stains(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> { return textureSampleGrad(gcol, gsam, uv, 16, dx, dy).rgb; }
 struct Surf { base: vec3<f32>, rough: f32, metal: f32, refl: f32, glow: vec3<f32>, n: vec3<f32>, occ: f32, h: f32 };
 fn surf(base: vec3<f32>, rough: f32, n: vec3<f32>) -> Surf {
     var s: Surf;
@@ -114,9 +125,10 @@ fn weather(s0: Surf, w: World, p: vec2<f32>, up: f32, puddle: f32, geo: vec3<f32
     s.glow *= 1.0 - sn * 0.4;
     return s;
 }
+// [하늘
 // 도시 불빛이 번진 밤하늘
 fn night_sky(w: World, y: f32) -> vec3<f32> {
-    return mix(vec3(0.115, 0.185, 0.40), vec3(0.86, 0.68, 0.60), exp(-max(y, 0.0) * 7.0)) * mix(1.0, 1.7, w.cloud);
+    return mix(vec3(0.21, 0.27, 0.43), vec3(1.55, 1.28, 1.05), exp(-max(y, 0.0) * 4.0)) * mix(1.0, 1.7, w.cloud);
 }
 // 해가 진 뒤의 하늘: 위는 푸르고 해가 진 쪽 지평선만 붉다. 노출을 곱한 뒤의 밝기로 준다
 fn dusk(w: World, d: vec3<f32>) -> vec3<f32> {
@@ -126,6 +138,7 @@ fn dusk(w: World, d: vec3<f32>) -> vec3<f32> {
     let mid = mix(top, away, 0.45 + 0.25 * side); return mix(mix(top, mid, exp(-y * 3.2)), low, exp(-y * mix(8.0, 13.0, k)));
 }
 fn dusk_part(w: World) -> f32 { return smoothstep(0.5, -3.0, w.high) * smoothstep(-12.5, -7.0, w.high) * (1.0 - 0.85 * w.cloud); }
+// 하늘]
 // 흐린 날과 밤에 반사로 보이는 하늘. 지평선 가까이는 건물에 가려 어둡다
 fn sky_at(w: World, d: vec3<f32>, r: f32) -> vec3<f32> {
     let day = w.amb * mix(0.26, 0.95, smoothstep(-0.10, 0.50, d.y));
@@ -140,8 +153,6 @@ fn sky_at(w: World, d: vec3<f32>, r: f32) -> vec3<f32> {
     return mix(c, wall, smoothstep(top + soft, top - soft, d.y) * k);
 }
 // 빛 계산의 마지막 단계. 정점 색은 표식으로 쓰므로 엔진이 그 색으로 구한 차폐를 버리고 다시 구한다
-// 스스로 빛나는 것의 낮과 밤 밝기: 눈이 적응하는 것처럼 비율로 섞는다 (곧게 섞으면 해질녘에 하얗게 탄다)
-fn dim(day: f32, night: f32, n: f32) -> f32 { return day * pow(night / day, n); }
 // 낮에 유리와 차체에 비치는 맞은편 거리. h는 땅에서 잰 높이. xyz=밝기 w=하늘을 가린 정도
 fn street_mirror(w: World, p: vec3<f32>, h: f32, N: vec3<f32>, R: vec3<f32>, r: f32) -> vec4<f32> {
     let l = max(length(R.xz), 1e-3); let f = R.xz / l; let flat_ = abs(N.y) < 0.3; let n = normalize(N.xz + vec2(1e-5, 0.0)); let gp = p.xz + w.origin;
@@ -163,24 +174,42 @@ fn street_mirror(w: World, p: vec3<f32>, h: f32, N: vec3<f32>, R: vec3<f32>, r: 
     let road = vec3(0.080, 0.080, 0.082) * (w.sun * max(L.y, 0.0) * 0.318 * 0.45 + w.amb * 0.6); let low = smoothstep(soft * 0.5, -soft * 0.5, v);
     return vec4(mix(wall, road, low), max(smoothstep(top + soft, top - soft, v), low)) * vec4(vec3(1.0), 1.0);
 }
+// 간판과 가게 창, 가로등이 이 자리에 뿌리는 빛 (흰 간판의 밝기를 1로 한 조도). w=지도가 있는 곳. p는 원점을 뺀 자리: 지도가 2048 m마다 되풀이되고 원점도 2048 m씩 옮긴다
+fn town_light(p: vec2<f32>, N: vec3<f32>, high: f32) -> vec4<f32> {
+    let uv = p / 2048.0; let k = 1.5 / 1024.0; let a = textureSampleLevel(lit, gsam, uv, 0.0); if a.w < 0.01 { return vec4(0.0); }
+    let e = a.rgb * a.rgb * 4.0; let u = vec3(0.35, 0.5, 0.15); let l = dot(e, u); let x = textureSampleLevel(lit, gsam, uv + vec2(k, 0.0), 0.0).rgb; let z = textureSampleLevel(lit, gsam, uv + vec2(0.0, k), 0.0).rgb;
+    // 밝아지는 쪽이 빛이 오는 쪽이다
+    let g = vec2(dot(x * x, u) * 4.0 - l, dot(z * z, u) * 4.0 - l) / (l + 0.02); let to = g / max(length(g), 0.25); let face = mix(0.80, 0.55 + 0.75 * dot(N.xz, to), 1.0 - 0.75 * abs(N.y)); let rise = max(high - 3.0, 0.0);
+    return vec4(e * max(face, 0.12) * exp(-rise / 6.5), a.w * (1.0 - smoothstep(380.0, 500.0, length(p - view.world_position.xz))));
+}
+// 광선으로 구한 반사 (rays.rs). rgb는 밝기에 덮인 정도를 곱한 값, w: 0 없음, 1 하늘만, 2 물건만. 거친 면은 위아래로 길게 번진 빛을 여러 점에서 모은다
+fn traced(w: World, at: vec2<f32>, N: vec3<f32>, geo: vec3<f32>, r: f32) -> vec4<f32> {
+    if w.rt < 1.0 || abs(w.rt - view.viewport.z) > 0.5 { return vec4(0.0); }
+    let full = vec2<f32>(textureDimensions(beam)); let k = min(min(full.x / view.viewport.z, full.y / view.viewport.w), 1.0); let H = view.viewport.w; let dn = (view.view_from_world * vec4(N - geo, 0.0)).xy; let base = at + vec2(dn.x, -dn.y) * H * 0.55;
+    let spread = H * r * r * 0.42; let n = select(1, 7, spread > 1.5); let j = fract(52.9829189 * fract(dot(at + fract(w.time * 61.0) * 37.0, vec2(0.06711056, 0.00583715)))); var c = vec4(0.0); var m = 0.0;
+    for (var i = 0; i < n; i++) { let t = (f32(i) + j) / f32(n) * 2.0 - 1.0; let q = clamp(base + vec2(t * spread * 0.12 * (j - 0.5), t * spread) * f32(min(n - 1, 1)), vec2(0.5), view.viewport.zw - 1.0); let s = textureLoad(beam, vec2<i32>(q * k), 0); if s.a > 0.5 { let v = 1.0 - 0.7 * abs(t); let e = min(s.rgb, vec3(3.0e4)); c += vec4(e, s.a) * v; m += v; } }
+    if m < 0.01 { return vec4(0.0); } return c / m;
+}
 fn finish(q0: PbrInput, vin: VertexOutput, w: World, occ: f32) -> FragmentOutput { return finish_at(q0, vin, w, occ, 1.2); }
-fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ: f32, high: f32) -> FragmentOutput {
-    var q = q0; var a = 1.0;
+fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ_: f32, high: f32) -> FragmentOutput {
+    var q = q0; var a = 1.0; let occ = select(1.0, occ_, fx(3u));
+    if !fx(2u) { q.material.perceptual_roughness = 0.6; }
     @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { a = textureLoad(screen_space_ambient_occlusion_texture, vec2<i32>(vin.position.xy - view.viewport.xy), 0).r; }
+    if !fx(3u) { a = 1.0; }
     let c = q.material.base_color.rgb; let m = q.material.metallic;
     q.diffuse_occlusion = min(max(vec3(a), ((a * (2.0404 * c - 0.3324) + (-4.7951 * c + 0.6417)) * a + (2.7552 * c + 0.6903)) * a), vec3(occ));
-    q.specular_occlusion = min(q.specular_occlusion, occ);
+    q.specular_occlusion = select(0.0, min(q.specular_occlusion, occ), fx(6u));
     // 고른 주변광은 비스듬한 면을 하늘보다 희게 만든다: 흐린 날과 밤에는 그 몫을 빼고 실제 하늘을 비춘다
     let k = max(clamp((w.cloud - 0.35) / 0.65, 0.0, 1.0), w.night);
     if high > -50.0 { // 볕 든 벽과 길이 되비추는 따뜻한 빛: 건물 사이 그늘이 푸르게 가라앉지 않는다
         q.material.emissive = vec4(q.material.emissive.rgb + c * (1.0 - m) * w.sun * vec3(1.0, 0.97, 0.93) * 0.019 * w.town * (1.0 - k) * min(vec3(occ), q.diffuse_occlusion) * q.material.base_color.a, 1.0); }
     let shiny = w.town * (1.0 - k) * max(1.0 - smoothstep(0.24, 0.42, q.material.perceptual_roughness), step(0.01, q.material.clearcoat));
-    let room = high < -50.0; // 실내에는 거리가 비치지 않는다
+    let mirror = select(0.0, 1.0, fx(6u)); let room = high < -50.0; // 실내에는 거리가 비치지 않는다
     if shiny > 0.01 && !room {
         let r = q.material.perceptual_roughness; let ab = F_AB(r, max(dot(q.N, q.V), 1e-4)); let f = mix(0.16 * q.material.reflectance * q.material.reflectance, c, m) * ab.x + ab.y; let so = min(occ, a);
-        let g = street_mirror(w, vin.world_position.xyz, high, q.N, reflect(-q.V, q.N), r); var add = f * g.rgb * g.w; var hide = g.w;
-        if q.material.clearcoat > 0.0 { let cb = F_AB(0.08, max(dot(q.clearcoat_N, q.V), 1e-4)); let g2 = street_mirror(w, vin.world_position.xyz, high, q.clearcoat_N, reflect(-q.V, q.clearcoat_N), 0.06); add += q.material.clearcoat * (0.04 * cb.x + cb.y) * g2.rgb * g2.w; }
-        q.material.emissive = vec4(q.material.emissive.rgb + add * so * shiny * q.material.base_color.a, 1.0); q.specular_occlusion *= 1.0 - hide * shiny;
+        var g = street_mirror(w, vin.world_position.xyz, high, q.N, reflect(-q.V, q.N), r); let rt = traced(w, vin.position.xy, q.N, normalize(vin.world_normal), r); if rt.w > 0.5 { g = vec4(rt.rgb, rt.w - 1.0); } var add = f * g.rgb * g.w; var hide = g.w;
+        if q.material.clearcoat > 0.0 { let cb = F_AB(0.08, max(dot(q.clearcoat_N, q.V), 1e-4)); var g2 = street_mirror(w, vin.world_position.xyz, high, q.clearcoat_N, reflect(-q.V, q.clearcoat_N), 0.06); if rt.w > 0.5 { g2 = vec4(rt.rgb, rt.w - 1.0); } add += q.material.clearcoat * (0.04 * cb.x + cb.y) * g2.rgb * g2.w; }
+        q.material.emissive = vec4(q.material.emissive.rgb + add * so * shiny * mirror * q.material.base_color.a, 1.0); q.specular_occlusion *= 1.0 - hide * shiny;
     }
     if k > 0.0 {
         let nv = max(dot(q.N, q.V), 1e-4); let r = q.material.perceptual_roughness; let ab = F_AB(r, nv);
@@ -189,19 +218,33 @@ fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ: f32, high: f32) -> 
         let so = min(occ, a); let D = normalize(mix(reflect(-q.V, q.N), q.N, r * r)); var env = sky_at(w, D, r) * select(1.0, 0.45, room);
         // 흐린 낮: 젖은 길과 유리에는 하늘보다 맞은편 건물이 먼저 비친다
         let near0 = 1.0 - smoothstep(30.0, 220.0, view.world_position.y - vin.world_position.y); if near0 > 0.01 && w.night < 0.99 && !room { let g = street_mirror(w, vin.world_position.xyz, high, q.N, D, max(r, 0.12)); env = mix(env, g.rgb, g.w * near0 * max(w.town, 0.7) * (1.0 - w.night)); }
-        var add = f * env * so - flat_;
-        if q.material.clearcoat > 0.0 { let cb = F_AB(0.08, max(dot(q.clearcoat_N, q.V), 1e-4)); add += q.material.clearcoat * (0.04 * cb.x + cb.y) * sky_at(w, reflect(-q.V, q.clearcoat_N), 0.34) * so; }
+        let rt = traced(w, vin.position.xy, q.N, normalize(vin.world_normal), r); if rt.w > 0.5 && !room { env = mix(env, rt.rgb, 1.0 - 0.6 * smoothstep(0.5, 0.95, r)); }
+        var add = f * env * so * mirror - flat_;
+        if q.material.clearcoat > 0.0 { let cb = F_AB(0.08, max(dot(q.clearcoat_N, q.V), 1e-4)); add += mirror * q.material.clearcoat * (0.04 * cb.x + cb.y) * select(sky_at(w, reflect(-q.V, q.clearcoat_N), 0.34), rt.rgb, rt.w > 0.5) * so; }
         q.material.emissive = vec4(q.material.emissive.rgb + add * k * q.material.base_color.a, 1.0); q.specular_occlusion *= 1.0 - k;
     }
     // 간접광: 햇빛이 땅과 맞은편 벽에 한 번 되비쳐 그늘로 들어온다. 아래를 보는 면은 땅빛을, 옆면은 벽빛을 더 받는다
     let near_ = w.town * (1.0 - smoothstep(30.0, 220.0, vin.world_position.y - view.world_position.y));
     let form = mix(0.30, 1.0, clamp(0.5 - 0.5 * q.N.y, 0.0, 1.0)); let bounce = w.sun * vec3(1.0, 0.95, 0.86) * 0.052 * form * near_ * (1.0 - w.night);
     q.material.emissive = vec4(q.material.emissive.rgb + c * (1.0 - m) * bounce * q.diffuse_occlusion / 3.1416, 1.0);
+    // 밤거리의 간접광: 간판과 가게 불빛이 맞은편 벽과 길에 되비친다. 자리마다 빛깔이 조금씩 다르고 위로 갈수록 옅다
+    if w.lamps > 0.01 && !room {
+        let gp = vin.world_position.xz + w.origin; let hue = vnoise(gp * 0.055 + 7.0); let tint = mix(vec3(1.0, 0.80, 0.58), mix(vec3(0.80, 0.90, 1.0), vec3(1.0, 0.66, 0.66), step(0.72, vnoise(gp * 0.031))), smoothstep(0.35, 0.75, hue) * 0.8);
+        let lift = (0.26 + 0.74 * exp(-max(high, 0.0) / 11.0)) * (0.45 + 1.1 * vnoise(gp * 0.10 + vin.world_position.y * 0.13)); let side = 0.62 + 0.38 * (1.0 - abs(q.N.y)) + 0.18 * max(-q.N.y, 0.0);
+        let l = town_light(vin.world_position.xz, q.N, high); let far_ = tint * (0.10 + 3.6 * near_) * lift * side; let close = l.rgb * 20.0 + tint * (0.10 + 1.55 * near_) * lift * side;
+        q.material.emissive = vec4(q.material.emissive.rgb + c * (1.0 - m) * w.lamps * mix(far_, close, l.w) * min(vec3(occ), q.diffuse_occlusion) * q.material.base_color.a, 1.0);
+    }
     // 가로등이 고르게 비추는 몫도 구석에서는 어두워진다
     // (음수는 엔진이 더할 고른 반사를 미리 뺀 몫이라 그대로 둔다)
     let e_ = q.material.emissive.rgb; q.material.emissive = vec4(max(e_, vec3(0.0)) * mix(1.0, mix(a, 1.0, 0.15), w.night) + min(e_, vec3(0.0)), 1.0);
     var o: FragmentOutput;
     o.color = apply_pbr_lighting(q);
+    // 밤공기: 비와 눈, 물기에 길가의 불빛이 번져 멀수록 뿌옇게 물든다. 지나온 길의 빛 지도를 세 곳에서 읽는다
+    if w.lamps > 0.01 && !room && fx(7u) {
+        let to = vin.world_position.xyz - view.world_position; let d = length(to); let air = (1.0 - exp(-min(d, 420.0) * (0.00045 + 0.0030 * w.rain + 0.0022 * step(0.55, w.snow)))) * w.town; let j = fract(52.9829189 * fract(dot(vin.position.xy + fract(w.time * 61.0) * 37.0, vec2(0.06711056, 0.00583715)))); var c0 = vec3(0.0);
+        for (var i = 0; i < 3; i++) { let p = view.world_position + to * (f32(i) + j) / 3.0; let l = textureSampleLevel(lit, gsam, p.xz / 2048.0, 0.0).rgb; c0 += l * l * exp(-max(p.y - 3.0, 0.0) / 14.0); }
+        o.color = vec4(o.color.rgb + ((c0 * 10.0 + vec3(0.62, 0.56, 0.52) * 1.6) * w.lamps * view.exposure - o.color.rgb * 0.55) * air * q.material.base_color.a, o.color.a);
+    }
     o.color = main_pass_post_lighting_processing(q, o.color);
     return o;
 }
@@ -210,7 +253,7 @@ fn shade(vin: VertexOutput, front: bool, s: Surf) -> FragmentOutput {
     q.material.base_color = vec4(max(s.base, vec3(0.0)), 1.0);
     q.material.perceptual_roughness = clamp(s.rough, 0.045, 1.0);
     q.material.metallic = s.metal;
-    q.material.reflectance = vec3(s.refl);
+    q.material.reflectance = vec3(s.refl); q.material.diffuse_transmission = 0.0;
     q.material.emissive = vec4(s.glow, 1.0);
     q.N = s.n;
     q.clearcoat_N = s.n;
@@ -218,4 +261,4 @@ fn shade(vin: VertexOutput, front: bool, s: Surf) -> FragmentOutput {
 }
 // 가로등이 도로변에 뿌리는 빛 (cd/m2 기준 반사 밝기의 근사)
 const SODIUM: vec3<f32> = vec3<f32>(1.0, 0.82, 0.62);
-fn street_glow(w: World, h: f32) -> vec3<f32> { return SODIUM * w.lamps * 3.1 * exp(-max(h, 0.0) / 8.0); }
+fn street_glow(w: World, h: f32) -> vec3<f32> { return SODIUM * w.lamps * mix(3.1, 1.25, w.town) * exp(-max(h, 0.0) / 8.0); }

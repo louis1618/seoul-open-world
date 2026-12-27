@@ -12,6 +12,10 @@ use seoul_world::mesh::MeshBuf;
 use std::path::{Path, PathBuf};
 
 const H_LEAF_PRE: Handle<Shader> = uuid_handle!("5b1f4c02-6d0a-4a3e-9a51-0000000000f5");
+/// 화질 기법 스위치: 0 잡음, 1 법선 지도, 2 거칠기, 3 구석 그늘, 4 부드러운 그림자, 5 빛 스밈, 6 반사, 7 안개, 8 빛 번짐, 9 톤 매핑. 견줄 때만 `SEOUL_FX`로 끈다.
+pub fn fx() -> u32 {
+    std::env::var("SEOUL_FX").ok().and_then(|v| v.parse().ok()).unwrap_or(u32::MAX)
+}
 macro_rules! ext {
     ($n:ident, $h:ident, $id:literal, $file:literal, $prepass:literal) => {
         #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
@@ -27,6 +31,10 @@ macro_rules! ext {
             pub cover: Handle<Image>,
             #[uniform(105)]
             pub ext: Vec4,
+            #[texture(106)]
+            pub lit: Handle<Image>,
+            #[texture(107, sample_type = "float", filterable = false)]
+            pub beam: Handle<Image>,
         }
         const $h: Handle<Shader> = uuid_handle!($id);
         impl MaterialExtension for $n {
@@ -45,7 +53,7 @@ macro_rules! ext {
         }
         impl $n {
             pub fn new(s: &Shared, ext: Vec4) -> Self {
-                Self { par: s.par.clone(), gcol: s.gcol.clone(), gnor: s.gnor.clone(), cover: s.cover.clone(), ext }
+                Self { par: s.par.clone(), gcol: s.gcol.clone(), gnor: s.gnor.clone(), cover: s.cover.clone(), ext, lit: s.lit.clone(), beam: s.rays.clone() }
             }
             fn load(shaders: &mut Assets<Shader>) {
                 let src = concat!(include_str!("shaders/common.wesl"), include_str!("shaders/leaf_cut.wesl"), include_str!(concat!("shaders/", $file)));
@@ -60,6 +68,7 @@ macro_rules! ext {
                     out.push_str(l);
                     out.push('\n');
                 }
+                head.push_str(&format!("const FX: u32 = {}u;\n", fx()));
                 shaders.insert(&$h, Shader::from_wesl(head + &body, concat!("seoul/", $file))).unwrap();
             }
         }
@@ -97,7 +106,16 @@ pub struct Shared {
     pub loaded: Handle<Image>,
     /// 잎이 달린 나무와 잎이 진 겨울나무
     pub trees: [Handle<Image>; 2],
+    /// 밤거리의 빛 지도: 2 m 칸, 2048 m마다 되풀이된다 (stream.rs가 채운다)
+    pub lit: Handle<Image>,
+    /// 광선으로 구한 반사 (rays.rs)
+    pub rays: Handle<Image>,
+    /// 외벽 양식표와 글자판
+    pub looks: Handle<Image>,
+    pub glyphs: Handle<Image>,
 }
+/// 빛 지도 한 변의 칸 수.
+pub const LIT: usize = 1024;
 #[derive(Resource, Clone)]
 pub struct Mats {
     pub facade: M3<Facade>,
@@ -145,12 +163,14 @@ pub struct WorldState {
     pub town: f32,
     /// 계기판: 속도, 회전수(0~1), 기어, 방위 / 앞뒤 기울기, 좌우 기울기, 고도, 상승률
     pub dash: [f32; 8],
+    /// 광선 반사를 쓰는 화면의 너비 (쓰지 않으면 0)
+    pub rays: f32,
     /// 계기판에 더 쓰는 값: 택시 요금, 옆으로 미끄러지는 정도, 시동
     pub more: [f32; 3],
 }
 impl Default for WorldState {
     fn default() -> Self {
-        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, high: 40.0, drift: Vec4::ZERO, hour: 12.0, town: 0.0, dash: [0.0; 8], more: [0.0; 3] }
+        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, high: 40.0, drift: Vec4::ZERO, hour: 12.0, town: 0.0, dash: [0.0; 8], rays: 0.0, more: [0.0; 3] }
     }
 }
 
@@ -199,7 +219,7 @@ impl Plugin for GfxPlugin {
 
 fn upload(s: Res<WorldState>, shared: Res<Shared>, mut images: ResMut<Assets<Image>>) {
     let Some(mut img) = images.get_mut(&shared.par) else { return };
-    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, s.high, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7], s.town, s.more[0], s.more[1], s.more[2]];
+    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, s.high, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7], s.town, s.more[0], s.more[1], s.more[2], s.rays, 0.0, 0.0, 0.0];
     img.data = Some(v.iter().flat_map(|f| f.to_le_bytes()).collect());
 }
 
@@ -214,7 +234,7 @@ pub fn assets_dir() -> PathBuf {
 pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: Res<crate::stream::Map>, m: (ResMut<Assets<Mat<Facade>>>, ResMut<Assets<Mat<Road>>>, ResMut<Assets<Mat<Water>>>, ResMut<Assets<Mat<Leaf>>>, ResMut<Assets<Mat<Sign>>>, ResMut<Assets<Mat<Glow>>>, ResMut<Assets<Mat<Prop>>>, ResMut<Assets<Mat<Ground>>>, ResMut<Assets<Mat<FarGround>>>, ResMut<Assets<Mat<Beacon>>>, ResMut<Assets<Mat<Wire>>>, ResMut<Assets<StandardMaterial>>)) {
     let dir = assets_dir().join("textures");
     let w = &world.0;
-    let mut par = Image::new(Extent3d { width: 9, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 144], TextureFormat::Rgba32Float, RenderAssetUsages::all());
+    let mut par = Image::new(Extent3d { width: 10, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 160], TextureFormat::Rgba32Float, RenderAssetUsages::all());
     par.sampler = ImageSampler::nearest();
     let (cols, nors) = std::thread::scope(|s| {
         let (a, b) = (dir.clone(), dir.clone());
@@ -227,14 +247,19 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
     let trees = ["leaves.png", "twigs.png"].map(|n| images.add(picture(&dir.join(n), false)));
     let sh = Shared {
         trees: trees.clone(),
+        rays: images.add(crate::rays::canvas(crate::rays::on())),
+        looks: images.add(looks(&w.looks)),
+        glyphs: images.add(glyphs(&dir.join("glyphs.png"))),
+        lit: images.add(Image::new(Extent3d { width: LIT as u32, height: LIT as u32, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; LIT * LIT * 4], TextureFormat::Rgba8Unorm, RenderAssetUsages::all())),
         par: images.add(par),
         gcol: images.add(cols),
         gnor: images.add(nors),
         cover: images.add(cover_image(w.cover16.clone(), nx, nz)),
         loaded: images.add(cover_image(vec![0; ((w.meta.tx1 - w.meta.tx0) * (w.meta.tz1 - w.meta.tz0)) as usize], (w.meta.tx1 - w.meta.tx0) as u32, (w.meta.tz1 - w.meta.tz0) as u32)),
     };
-    let glyphs = images.add(glyphs(&dir.join("glyphs.png")));
-    let looks = images.add(looks(&w.looks));
+    let glyphs = sh.glyphs.clone();
+    let posters = images.add(picture(&dir.join("posters.jpg"), true));
+    let looks = sh.looks.clone();
     let base = || StandardMaterial { perceptual_roughness: 0.9, ..default() };
     let o = Vec2::new(w.meta.tx0 as f32, w.meta.tz0 as f32) * 512.0;
     let (mut facade, mut road, mut water, mut leaf, mut sign, mut glow, mut prop, mut ground, mut far, mut beacon, mut wire, mut plain) = m;
@@ -246,15 +271,15 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
         road: MeshMaterial3d(road.add(Mat { base: base(), extension: Road::new(&sh, Vec4::ZERO) })),
         water: MeshMaterial3d(water.add(Mat { base: base(), extension: Water::new(&sh, Vec4::ZERO) })),
         leaf: MeshMaterial3d(leaf.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, diffuse_transmission: 0.3, ..mask(trees[0].clone()) }, extension: Leaf::new(&sh, Vec4::ZERO) })),
-        sign: MeshMaterial3d(sign.add(Mat { base: StandardMaterial { base_color_texture: Some(glyphs.clone()), ..base() }, extension: Sign { cover: looks.clone(), ..Sign::new(&sh, Vec4::ZERO) } })),
-        letters: MeshMaterial3d(sign.add(Mat { base: StandardMaterial { base_color_texture: Some(glyphs), alpha_mode: AlphaMode::Blend, ..base() }, extension: Sign { cover: looks, ..Sign::new(&sh, Vec4::X) } })),
+        sign: MeshMaterial3d(sign.add(Mat { base: StandardMaterial { base_color_texture: Some(glyphs.clone()), emissive_texture: Some(posters.clone()), ..base() }, extension: Sign { cover: looks.clone(), ..Sign::new(&sh, Vec4::ZERO) } })),
+        letters: MeshMaterial3d(sign.add(Mat { base: StandardMaterial { base_color_texture: Some(glyphs), emissive_texture: Some(posters), alpha_mode: AlphaMode::Blend, ..base() }, extension: Sign { cover: looks, ..Sign::new(&sh, Vec4::X) } })),
         glow: MeshMaterial3d(glow.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, ..base() }, extension: Glow::new(&sh, Vec4::ZERO) })),
         beacon: MeshMaterial3d(beacon.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Add, double_sided: true, cull_mode: None, unlit: true, ..default() }, extension: Beacon::new(&sh, Vec4::ZERO) })),
         wire: MeshMaterial3d(wire.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, ..base() }, extension: Wire::new(&sh, Vec4::ZERO) })),
         glass: MeshMaterial3d(plain.add(StandardMaterial { base_color: Color::linear_rgba(0.35, 0.50, 0.47, 0.16), perceptual_roughness: 0.06, reflectance: 0.6, alpha_mode: AlphaMode::Blend, ..default() })),
         prop: MeshMaterial3d(prop.add(Mat { base: base(), extension: Prop::new(&sh, Vec4::ZERO) })),
         ground: MeshMaterial3d(ground.add(Mat { base: base(), extension: Ground::new(&sh, Vec4::new(o.x, o.y, 16.0, 1.0)) })),
-        far: MeshMaterial3d(far.add(Mat { base: base(), extension: FarGround { par: sh.par.clone(), gcol: sh.gcol.clone(), gnor: sh.gnor.clone(), cover: sh.loaded.clone(), ext: Vec4::new(o.x, o.y, 512.0, 2.0) } })),
+        far: MeshMaterial3d(far.add(Mat { base: base(), extension: FarGround { par: sh.par.clone(), gcol: sh.gcol.clone(), gnor: sh.gnor.clone(), cover: sh.loaded.clone(), lit: sh.lit.clone(), beam: sh.rays.clone(), ext: Vec4::new(o.x, o.y, 512.0, 2.0) } })),
     });
     commands.insert_resource(sh);
 }
@@ -358,7 +383,7 @@ pub fn open(p: &Path) -> image::RgbaImage {
     image::open(p).unwrap_or_else(|e| panic!("그림을 열 수 없습니다: {} ({e})", p.display())).to_rgba8()
 }
 /// 바닥·벽 재질의 장수. tools/06_textures.py 의 차례와 같다.
-const LAYERS: u32 = 16;
+const LAYERS: u32 = 17;
 fn array(dir: &Path, kind: &str, srgb: bool) -> Image {
     let parts: Vec<(Vec<u8>, u32)> = std::thread::scope(|s| {
         let h: Vec<_> = (0..LAYERS).map(|i| { let p = dir.join(format!("g{i}_{kind}.jpg")); s.spawn(move || { let a = open(&p); let (w, h) = a.dimensions(); mips(a.into_raw(), w as usize, h as usize, srgb, false) }) }).collect();

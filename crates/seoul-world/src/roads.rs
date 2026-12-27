@@ -137,10 +137,12 @@ pub fn build(w: &World, t: &TileData, lod: u8) -> RoadMesh {
     r
 }
 
+/// 돌을 깐 걷고 싶은 거리들.
+const PAVED: [&str; 12] = ["종로12길", "종로10길", "명동길", "명동8길", "명동6길", "명동4길", "인사동길", "정동길", "덕수궁길", "어울마당로", "홍익로6길", "익선동길"];
 fn surface(w: &World, o: V2, e: &Edge, rb: &[Rib], m: &mut MeshBuf, lod: u8, extra: f32) {
     let half = e.width * 0.5;
     let total = rb.last().unwrap().s;
-    let flags = (e.flags & 3) | (e.signal(0) as u8) << 2 | (e.signal(1) as u8) << 3 | (e.bridge() as u8) << 4 | (e.busway() as u8) << 5;
+    let flags = (e.flags & 3) | (e.signal(0) as u8) << 2 | (e.signal(1) as u8) << 3 | (e.bridge() as u8) << 4 | (e.busway() as u8) << 5 | (e.k >= 3 && PAVED.contains(&w.name(e.name))) as u8 * 64;
     let col = mat(e.k, e.lane_count(), half, flags);
     // 큰길 노면이 작은 길 위에 오도록 아주 조금씩 높이를 달리한다
     let pr = extra + (10 - e.k.min(10)) as f32 * 0.004;
@@ -356,7 +358,7 @@ fn edging(r: &[V2], t: &TileData, y: &dyn Fn(V2) -> f32, m: &mut MeshBuf) {
         let side = [-d[1], d[0]];
         let mid = mul(add(a, b), 0.5);
         let road = cover(sub(mid, mul(side, 1.6))) & 160 == 32;
-        let deep = cover(add(mid, mul(side, 2.2))) & 32 == 0;
+        let deep = cover(add(mid, mul(side, 2.2))) & 32 == 0 && l > 1.3 && !t.exits.iter().any(|e| len(sub(e.p, mid)) < 9.5 && dot(dir(i + n - 1), d).min(dot(d, dir(i + 1))) < 0.97);
         for (x0, x1, kind, on) in [(0.0, 0.24, 2, road), (0.50, 1.10, 1, road && deep)] {
             if !on {
                 continue;

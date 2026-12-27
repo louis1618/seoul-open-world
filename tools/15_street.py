@@ -2,23 +2,26 @@
 모형 기준: +x = 길 진행 방향, +z = 그 오른쪽(보도 안쪽), 찻길은 -z 쪽, 바닥 y=0.
 부품 색은 표의 번호로 넣고 머리글에 색표를 함께 적는다. 이름_g 유리, 이름_l 빛나는 면."""
 import json, struct, numpy as np
-from meshkit import Part
+from meshkit import Part, shade
+import bl
 from common import OUT as OUTD
 OUT = "/home/user/seoul-open-world/assets/models/street.bin"
 Part.fine = False
-C = {}; T = []
-def col(n, r, g, b, a=0.0): C[n] = len(T); T.append([r, g, b, a])
-col("char", .040, .042, .046, .45); col("steel", .46, .47, .48, .85); col("grey", .30, .31, .32, .35); col("white", .74, .75, .75, .15); col("black", .018, .018, .020, .2); col("rub", .020, .020, .020)
-col("granite", .40, .392, .375); col("marble", .46, .435, .39); col("wood", .30, .165, .075); col("green", .020, .24, .115, .15); col("teal", .006, .085, .090, .1); col("yellow", .72, .42, .012); col("orange", .72, .16, .015)
-col("red", .42, .020, .015, .1); col("blue", .010, .07, .30, .1); col("cab", .27, .31, .28, .15); col("conc", .36, .35, .33); col("tile", .55, .54, .50); col("dark", .07, .07, .07); col("tent", .006, .070, .040); col("soil", .07, .045, .028)
+C = {}; T = []; fine = set()   # fine: Blender로 모서리를 깎는 것들
+def col(n, r, g, b, a=0.0, k=0): C[n] = len(T); T.append([r, g, b, a, k])   # k: prop.wesl의 재질 갈래
+col("char", .040, .042, .046, .45); col("steel", .46, .47, .48, .85, 6); col("grey", .30, .31, .32, .35); col("white", .74, .75, .75, .15); col("black", .018, .018, .020, .2); col("rub", .020, .020, .020)
+col("granite", .40, .392, .375, 0, 1); col("marble", .46, .435, .39, 0, 1); col("wood", .30, .165, .075); col("green", .020, .24, .115, .15); col("teal", .006, .085, .090, .1); col("yellow", .72, .42, .012); col("orange", .72, .16, .015)
+col("red", .42, .020, .015, .1); col("blue", .010, .07, .30, .1); col("cab", .27, .31, .28, .15); col("conc", .36, .35, .33, 0, 9); col("tile", .55, .54, .50); col("dark", .07, .07, .07); col("tent", .006, .070, .040); col("soil", .07, .045, .028)
 col("leafg", .045, .10, .025); col("fl_r", .50, .025, .030); col("fl_y", .75, .42, .02); col("fl_p", .42, .06, .30); col("fl_w", .72, .70, .66); col("cream", .60, .55, .44); col("brown", .085, .055, .040, .2); col("sil", .60, .61, .62, .9); col("paper", .62, .61, .58)
 # 빛나는 면: r=종류(4: 흰 판) g=밝기 b=색온도(0 차가움, 1 따뜻함)
 col("lamp", 0, 0, 0, 1); col("panel", 1, .55, .15, 1); col("led", 1, .25, .95, 1); col("warm", 1, .45, .85, 1); col("cool", 1, .8, 0, 1)
+col("gpan", .41, .405, .39, 0, 2); col("gpost", .52, .52, .505, .15, 6); col("ceil2", .30, .30, .295, .35, 7); col("gblk", .37, .355, .325, 0, 3); col("alum", .50, .505, .51, .65, 6); col("ceil", .56, .53, .47, .25, 7); col("band", .055, .057, .060, .25); col("slate", .165, .185, .205, .1); col("slate2", .040, .044, .050, .35); col("tact", .60, .40, .055, 0, 8); col("sil2", .55, .57, .58, .7, 6)
+col("tile_w", .52, .515, .49, .1, 5); col("tile_y", .50, .51, .285, .1, 4); col("tile_b", .55, .45, .32, .1, 5); col("tile_k", .155, .115, .085, .1, 5)
 I = {k: v for k, v in C.items()}
 out = {}
-def put(name, s=None, g=None, l=None):
+def put(name, s=None, g=None, l=None, raw=None):   # raw: 깎지 않고 그대로 붙이는 가는 부품
     for suf, p in (("", s), ("_g", g), ("_l", l)):
-        if p is not None and p.t: out[name+suf] = p.bake()
+        if p is not None and p.t: v = p.bake(); v = bl.refine(v, .009) if name in fine and not suf else v; r = raw.bake() if raw and not suf else None; v = v if r is None else (np.concatenate([v[0], r[0]]), np.concatenate([v[1], r[1]+len(v[0])])); out[name+suf] = (v[0] if suf else shade(v, rays=40)[0], v[1])
 def rot(ax, deg):
     a = np.radians(deg); c, s = np.cos(a), np.sin(a); i, j = (ax+1) % 3, (ax+2) % 3; M = np.eye(3); M[i, i] = c; M[i, j] = -s; M[j, i] = s; M[j, j] = c; return M
 def quad(p, a, b, c, d, m, uv=None): p.tris([[a, b, c], [a, c, d]], m, uv, smooth=10)
@@ -59,7 +62,7 @@ def shelter(L, depth, median=False):
     for x in xs: p.box((x, H/2, back), (.045, H/2, .06), m, .012); p.tube([(x, H-.22, back), (x, H-.02, back-.42), (x, H+.05, back-1.0)], .028, m, 6)
     # 지붕: 앞이 살짝 들린 얇은 판, 밑은 밝은 판
     zs = np.linspace(back+.18, -.42, 9); ys = H+.06+.16*((zs[0]-zs)/(zs[0]-zs[-1]))**1.6
-    for off, mm, fl in ((.05, m, True), (0, I["grey"], False)): p.grid(np.stack([np.stack([np.full_like(zs, x), ys+off, zs], -1) for x in (-L/2-.35, L/2+.35)]), mm, flip=fl)
+    for off, mm, fl in ((.05, m, False), (0, I["grey"], True)): p.grid(np.stack([np.stack([np.full_like(zs, x), ys+off, zs], -1) for x in (-L/2-.35, L/2+.35)]), mm, flip=fl)
     for x, f in ((-L/2-.35, False), (L/2+.35, True)): a = np.stack([np.full_like(zs, x), ys, zs], -1); b = a+[0, .05, 0]; p.grid(np.stack([a, b]), m, flip=f)
     p.box((0, ys[-1]+.02, zs[-1]), (L/2+.36, .055, .03), m, .01); p.box((0, ys[0]+.02, zs[0]), (L/2+.36, .05, .03), m, .01)
     for i in range(n):   # 뒤 유리와 창틀
@@ -91,44 +94,9 @@ p = Part(); l = Part(); p.lathe([(0, .13), (.02, .13), (.04, .035), (2.75, .035)
 for s_ in (-1, 1): p.box((0, 2.27, s_*.022), (.24, .09, .002), I["blue"]); [p.box((0, 2.10-j*.13, s_*.023), (.21, .038, .002), I["paper"] if j % 2 else I["green"]) for j in range(8)]
 put("stop_pole", p)
 
-# ---------------------------------------------------------------- 지하철 출입구: 땅에 뚫린 계단 (구멍은 지형에서 뺀다). 입구 x=-3.2, 내려가는 쪽 +x
-def entrance(roof):
-    p, g, l = Part(), Part(), Part(); L, W = 3.2, 1.45; n = 19; rise = .165; run = 2*L/n; D = n*rise
-    for i in range(n):
-        x0, y = -L+i*run, -i*rise; quad(p, (x0, y, W), (x0+run, y, W), (x0+run, y, -W), (x0, y, -W), I["granite"]); quad(p, (x0+run, y, W), (x0+run, y-rise, W), (x0+run, y-rise, -W), (x0+run, y, -W), I["conc"]); p.box((x0+run-.03, y+.003, 0), (.022, .003, W-.05), I["yellow"] if i == 0 else I["dark"])
-    for s_ in (-1, 1):   # 옆벽과 손잡이
-        a = [(-L, 0, s_*W), (L, 0, s_*W), (L, -D-2.4, s_*W), (-L, -D-2.4, s_*W)]; quad(p, *(a if s_ < 0 else a[::-1]), I["tile"]) if False else quad(p, *(a[::-1] if s_ < 0 else a), I["tile"])
-        p.tube([(-L-.1, .92, s_*(W-.10)), (-L+.1, .92, s_*(W-.10)), (L, .92-D+.1, s_*(W-.10))], .024, I["steel"], 7)
-        for i in range(0, n, 5): x = -L+i*run+.1; p.tube([(x, -i*rise, s_*(W-.10)), (x, .92-i*rise, s_*(W-.10))], .016, I["steel"], 5)
-    quad(p, (L, 0, W), (L, 0, -W), (L, -D+2.5, -W), (L, -D+2.5, W), I["tile"]); quad(p, (L, -D, W), (L+4, -D, W), (L+4, -D, -W), (L, -D, -W), I["granite"]); quad(p, (L+4, -D, W), (L+4, -D+2.5, W), (L+4, -D+2.5, -W), (L+4, -D, -W), I["tile"]); quad(p, (L, -D+2.5, -W), (L+4, -D+2.5, -W), (L+4, -D+2.5, W), (L, -D+2.5, W), I["white"])
-    for s_ in (-1, 1): a = [(L, -D+2.5, s_*W), (L+4, -D+2.5, s_*W), (L+4, -D, s_*W), (L, -D, s_*W)]; quad(p, *(a[::-1] if s_ < 0 else a), I["tile"])
-    for x in (L+.8, L+2.2): face(l, (x, -D+2.48, 0), (0, 0, W*.7), (.09, 0, 0), I["cool"])
-    # 대리석 낮은 벽 + 유리 난간 (사진: 광화문역 7번 출구)
-    seg = [((0, W+.10), (L+.12, .10)), ((0, -W-.10), (L+.12, .10)), ((L+.02, 0), (.10, W+.2))]
-    for (x, z), (hx, hz) in seg:
-        p.box((x, .27, z), (hx, .27, hz), I["marble"], .015); p.box((x, .555, z), (hx+.02, .02, hz+.02), I["granite"], .01); n_ = max(1, round(2*max(hx, hz)/1.25)); ax = hx > hz
-        for k in range(n_):
-            a, b = -max(hx, hz)+2*max(hx, hz)*np.array([k, k+1])/n_; f = (lambda u, y, o: (x+u, y, z+o)) if ax else (lambda u, y, o: (x+o, y, z+u)); sgn = 1 if ax else -1
-            for o, fl in ((.012, 0), (-.012, 1)): q = [f(a+.04, .60, o), f(b-.04, .60, o), f(b-.04, 1.42, o), f(a+.04, 1.42, o)]; q = q[::-1] if (fl if sgn > 0 else 1-fl) else q; quad(g, *q, I["white"])
-            c = f(a, 1.0, 0); p.box(c, (.02, .44, .02), I["char"], .004)
-        p.box((x, 1.45, z), (hx if ax else .025, .018, .025 if ax else hz), I["steel"], .008)
-    if roof:   # 유리 지붕을 씌운 출입구
-        H = 2.75; m = I["char"]
-        for x in np.linspace(-L-.4, L+.1, 5):
-            th = np.linspace(0, np.pi, 11); arc = np.stack([np.full(11, x), H+.42*np.sin(th), -np.cos(th)*(W+.12)], -1); p.tube(arc, .035, m, 6)
-            for s_ in (-1, 1): p.box((x, .58+(H-.58)/2, s_*(W+.12)), (.035, (H-.58)/2, .035), m, .008)
-        X = np.linspace(-L-.4, L+.1, 5); th = np.linspace(0, np.pi, 11); G = np.array([[(x, H+.44*np.sin(t), -np.cos(t)*(W+.12)) for t in th] for x in X]); g.grid(G, I["white"]); g.grid(G, I["white"], flip=True)
-        for s_ in (-1, 1): p.box((-.15, H, s_*(W+.12)), (L+.25, .04, .04), m, .01)
-        p.box((-L-.4, H+.02, 0), (.05, .20, W+.16), I["teal"], .015); face(l, (-L-.2, H-.02, 0), (0, 0, .6), (.05, 0, 0), I["cool"])
-    return p, g, l
-put("exit", *entrance(False)); put("exit_r", *entrance(True))
-# 출구 번호 기둥: 노란 머리의 삼각기둥
-p = Part(); R = .30; th = np.radians([90, 210, 330]); tri = np.stack([np.cos(th), np.zeros(3), -np.sin(th)], -1)*R
-def prism(p, y0, y1, k, m):
-    a = tri*k
-    for i in range(3): j = (i+1) % 3; quad(p, a[i]+[0, y0, 0], a[j]+[0, y0, 0], a[j]+[0, y1, 0], a[i]+[0, y1, 0], m)
-    p.tris([[a[0]+[0, y1, 0], a[1]+[0, y1, 0], a[2]+[0, y1, 0]], [a[2]+[0, y0, 0], a[1]+[0, y0, 0], a[0]+[0, y0, 0]]], m, smooth=10)
-p.lathe([(0, .12), (.02, .12), (.04, .05), (1.2, .05)], I["steel"], 10, axis=1); prism(p, 1.15, 3.02, 1, I["teal"]); prism(p, 3.02, 3.42, 1.0, I["yellow"]); prism(p, 3.42, 3.45, 1.05, I["white"]); prism(p, 1.12, 1.15, 1.05, I["char"]); put("exit_sign", p)
+# ---------------------------------------------------------------- 지하철 출입구와 역 이름 기둥 (tools/entrances.py)
+import entrances
+for k, (p, g, l, *o) in entrances.build(I, quad, face).items(): fine.add(k); put(k, p, g, l, *o)
 
 # ---------------------------------------------------------------- 따릉이 (흰 몸, 초록 바퀴덮개와 바구니)
 def wheel(p, c, R, spokes=12, tire=.021, m=I["rub"], w2=None):
@@ -230,7 +198,7 @@ face(l, (0, 2.27, -.1), (1.0, 0, 0), (0, 0, .06), I["warm"]); put("kiosk", p, No
 p, g, l = Part(), Part(), Part()
 for x in (-1.15, 1.15):
     for z in (-.7, .7): p.tube([(x, 0, z), (x, 2.25, z)], .02, I["steel"], 6)
-G = np.array([[(x, 2.62-.42*abs(z/.95)**1.5, z) for z in np.linspace(-.98, .98, 9)] for x in np.linspace(-1.32, 1.32, 5)]); p.grid(G, I["red"]); p.grid(G, I["orange"], flip=True)
+G = np.array([[(x, 2.62-.42*abs(z/.95)**1.5, z) for z in np.linspace(-.98, .98, 9)] for x in np.linspace(-1.32, 1.32, 5)]); p.grid(G, I["red"], flip=True); p.grid(G, I["orange"])
 for s_ in (-1, 1): G = np.array([[(x, 2.20-y, s_*.98) for y in (0, .24)] for x in np.linspace(-1.32, 1.32, 9)]); p.grid(G, I["red"]); p.grid(G, I["red"], flip=True)
 p.box((0, .52, 0), (1.12, .42, .55), I["steel"], .02); p.box((0, .96, 0), (1.18, .02, .62), I["sil"], .01); p.box((0, .5, -.553), (1.0, .30, .004), I["red"])
 for x in (-.85, .85): p.lathe([(-.04, .001), (-.04, .13), (.04, .13), (.04, .001)], I["rub"], 14, axis=2, c=(x, .13, .5))
@@ -283,14 +251,14 @@ put("pole", pole(False)); put("pole_t", pole(True))
 A = np.load(OUTD+"statues.npz")
 def statue(n, rgb, metal, p):
     base = len(T)
-    for k in range(8): f = .30+.70*k/7; T.append([c*f for c in rgb]+[metal])
+    for k in range(8): f = .30+.70*k/7; T.append([c*f for c in rgb]+[metal, 10])
     v, i = p.bake(); q = A[n+"_p"]; y = {"yi": 11.45, "sejong": 4.30}[n]; w = np.zeros((len(q), v.shape[1]), np.float32); w[:, :3] = q+[0, y, 0 if n == "yi" else -.2]; w[:, 3:6] = A[n+"_n"]; w[:, 8] = base+A[n+"_c"]
     out[n] = (np.concatenate([v, w]), np.concatenate([np.asarray(i), A[n+"_i"]+len(v)]))
 def frus(p, y0, y1, a, b, m, dz=0.0):   # 위로 좁아지는 돌 덩어리. a, b: 아래와 위의 (반폭, 반깊이)
     q = lambda h, y: [(-h[0], y, -h[1]+dz), (h[0], y, -h[1]+dz), (h[0], y, h[1]+dz), (-h[0], y, h[1]+dz)]; A_, B_ = q(a, y0), q(b, y1)
     for i in range(4): j = (i+1) % 4; quad(p, A_[i], B_[i], B_[j], A_[j], m)
     quad(p, B_[0], B_[3], B_[2], B_[1], m)
-col("gran1", .315, .308, .292); col("gran2", .22, .216, .207); col("joint", .13, .127, .12); col("yi1", .245, .240, .228); col("yi2", .185, .180, .172); col("verd", .10, .115, .095, .5); I.update(C)
+col("gran1", .315, .308, .292, 0, 10); col("gran2", .22, .216, .207, 0, 10); col("joint", .13, .127, .12, 0, 10); col("yi1", .245, .240, .228, 0, 10); col("yi2", .185, .180, .172, 0, 10); col("verd", .10, .115, .095, .5, 10); I.update(C)   # 10: 밤에 투광등을 받는다
 p = Part()
 for k in range(3): p.box((0, .09+.18*k, .6), (6.2-.45*k, .09, 6.8-.45*k), I["gran2" if k % 2 else "gran1"], .01)
 frus(p, .54, 11.1, (1.80, 2.0), (1.52, 1.70), I["yi1"]); p.box((0, 11.14, 0), (1.62, .06, 1.80), I["yi2"], .02)
@@ -315,7 +283,7 @@ for x in np.arange(-4.4, 4.5, 1.1): quad(p, (x-.01, .02, 5.91), (x+.01, .02, 5.9
 for r, ax in ((.62, 0), (.60, 1), (.58, 2)): p.tube([(4.3+r*(np.cos(a) if ax else 0), 1.25+r*np.sin(a)*(1 if ax != 1 else .35), 9.2+r*(np.cos(a) if not ax else (np.sin(a)*.94 if ax == 1 else 0))) for a in np.linspace(0, 2*np.pi, 33)], .030, I["verd"], 6)
 p.lathe([(0, .55), (.10, .55), (.14, .16), (.5, .10), (.62, .20), (.66, .001)], I["verd"], 16, axis=1, c=(4.3, 0, 9.2)); p.box((-4.3, .45, 9.2), (.34, .45, .34), I["gran1"], .03); p.lathe([(.90, .14), (1.30, .14), (1.30, .115), (1.0, .11)], I["verd"], 18, axis=1, c=(-4.3, 0, 9.2))
 statue("sejong", (.170, .118, .072), .55, p)
-M = Part(); head_ = {"colors": T, "parts": {}}; blob = b""
+M = Part(); head_ = {"colors": [(list(c)+[0])[:5] for c in T], "parts": {}}; blob = b""
 for k, (v, i) in out.items():
-    head_["parts"][k] = [len(blob), len(v), len(i)]; blob += v[:, :6].astype("<f4").tobytes()+v[:, 8].astype("u1").tobytes()+b"\0"*((-len(v)) % 4)+i.astype("<u4").tobytes(); print(f"{k:14s} 꼭짓점 {len(v):6d} 삼각형 {len(i)//3:6d} 크기 {np.ptp(v[:, :3], 0).round(2)}")
+    head_["parts"][k] = [len(blob), len(v), len(i)]; blob += v[:, :6].astype("<f4").tobytes()+v[:, 8].astype("u1").tobytes()+(v[:, 9] if v.shape[1] > 9 else np.full(len(v), 255)).astype("u1").tobytes()+b"\0"*((-2*len(v)) % 4)+i.astype("<u4").tobytes(); print(f"{k:14s} 꼭짓점 {len(v):6d} 삼각형 {len(i)//3:6d} 크기 {np.ptp(v[:, :3], 0).round(2)}")
 h = json.dumps(head_).encode(); h += b" "*((-len(h)-4) % 4); open(OUT, "wb").write(struct.pack("<I", len(h))+h+blob)

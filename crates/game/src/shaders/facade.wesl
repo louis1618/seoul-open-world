@@ -143,7 +143,11 @@ fn store_in(p: vec2<f32>, d: vec3<f32>, rm: Room, size: vec2<f32>, cc: vec2<f32>
         c = vec3(0.78, 0.76, 0.73); let rail = stripe(y, 0.75, 1.72, e); let w0 = floor(a / 0.045); let g = hash1(vec2(w0, cc.x)); let hue = pick(vec3(0.08, 0.09, 0.12), vec3(0.72, 0.68, 0.60), vec3(0.24, 0.30, 0.42), vec3(0.46, 0.30, 0.22), hash1(vec2(floor(a / 0.5), cc.x + 2.0))) * (0.6 + 0.8 * g);
         c = mix(c, mix(vec3(0.30), hue, fine), rail * step(0.95 - 0.35 * hash1(vec2(floor(a / 0.5), 8.0)), y) * step(0.18, hash1(vec2(floor(a / 1.5), cc.y + 4.0))));
     } else {
-        c = mix(vec3(0.84, 0.85, 0.85), pick(vec3(0.20, 0.44, 0.62), vec3(0.24, 0.52, 0.40), vec3(0.72, 0.36, 0.24), vec3(0.50, 0.42, 0.62), r.x), stripe(y, 1.5, 2.2, e) * f32(rm.face == 0) * 0.75);
+        // 전자 매장과 상담실: 벽에 줄지은 빛 광고판, 선반 진열장, 나무 벽
+        let hue = pick(vec3(0.20, 0.44, 0.62), vec3(0.24, 0.52, 0.40), vec3(0.72, 0.36, 0.24), vec3(0.50, 0.42, 0.62), r.x); c = mix(vec3(0.70, 0.70, 0.69), wood * 1.1, step(0.5, r.y) * stripe(y, 0.0, 1.15, e));
+        let pu = a / 1.25; let pi = floor(pu); let pf = fract(pu); let ph = hash2(vec2(pi, cc.x)); let ad = stripe(pf, 0.10, 0.90, e / 1.25) * stripe(y, 1.30, 2.35, e) * step(0.22, ph.x);
+        let art = mix(mix(hue, vec3(0.92, 0.91, 0.88), step(0.55, ph.y)), hue * 0.35, smoothstep(0.30, 0.18, length(vec2(pf - 0.35 - 0.3 * ph.x, (y - 1.75) * 0.8)))); let ln = band(y / 0.11, 0.3, 0.6, e / 0.11) * stripe(y, 1.36, 1.62, e) * stripe(pf, 0.18, 0.5 + 0.3 * ph.y, e); c = mix(c, mix(art, vec3(0.05), ln * fine), ad); lum = mix(lum, 1.5, ad);
+        let box_ = stripe(y, 0.35, 1.05, e) * stripe(pf, 0.05, 0.95, e) * f32(rm.face == 0); let it = hash2(floor(vec2(a / 0.16, y / 0.235))); c = mix(c, mix(vec3(0.16), vec3(it.x, hash1(it * 9.0), it.y) * 0.6 + 0.1, step(0.35, it.y) * step(fract(y / 0.235), 0.7) * step(0.15, fract(a / 0.16)) * fine), box_);
     }
     // 앞뒤로 놓인 가구: 가까운 면이 먼저 보인다
     for (var i = 2; i >= 0; i--) {
@@ -156,6 +160,10 @@ fn store_in(p: vec2<f32>, d: vec3<f32>, rm: Room, size: vec2<f32>, cc: vec2<f32>
             let on = stripe(q.x, size.x * 0.14, size.x * 0.86, e) * f32(i == 2); c = mix(c, select(vec3(0.80), wood * 0.8, cafe) * (0.8 + 0.2 * step(0.06, fract(q.x / 0.7))), on * stripe(q.y, 0.0, 1.0, e)); c = mix(c, vec3(0.86, 0.85, 0.82), on * stripe(q.y, 1.0, 1.05, e));
             c = mix(c, vec3(0.05), on * stripe(abs(q.x - size.x * 0.62), -1.0, 0.17, e) * stripe(q.y, 1.05, 1.33, e));
         }
+        // 손님과 점원: 서거나 앉은 사람의 어렴풋한 모습 (얼굴은 없다)
+        { let hu = q.x / 1.7 + 0.37 * f32(i) + r.y * 3.0; let hh = hash2(vec2(floor(hu), cc.x * 1.7 + f32(i) * 5.0 + cc.y)); if hh.x < 0.42 { let sit = select(0.0, 0.42, food && i < 2); let x = (fract(hu) - 0.5) * 1.7 + (hh.y - 0.5) * 0.7; let y2 = q.y + sit; let tall = 1.56 + 0.16 * hh.y;
+            let head = 1.0 - smoothstep(0.095, 0.095 + e, length(vec2(x, (y2 - tall) * 0.82))); let wide = 0.215 * smoothstep(tall - 0.13, tall - 0.26, y2) * mix(1.0, 0.78, smoothstep(1.0, 0.55, y2)); let body = (1.0 - smoothstep(wide, wide + e, abs(x + 0.02 * sin(y2 * 5.0)))) * step(y2, tall - 0.13) * step(0.02, q.y);
+            let coat = pick(vec3(0.045, 0.048, 0.055), vec3(0.50, 0.46, 0.40), vec3(0.10, 0.14, 0.24), vec3(0.30, 0.20, 0.14), fract(hh.y * 7.0)); c = mix(c, mix(coat, vec3(0.05, 0.055, 0.07), step(y2, 0.86)) * (0.75 + 0.35 * smoothstep(-0.2, 0.2, x)), body); c = mix(c, mix(vec3(0.035, 0.028, 0.024), vec3(0.44, 0.30, 0.22), step(x * (hh.y - 0.5), 0.004) * step(y2, tall + 0.02)), head); lum = mix(lum, 1.0, max(head, body)); } }
         if cafe || (food && r.y > 0.4) { // 매단 등
             let u = q.x / 1.1; let x = (fract(u) - 0.5) * 1.1; let l = length(vec2(x, (q.y - 2.22) * 1.3)); c = mix(c, vec3(0.03), stripe(abs(x), -1.0, 0.008, e) * stripe(q.y, 2.22, 3.2, e)); let on = smoothstep(0.12 + e, 0.12 - e, l); c = mix(c, vec3(1.0, 0.82, 0.55), on); lum = mix(lum, 5.0, on); lum += 0.5 * exp(-l * 3.0);
         }
@@ -325,6 +333,15 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     dirt += old * 0.42 * smoothstep(0.42, 0.72, run) * exp(-dt / 3.2);
     if mode == 0 && open < 1.0 && y < nf && y > 0.0 && !free.x && lod < 0.5 { let bl = fract(y) * fh - lo.y; if bl < 0.0 { dirt += old * 0.45 * smoothstep(0.40, 0.70, run) * exp(bl / 0.7) * band(x, lo.x / cw, hi.x / cw, wx); } }
     dirt += (1.0 - clean) * 0.30 * exp(-max(v, 0.0) / 0.5) * (0.5 + grit);
+    let gx = dpdx(vec2(u, v)); let gy = dpdy(vec2(u, v));
+    if lod < 0.6 && clean < 0.98 { // 가까이에서는 스캔한 물때를 겹친다: 옥상 난간과 창턱 밑에서 흘러내린다
+        let near_ = 1.0 - smoothstep(0.25, 0.6, lod); let sh = seed * 13.0;
+        if dt < 4.5 { dirt += old * near_ * 0.75 * stains(vec2(u / 5.0 + sh, dt / 4.6), gx * vec2(0.2, 0.217), gy * vec2(0.2, 0.217)).r; }
+        if mode == 0 && open < 1.0 && y < nf && y > 0.0 && !free.x { let bl = lo.y - fract(y) * fh; if bl > 0.0 && bl < 1.3 { dirt += old * near_ * 0.70 * step(0.25, hash1(cell + seed * 7.0)) * stains(vec2(u / 2.3 + sh + cell.y * 0.37, bl / 1.35), gx * vec2(0.43, 0.74), gy * vec2(0.43, 0.74)).r * band(x, lo.x / cw - 0.02, hi.x / cw + 0.02, wx); } }
+        let g2 = stains(vec2(u / 3.1 + sh, -v / 3.1), gx / 3.1, gy / 3.1); dirt += old * near_ * (0.34 * g2.g + 0.22 * g2.b * step(0.2, grit)); wrough = min(wrough + 0.10 * g2.g, 0.95);
+        // 길바닥에서 튄 흙물
+        dirt += (1.0 - 0.6 * clean) * near_ * 0.55 * smoothstep(0.75, 0.0, v) * stains(vec2(u / 3.7 + sh, 1.0 - clamp(v, 0.0, 0.8) * 0.6), gx * vec2(0.27, 0.6), gy * vec2(0.27, 0.6)).r;
+    }
     wall = mix(wall, vec3(dot(wall, vec3(0.33))) * vec3(0.62, 0.58, 0.52), clamp(dirt, 0.0, 0.75)) * (1.0 - 0.55 * joint);
     // 꼭대기 띠
     let vt = v - (HH - top);

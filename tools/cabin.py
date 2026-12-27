@@ -48,7 +48,7 @@ def soft(p, c, h, r, mat, M=None, crown=.0, n=9, e=1.0):
     for ax in range(3):
         for sg in (-1, 1):
             u, v = (ax+1) % 3, (ax+2) % 3; t = np.linspace(-1, 1, n); s = np.sign(t)*np.abs(t)**.8; A, B = np.meshgrid(s*h[u], s*h[v], indexing="ij"); P = np.zeros(A.shape+(3,)); P[..., u] = A; P[..., v] = B; P[..., ax] = sg*h[ax]
-            i_ = np.clip(P, -(h-r), h-r); d = P-i_; L = np.linalg.norm(d, axis=-1, keepdims=True); P = i_+d/np.maximum(L, 1e-9)*r; P[..., ax] += sg*crown[ax]*(1-(A/h[u])**2)*(1-(B/h[v])**2); q.grid(P, mat, flip=sg > 0, smooth=70)
+            i_ = np.clip(P, -(h-r), h-r); d = P-i_; L = np.linalg.norm(d, axis=-1, keepdims=True); P = i_+d/np.maximum(L, 1e-9)*r; P[..., ax] += sg*crown[ax]*(1-(A/h[u])**2)*(1-(B/h[v])**2); q.grid(P, mat, flip=sg < 0, smooth=70)
     p.add(q, M, c)
 def rod(p, pts, r, mat, n=8): i = len(p.t); p.tube(pts, r, mat, n)
 def button(p, c, w, h, M, icon=None, mat=PLASTIC, r=.0016, z=.0028, k=.74, back=-.004, crown=0.0):

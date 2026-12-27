@@ -11,6 +11,20 @@ pub struct Place {
     /// 출구 번호. 정류장이면 가운데 차로일 때 "c"
     pub no: String,
     pub lines: String,
+    /// 출구만: 영어·한자·가나 이름, 역 번호들, 지도에 지붕이 없을 때와 있을 때의 모양 (tools/exits.py)
+    pub more: Vec<String>,
+}
+impl Exit {
+    /// 모양과 타일 색 (tools/exits.py). 실제 사진을 본 출구는 사진대로, 아니면 같은 역이나 노선의 흔한 모양.
+    pub fn look(&self) -> (char, char) {
+        let mut s = self.place.more(if self.roof { 5 } else { 4 }).chars();
+        (s.next().unwrap_or('O'), s.next().unwrap_or('w'))
+    }
+}
+impl Place {
+    fn more(&self, i: usize) -> &str {
+        self.more.get(i).map_or("", |s| s)
+    }
 }
 #[derive(Clone, Debug)]
 pub struct Exit {
@@ -34,7 +48,11 @@ pub struct Stop {
     pub d: V2,
     pub form: Form,
     pub name: String,
+    /// 도로 자료에 섬이 없는 중앙정류장: 버스차로 옆 차로에 올린 승강장 (도로 번호, 시작과 끝 거리, 반폭)
+    pub slab: Option<(usize, f32, f32, f32)>,
 }
+/// 승강장이 찻길보다 높은 만큼.
+pub const SLAB: f32 = 0.16;
 /// 계단 구멍의 반길이와 반폭.
 pub const HOLE: V2 = [3.2, 1.45];
 
@@ -90,19 +108,20 @@ pub fn locate(w: &World, t: &mut TileData) {
         });
         let mut put = None;
         if let Some(i) = house {
-            let (c, d, _, _) = obb(&t.buildings[i].pts);
-            t.buildings.remove(i);
+            let house_pts = t.buildings.remove(i).pts;
+            let (c, d, _, _) = obb(&house_pts);
             // 지도의 점은 계단 어귀에 찍혀 있다
             let d = if dot(sub(p, c), d) > 0.3 { mul(d, -1.0) } else { d };
-            put = Some((c, d, true));
+            // 긴 지붕은 계단 뒤 통로까지 덮는다: 계단 어귀를 지붕 앞쪽에 맞춘다
+            let reach = obb(&house_pts).2;
+            put = Some((sub(c, mul(d, (reach - 4.55).clamp(0.0, 2.6))), d, true));
         } else if let Some((_, d, _)) = near_edge(t, p, 48.0, |e| (1..=6).contains(&e.k) && !e.tunnel()) {
             'find: for off in [0.0f32, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 4.5, -4.5] {
                 for d in [d, mul(d, -1.0)] {
                     for x in [3.4f32, 1.2, 0.0] {
                         let c = local(p, d, x, off);
                         if clear_box(t, c, d, [-4.4, 3.9], [-2.2, 2.2]) && [c, local(c, d, -3.6, 0.0)].iter().all(|k| k[0] > 6.0 && k[1] > 6.0 && k[0] < TILE - 6.0 && k[1] < TILE - 6.0) {
-                            let bare = ["광화문", "종각", "시청", "경복궁", "안국"].contains(&q.name.as_str());
-                            put = Some((c, d, !bare && hash(&format!("{}{}", q.name, q.no)) % 5 < 3));
+                            put = Some((c, d, false));
                             break 'find;
                         }
                     }
@@ -130,7 +149,7 @@ pub fn locate(w: &World, t: &mut TileData) {
 fn place_stop(t: &TileData, p: V2, q: &Place) -> Option<Stop> {
     let (c, d, i) = near_edge(t, p, 30.0, |e| (1..=6).contains(&e.k) && !e.tunnel() && !e.bridge())?;
     let e = &t.edges[i];
-    let stop = |p: V2, d: V2, form: Form| Some(Stop { p, d, form, name: q.name.clone() });
+    let stop = |p: V2, d: V2, form: Form| Some(Stop { p, d, form, name: q.name.clone(), slab: None });
     if q.no == "c" {
         // 가운데 섬 보도를 찾는다: 양옆이 찻길이고 폭이 6 m를 넘지 않는 띠
         let n = right(d);
@@ -161,7 +180,7 @@ fn place_stop(t: &TileData, p: V2, q: &Place) -> Option<Stop> {
                 }
             }
         }
-        return None;
+        return slab(t, p, q);
     }
     let mut d = d;
     if dot(sub(p, c), right(d)) < 0.0 && !e.oneway() {
@@ -192,6 +211,115 @@ fn place_stop(t: &TileData, p: V2, q: &Place) -> Option<Stop> {
     None
 }
 
+/// 버스차로 바로 옆 차로에 승강장 섬을 올린다. 차들은 그 옆 차로로 비켜 간다 (NetEdge::isle).
+fn slab(t: &TileData, p: V2, q: &Place) -> Option<Stop> {
+    let (c, _, i) = near_edge(t, p, 24.0, |e| (1..=4).contains(&e.k) && e.oneway() && e.lane_count() >= 4 && !e.tunnel() && !e.bridge())?;
+    let e = &t.edges[i];
+    let line: Vec<V2> = e.pts.iter().map(|v| [v[0], v[2]]).collect();
+    let (mut s, mut total, mut best) = (0.0, 0.0, f32::MAX);
+    for k in line.windows(2) {
+        let (f, a) = closest(k[0], k[1], c);
+        let l = len(sub(k[1], k[0]));
+        if len(sub(f, c)) < best {
+            (best, s) = (len(sub(f, c)), total + l * a);
+        }
+        total += l;
+    }
+    let (a, b) = (e.trim[0].max(6.0) + 8.0, total - e.trim[1].max(6.0) - 8.0);
+    let h = ((b - a) * 0.5).min(19.0);
+    if h < 9.5 {
+        return None;
+    }
+    let s = s.clamp(a + h, b - h);
+    let at = |s: f32| {
+        let mut left = s;
+        for k in line.windows(2) {
+            let l = len(sub(k[1], k[0])).max(1e-3);
+            if left <= l {
+                let d = norm(sub(k[1], k[0]));
+                return (add(k[0], mul(d, left)), d);
+            }
+            left -= l;
+        }
+        (line[line.len() - 1], norm(sub(line[line.len() - 1], line[line.len() - 2])))
+    };
+    let (m, d) = at(s);
+    if [s - h - 6.0, s - h * 0.5, s + h * 0.5, s + h + 6.0].iter().any(|k| dot(at(*k).1, d) < 0.996) {
+        return None;
+    }
+    let w = e.width / e.lane_count() as f32;
+    let x = -e.width * 0.5 + w * 1.5;
+    let o = local(m, d, 0.0, x);
+    let edge = |k: f32| { let v = local(o, d, k, 0.0); v[0] > 4.0 && v[1] > 4.0 && v[0] < TILE - 4.0 && v[1] < TILE - 4.0 };
+    if !edge(-h) || !edge(h) || t.stops.iter().any(|v| v.slab.is_some_and(|v| v.0 == i) || v.form == Form::Median && len(sub(v.p, o)) < 24.0) {
+        return None;
+    }
+    Some(Stop { p: local(o, d, 0.0, -0.50), d, form: Form::Median, name: q.name.clone(), slab: Some((i, s - h, s + h, (w * 0.5 - 0.12).min(1.7))) })
+}
+/// 승강장 위에 올라설 수 있게 하고 난간은 막는다: (바닥 모양, 아래, 위).
+pub fn slab_blocks(w: &World, t: &TileData) -> Vec<(Vec<V2>, f32, f32)> {
+    let mut out = vec![];
+    for s in &t.stops {
+        let Some((i, a, b, hw)) = s.slab else { continue };
+        let e = &t.edges[i];
+        let rb = ribbon(w, t.origin(), e, 4.0);
+        let x = -e.width * 0.5 + e.width / e.lane_count() as f32 * 1.5;
+        let n = ((b - a) / 4.0).ceil().max(1.0) as i32;
+        for k in 0..n {
+            let u = [a + (b - a) * k as f32 / n as f32, a + (b - a) * (k + 1) as f32 / n as f32];
+            let at = |k: f32, x: f32| {
+                let i = rb.partition_point(|r| r.s < k).clamp(1, rb.len() - 1);
+                let (p, q) = (&rb[i - 1], &rb[i]);
+                let t = ((k - p.s) / (q.s - p.s).max(1e-3)).clamp(0.0, 1.0);
+                (local(add(mul(p.p, 1.0 - t), mul(q.p, t)), s.d, 0.0, x), lerp(p.y, q.y, t))
+            };
+            let y = (at(u[0], x).1 + at(u[1], x).1) * 0.5;
+            for (x0, x1, h) in [(x - hw, x + hw, SLAB), (x + hw - 0.18, x + hw - 0.06, SLAB + 1.0)] {
+                out.push((vec![at(u[0], x0).0, at(u[1], x0).0, at(u[1], x1).0, at(u[0], x1).0], y - 0.5, y + h));
+            }
+        }
+    }
+    out
+}
+/// 승강장 섬: 화강석 턱과 바닥, 버스 쪽 점자블록, 찻길 쪽 난간.
+fn island(c: &Ctx, m: &mut PropMesh, s: &Stop, (i, a, b, hw): (usize, f32, f32, f32)) {
+    let e = &c.t.edges[i];
+    let rb = ribbon(c.w, c.o, e, 4.0);
+    let x = -e.width * 0.5 + e.width / e.lane_count() as f32 * 1.5;
+    let row = |k: f32, x: f32, up: f32| {
+        let i = rb.partition_point(|r| r.s < k).clamp(1, rb.len() - 1);
+        let (p, q) = (&rb[i - 1], &rb[i]);
+        let t = ((k - p.s) / (q.s - p.s).max(1e-3)).clamp(0.0, 1.0);
+        let v = local(add(mul(p.p, 1.0 - t), mul(q.p, t)), s.d, 0.0, x);
+        [v[0], lerp(p.y, q.y, t) + up, v[1]]
+    };
+    let n = ((b - a) / 4.0).ceil().max(1.0) as i32;
+    let r = right(s.d);
+    let (stone, tact) = ([0.40, 0.392, 0.375, 0.0], [0.52, 0.33, 0.055, 0.0]);
+    let quad = |m: &mut PropMesh, p: [V3; 4], n: V3, class: f32, c: [f32; 4]| m.solid.quad_n(p, [n; 4], [[class, 0.0]; 4], c);
+    for k in 0..n {
+        let (u, v) = (a + (b - a) * k as f32 / n as f32, a + (b - a) * (k + 1) as f32 / n as f32);
+        let strip = |x0: f32, x1: f32, up: f32| [row(u, x0, up), row(u, x1, up), row(v, x1, up), row(v, x0, up)];
+        quad(m, strip(x - hw, x + hw, SLAB), [0.0, 1.0, 0.0], 2.0, stone);
+        quad(m, strip(x - hw + 0.35, x - hw + 0.65, SLAB + 0.006), [0.0, 1.0, 0.0], 8.0, tact);
+        for (q, o) in [(x - hw, -1.0f32), (x + hw, 1.0)] {
+            let f = [row(u, q, -0.1), row(v, q, -0.1), row(v, q, SLAB), row(u, q, SLAB)];
+            quad(m, if o > 0.0 { [f[1], f[0], f[3], f[2]] } else { f }, [r[0] * o, 0.0, r[1] * o], 1.0, stone);
+        }
+    }
+    for (k, o) in [(a, -1.0f32), (b, 1.0)] {
+        let f = [row(k, x - hw, -0.1), row(k, x + hw, -0.1), row(k, x + hw, SLAB), row(k, x - hw, SLAB)];
+        quad(m, if o > 0.0 { [f[1], f[0], f[3], f[2]] } else { f }, [s.d[0] * o, 0.0, s.d[1] * o], 1.0, stone);
+        for z in [x - hw + 0.25, x + hw - 0.25] {
+            m.put("post", row(k - o * 0.3, z, SLAB), s.d);
+        }
+    }
+    let mut k = a + 2.2;
+    while k < b - 1.6 {
+        m.put("fence", row(k, x + hw - 0.12, SLAB), s.d);
+        k += 2.0;
+    }
+}
 /// 보는 사람을 향한 면. out은 면이 바라보는 쪽.
 fn face(p: V2, y: f32, out: V2) -> signs::Face {
     signs::Face { at: [p[0], y, p[1]], right: [out[1], -out[0]], out }
@@ -202,6 +330,7 @@ fn ink(bg: [u8; 3], ink: u8) -> signs::Ink {
 const WHITE: u8 = 0;
 const BLACK: u8 = 1;
 const YELLOW: u8 = 5;
+const ORANGE: u8 = 6;
 fn line_color(c: char) -> [u8; 3] {
     match c {
         '1' => [0, 82, 164],
@@ -216,57 +345,176 @@ fn line_color(c: char) -> [u8; 3] {
     }
 }
 
+/// 노선 색 동그라미: 위에 역 번호, 아래에 호선.
+fn badge(m: &mut PropMesh, g: &Glyphs, f: &signs::Face, r: f32, code: &str) {
+    let l = if code.starts_with('P') { '5' } else { code.chars().next().unwrap_or('1') };
+    signs::disc(&mut m.signs, f, r, 0.006, &signs::Ink { glow: signs::PANEL, ..ink(line_color(l), WHITE) });
+    let k = signs::Ink { glow: signs::PANEL, ..ink([0; 3], WHITE) };
+    if code.len() > 1 {
+        signs::words(&mut m.letters, g, &f.shift(0.0, r * 0.34, 0.010), r * 0.50, code, k);
+        signs::words(&mut m.letters, g, &f.shift(0.0, -r * 0.30, 0.010), r * 0.62, &format!("{l}호선"), k);
+    } else {
+        signs::words(&mut m.letters, g, &f.shift(0.0, 0.0, 0.010), r * 0.70, &format!("{l}호선"), k);
+    }
+}
+fn codes(q: &Place) -> Vec<String> {
+    let v: Vec<String> = q.more(3).split(' ').filter(|s| !s.is_empty()).map(|s| s.into()).collect();
+    if v.is_empty() { q.lines.chars().map(|c| c.to_string()).collect() } else { v }
+}
+/// 출입구 위의 띠: 노선 동그라미, 역 이름, 영어·한자·가나, 노란 출구 번호.
+fn exit_band(m: &mut PropMesh, g: &Glyphs, f: &signs::Face, hw: f32, h: f32, q: &Place) {
+    let k = |c: u8| signs::Ink { glow: signs::PANEL, ..ink([0; 3], c) };
+    let r = h * 0.40;
+    let mut u = -hw + r * 1.5;
+    let list = codes(q);
+    for c in list.iter().take(3) {
+        badge(m, g, &f.shift(u, 0.0, 0.0), r, c);
+        u += r * 2.2;
+    }
+    // 오른쪽 끝의 번호
+    let no = h * 0.50;
+    let nw = g.width(&q.no, 0) * no;
+    let right_ = hw - h * 0.35 - nw * 0.5;
+    signs::words(&mut m.letters, g, &f.shift(right_, h * 0.13, 0.008), no, &q.no, k(YELLOW));
+    signs::words(&mut m.letters, g, &f.shift(right_, -h * 0.27, 0.008), h * 0.17, "출입구", k(YELLOW));
+    // 이름은 남은 자리 가운데에
+    let (a, b) = (u - r * 0.6, right_ - nw * 0.5 - h * 0.3);
+    let small = [q.more(0).to_string(), format!("{} {}", q.more(1), q.more(2)).trim().to_string()];
+    let sw = small.iter().map(|s| g.width(s, 0) * h * 0.20).fold(0.0, f32::max);
+    let gap = if sw > 0.0 { h * 0.25 } else { 0.0 };
+    let nu = g.width(&q.name, 0);
+    let em = (h * 0.56).min((b - a - gap - sw).max(0.2) / nu.max(0.5));
+    let w = nu * em;
+    let at = ((a + b) * 0.5 - (w + gap + sw) * 0.5).max(a);
+    signs::words(&mut m.letters, g, &f.shift(at + w * 0.5, 0.0, 0.008), em, &q.name, k(WHITE));
+    for (i, s) in small.iter().enumerate().filter(|(_, s)| !s.is_empty()) {
+        signs::words(&mut m.letters, g, &f.shift(at + w + gap + g.width(s, 0) * h * 0.10, h * (0.13 - 0.29 * i as f32), 0.008), h * 0.20, s, k(WHITE));
+    }
+}
+/// 출입구 모형(tools/entrances.py)의 띠와 번호판에 글자를 붙인다.
+fn exit_text(m: &mut PropMesh, g: &Glyphs, e: &Exit, kind: char, y: f32) {
+    let q = &e.place;
+    let (back, n) = (mul(e.d, -1.0), right(e.d));
+    let f = |x: f32, z: f32, h: f32, out: V2| face(local(e.p, e.d, x, z), y + h, out);
+    let lit = |c: u8| signs::Ink { glow: signs::PANEL, ..ink([0; 3], c) };
+    let post = match kind {
+        'G' => {
+            exit_band(m, g, &f(-4.575, 0.0, 3.29, back), 1.80, 0.31, q);
+            for s in [-1.0f32, 1.0] {
+                exit_band(m, g, &f(-1.9, s * 1.992, 3.29, mul(n, s)), 2.2, 0.31, q);
+            }
+            for (x, out) in [(-3.95f32, back), (-3.85, e.d)] {
+                signs::words(&mut m.letters, g, &f(x, 0.0, 2.76, out), 0.30f32.min(0.36 / g.width(&q.no, 0).max(0.3)), &q.no, lit(WHITE));
+            }
+            [-3.805, 1.725]
+        }
+        'C' => {
+            exit_band(m, g, &f(-4.572, 0.0, 3.12, back), 1.42, 0.30, q);
+            for s in [-1.0f32, 1.0] {
+                exit_band(m, g, &f(-2.6, s * 2.122, 3.12, mul(n, s)), 1.32, 0.30, q);
+            }
+            [-3.507, 1.66]
+        }
+        'V' => {
+            signs::words(&mut m.letters, g, &f(-3.625, 0.0, 3.29, back), 0.20, &format!("{} 출입구", q.no), lit(ORANGE));
+            signs::words(&mut m.letters, g, &f(-3.625, 0.0, 3.155, back), 0.065, "Entrance", lit(ORANGE));
+            [-3.527, 1.62]
+        }
+        'F' => {
+            exit_band(m, g, &f(-2.66, 0.0, 2.75, back), 1.22, 0.30, q);
+            [-3.617, 2.02]
+        }
+        _ => {
+            let k = ink([0; 3], BLACK);
+            for (i, ch) in "지하철입구".chars().enumerate() {
+                signs::words(&mut m.letters, g, &f(-3.594, -1.64, 1.02 - i as f32 * 0.135, back), 0.12, &ch.to_string(), signs::Ink { font: 1, ..k });
+            }
+            [-3.617, 1.64]
+        }
+    };
+    // 휠체어 그림과 편의시설 안내
+    let p = f(post[0], post[1], 1.08, back);
+    let k = ink([222, 226, 230], WHITE);
+    signs::strip(&mut m.signs, &p.shift(-0.012, 0.070, 0.0), [0.010, 0.030], 0.002, &k);
+    signs::strip(&mut m.signs, &p.shift(0.020, 0.030, 0.0), [0.034, 0.008], 0.002, &k);
+    signs::strip(&mut m.signs, &p.shift(0.050, 0.000, 0.0), [0.008, 0.032], 0.002, &k);
+    signs::disc(&mut m.signs, &p.shift(-0.012, 0.118, 0.0), 0.017, 0.003, &k);
+    signs::disc(&mut m.signs, &p.shift(-0.004, -0.005, 0.0), 0.048, 0.002, &k);
+    signs::disc(&mut m.signs, &p.shift(-0.004, -0.005, 0.0), 0.036, 0.003, &ink([112, 118, 124], WHITE));
+    signs::words(&mut m.letters, g, &p.shift(0.0, -0.115, 0.004), 0.062, "편의시설", ink([0; 3], WHITE));
+    signs::words(&mut m.letters, g, &p.shift(0.0, -0.185, 0.004), 0.062, "이용안내", ink([0; 3], WHITE));
+    // 계단 끝에 걸린 띠
+    if e.hole {
+        exit_band(m, g, &f(HOLE[0] - 0.066, 0.0, -3.135 + 2.92, back), 1.2, 0.30, q);
+    }
+}
+/// 역 이름 기둥: 청록 판이나 짙은 사각 기둥. 번호, 이름, 노선 동그라미.
+fn exit_pole(m: &mut PropMesh, g: &Glyphs, q: &Place, at: V2, y: f32, d: V2, kind: char) {
+    // 유리 상자 출입구가 있는 역(신촌, 동대문, 아현)은 사진에서 모두 짙은 사각 기둥이다
+    let mast = if kind == 'G' { q.name != "종각" } else { q.lines.contains(['5', '7', '9']) && hash(&q.name) % 2 == 0 };
+    m.put(if mast { "exit_mast" } else { "exit_sign" }, [at[0], y, at[1]], d);
+    let n = right(d);
+    let sides: &[(V2, f32)] = if mast { &[(d, 0.186), (mul(d, -1.0), 0.186), (n, 0.186), (mul(n, -1.0), 0.186)] } else { &[(d, 0.099), (mul(d, -1.0), 0.099)] };
+    let lit = |c: u8| signs::Ink { glow: signs::PANEL, ..ink([0; 3], c) };
+    let (top, no, name, end, half) = if mast { (3.37, 3.14, 2.78, 1.62, 0.15) } else { (3.90, 3.56, 3.34, 2.50, 0.20) };
+    for (out, o) in sides {
+        let f = |h: f32, u: f32| face(add(at, mul(*out, *o)), y + h, *out).shift(u, 0.0, 0.0);
+        signs::words(&mut m.letters, g, &f(top, 0.0), if mast { 0.12 } else { 0.22 }, "M", signs::Ink { font: 1, ..ink([0; 3], BLACK) });
+        signs::words(&mut m.letters, g, &f(no, 0.0), 0.24f32.min(half * 1.8 / g.width(&q.no, 0).max(0.3)), &q.no, lit(YELLOW));
+        signs::words(&mut m.letters, g, &f(no - 0.165, 0.0), 0.062, "출입구", lit(YELLOW));
+        // 이름은 세로로, 그 아래 영어와 노선
+        let small: Vec<&str> = [q.more(0), q.more(1), q.more(2)].into_iter().filter(|s| !s.is_empty()).collect();
+        let list = codes(q);
+        let foot = small.len() as f32 * 0.055 + 0.04;
+        let k = q.name.chars().count().max(1) as f32;
+        let em = ((name - end - foot) / k / 1.06).min(half * 1.25);
+        for (i, ch) in q.name.chars().enumerate() {
+            signs::words(&mut m.letters, g, &f(name - (i as f32 + 0.5) * em * 1.06, 0.0), em, &ch.to_string(), lit(WHITE));
+        }
+        let under = name - k * em * 1.06 - 0.05;
+        for (i, s) in small.iter().enumerate() {
+            signs::words(&mut m.letters, g, &f(under - i as f32 * 0.055, 0.0), 0.05f32.min(half * 1.8 / g.width(s, 0).max(0.3)), s, lit(WHITE));
+        }
+        for (i, c) in list.iter().take(3).enumerate() {
+            badge(m, g, &f(end - 0.10 - i as f32 * 0.19, 0.0), 0.085, c);
+        }
+    }
+}
+
 /// 자리가 정해진 것들: 출입구, 정류장, 신호등, 건널목, 표지판.
 pub fn fixed(c: &Ctx, m: &mut PropMesh) {
     crate::hero::scene(c, m);
     let g = &c.w.glyphs;
     for e in &c.t.exits {
         let q = &e.place;
-        let sign = if e.hole { local(e.p, e.d, -4.0, -1.95) } else { e.p };
-        let mouth = local(e.p, e.d, -HOLE[0], 0.0);
-        let y = c.y(mouth) + WALK_LIFT;
+        let (kind, tile) = e.look();
+        let covered = kind != 'O';
+        let sign = if e.hole { local(e.p, e.d, if covered { -5.3 } else { -4.3 }, if covered { -2.35 } else { -2.15 }) } else { e.p };
         if e.hole {
-            m.put(if e.roof { "exit_r" } else { "exit" }, [e.p[0], y, e.p[1]], e.d);
-            for x in [-3.5f32, -1.2, 1.2, 3.4] {
-                c.take(local(e.p, e.d, x, 0.0), 2.3);
+            let y = c.y(local(e.p, e.d, -HOLE[0], 0.0)) + WALK_LIFT;
+            m.put(&format!("exit_{kind}{tile}"), [e.p[0], y, e.p[1]], e.d);
+            for x in [-3.5f32, -1.2, 1.2, 3.4, 5.8] {
+                if x < 5.0 || kind == 'G' {
+                    c.take(local(e.p, e.d, x, 0.0), 2.3);
+                }
             }
-            if e.roof {
-                let f = face(local(e.p, e.d, -3.62, 0.0), y + 2.77, mul(e.d, -1.0));
-                signs::letters(&mut m.letters, g, f, 0.20, &format!("{}역 {}", q.name, q.no), ink([0; 3], WHITE), 0.0, 1);
-            }
+            exit_text(m, g, e, kind, y);
         }
         if !open(c.t, sign) {
             continue;
         }
         let y = c.y(sign) + WALK_LIFT;
         let d = if e.hole { e.d } else { [1.0, 0.0] };
-        m.put("exit_sign", [sign[0], y, sign[1]], d);
         c.take(sign, 1.0);
-        for a in [150.0f32, 270.0, 30.0] {
-            let (s, k) = a.to_radians().sin_cos();
-            let out = norm(add(mul(d, k), mul(right(d), -s)));
-            let f = |h: f32, o: f32| face(add(sign, mul(out, 0.105 + o)), y + h, out);
-            let big = if q.no.len() > 2 { 0.17 } else { 0.27 };
-            signs::letters(&mut m.letters, g, f(2.80, 0.0), big, &q.no, ink([0; 3], YELLOW), 0.0, 1);
-            signs::letters(&mut m.letters, g, f(2.595, 0.0), 0.066, "번 출구", ink([0; 3], WHITE), 0.0, 1);
-            signs::letters(&mut m.letters, g, f(3.30, 0.0), 0.115, "지하철", ink([0; 3], BLACK), 0.0, 1);
-            let n = q.lines.chars().count();
-            for (i, l) in q.lines.chars().enumerate() {
-                let r = [out[1], -out[0]];
-                let k = add(add(sign, mul(out, 0.152)), mul(r, (i as f32 - (n as f32 - 1.0) * 0.5) * 0.15));
-                signs::plate(&mut m.signs, g, signs::Face { at: [k[0], y + 3.13, k[1]], right: r, out }, 0.13, 0.13, 0.006, 0.12, &l.to_string(), ink(line_color(l), WHITE));
-            }
-            let n = q.name.chars().count().max(1) as f32;
-            let em = (1.12 / n / 1.12).min(0.20);
-            for (i, ch) in q.name.chars().enumerate() {
-                signs::letters(&mut m.letters, g, f(2.46 - (i as f32 + 0.5) * em * 1.12, 0.0), em, &ch.to_string(), ink([0; 3], WHITE), 0.0, 1);
-            }
-        }
+        exit_pole(m, g, q, sign, y, d, kind);
     }
     for s in &c.t.stops {
         let n = right(s.d);
         let front = mul(n, -1.0);
-        let y = c.y(s.p) + if s.form == Form::Median { 0.03 } else { WALK_LIFT };
+        if let Some(v) = s.slab {
+            island(c, m, s, v);
+        }
+        let y = c.y(s.p) + if s.slab.is_some() { SLAB + ROAD_LIFT } else if s.form == Form::Median { 0.03 } else { WALK_LIFT };
         let at = [s.p[0], y, s.p[1]];
         let (id, h) = match s.form {
             Form::Pole => ("", 0.0),

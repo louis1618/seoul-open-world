@@ -342,9 +342,9 @@ impl World {
         let mut places: std::collections::HashMap<(i32, i32), Vec<_>> = Default::default();
         for l in String::from_utf8_lossy(&inflate(&rd("stops.tsv.z")?)?).lines() {
             let v: Vec<&str> = l.split('\t').collect();
-            let [k, x, z, name, no, lines] = v[..] else { continue };
+            let [k, x, z, name, no, lines, ref more @ ..] = v[..] else { continue };
             let (Ok(x), Ok(z)) = (x.parse::<f32>(), z.parse::<f32>()) else { continue };
-            places.entry(((x / TILE).floor() as i32, (z / TILE).floor() as i32)).or_default().push(crate::street::Place { exit: k == "E", at: [x, z], name: name.into(), no: no.into(), lines: lines.into() });
+            places.entry(((x / TILE).floor() as i32, (z / TILE).floor() as i32)).or_default().push(crate::street::Place { exit: k == "E", at: [x, z], name: name.into(), no: no.into(), lines: lines.into(), more: more.iter().map(|s| s.to_string()).collect() });
         }
         let mut walls: std::collections::HashMap<(i32, i32), Vec<Fence>> = Default::default();
         for l in String::from_utf8_lossy(&inflate(&rd("walls.tsv.z")?)?).lines() {

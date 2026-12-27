@@ -26,7 +26,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let tone = select(select(vec3(0.250, 0.225, 0.195), vec3(0.150, 0.115, 0.100), kind == 1), select(vec3(0.235, 0.215, 0.190), vec3(0.225, 0.120, 0.078), pine), kind >= 2);
         let c2 = tone * (0.72 + 0.5 * n2) * (1.0 - 0.62 * crack) * mix(0.75, 1.0, smoothstep(0.0, 1.2, wp.y - 0.0)) * (1.0 - 0.38 * w.wet); let g = vec2(dpdx(crack), dpdy(crack));
         s = surf(c2, 0.92, normalize(N0 + vec3(-N0.z, 0.0, N0.x) * (vnoise(q * 2.0 + vec2(0.25, 0.0) + gp.yx * 0.5) - n1) * 2.2 * fade)); s.refl = 0.25; s.occ = 0.85;
-        s.glow = c2 * street_glow(w, 3.0) * 0.55 * select(1.0, 0.04, fract(vin.color.r * 4.0) > 0.5);
+        s.glow = vec3(0.0); s.base *= mix(1.0, 0.50, w.night * step(0.5, w.lamps));
         return shade(vin, front, weather(s, w, gp, up * 0.2, -1.0, N0));
     }
     // 밤: 잎은 등을 마주 본 아래쪽만 은은하게 받는다 (스스로 빛나 보이지 않게)
@@ -35,6 +35,6 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     s = weather(s, w, gp, up * 0.75, -1.0, N); s.rough = max(s.rough, 0.68);
     var q = pbr_input_from_standard_material(vin, front);
     q.material.base_color = vec4(s.base, 1.0); q.material.perceptual_roughness = s.rough; q.material.metallic = 0.0; q.material.reflectance = vec3(0.17);
-    q.material.emissive = vec4(s.glow, 1.0); q.material.diffuse_transmission = 0.32; q.N = N; q.specular_occlusion = 0.4;
+    q.material.emissive = vec4(s.glow, 1.0); q.material.diffuse_transmission = select(0.0, 0.36, fx(5u) && !bark); q.N = N; q.specular_occlusion = 0.4;
     return finish(q, vin, w, s.occ);
 }

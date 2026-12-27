@@ -41,13 +41,15 @@ class Part:
                 A, B = np.meshgrid(a, b, indexing="ij"); P = np.zeros(A.shape+(3,)); P[..., u] = A; P[..., v] = B; P[..., ax] = sg*h[ax]
                 if r > 0:
                     q = np.clip(P, -(h-r), h-r); d = P-q; L = np.linalg.norm(d, axis=-1, keepdims=True); P = q+d/np.maximum(L, 1e-9)*r
-                p.grid(P, mat, flip=sg > 0, smooth=50 if r > 0 else 10)
+                p.grid(P, mat, flip=sg < 0, smooth=50 if r > 0 else 10)
         s.add(p, M, c); return s
     def lathe(s, prof, mat, n=32, axis=0, c=(0, 0, 0), smooth=35, cap=False):
         """(축 위치, 반지름) 윤곽을 축 둘레로 돌린다. 바깥이 앞면이 되게 자동으로 맞춘다."""
         pr = np.asarray(prof, float); th = np.linspace(0, 2*np.pi, n+1); P = np.zeros((len(pr), n+1, 3)); u, v = (axis+1) % 3, (axis+2) % 3
         P[..., axis] = pr[:, :1]; P[..., u] = pr[:, 1:]*np.cos(th); P[..., v] = pr[:, 1:]*np.sin(th)
-        s.grid(P+np.asarray(c), mat, flip=False, smooth=smooth)
+        s.grid(P+np.asarray(c), mat, flip=True, smooth=smooth)
+        T = s.t[-1]; n_ = np.cross(T[:, 1]-T[:, 0], T[:, 2]-T[:, 0]); m_ = T.mean(1)-np.asarray(c); m_[:, axis] = 0; m_ /= np.linalg.norm(m_, axis=1, keepdims=True)+1e-9
+        if (n_*m_).sum() < -.15*np.linalg.norm(n_, axis=1).sum(): s.t[-1] = T[:, ::-1]; s.uv[-1] = s.uv[-1][:, ::-1]
     def tube(s, pts, r, mat, n=8, smooth=60):
         pts = np.asarray(pts, float); r = np.broadcast_to(np.asarray(r, float), (len(pts),)); R = []
         d = np.gradient(pts, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True)+1e-12; up = np.array([0, 1, 0.]) if abs(d[0, 1]) < .9 else np.array([1., 0, 0])

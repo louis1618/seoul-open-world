@@ -38,6 +38,8 @@ struct CarView {
     was: Vec3,
     rider: Option<Entity>,
     tag: u32,
+    /// 광선에 비칠 모형의 색과 등화
+    coat: Option<Handle<StandardMaterial>>,
 }
 struct Folk {
     e: Entity,
@@ -150,7 +152,7 @@ fn live(time: Res<Time>, map: Res<Map>, roads: Res<Roads>, tiles: Res<Tiles>, co
     let low = (1.0 - (agl - 160.0) / 260.0).clamp(0.0, 1.0);
     let h = clim.hour;
     let flow = if !(5.5..23.5).contains(&h) { 0.42 } else if (7.0..9.5).contains(&h) || (17.0..20.0).contains(&h) { 1.0 } else { 0.78 };
-    town.traffic.want = (300.0 * flow * low * town.amount) as usize;
+    town.traffic.want = (380.0 * flow * low * town.amount) as usize;
     let foot = (1.0 - (agl - 25.0) / 60.0).clamp(0.0, 1.0);
     town.crowd.want = (165.0 * foot * town.amount) as usize;
     let mut block = vec![];
@@ -329,7 +331,7 @@ fn paint(v: &Auto) -> u16 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<CamState>, models: Res<Models>, folks: Res<People>, st: Res<WorldState>, mut town: ResMut<Town>, mut tf: Query<&mut Transform, Without<Body>>, mut body: Query<&mut Body>, mut mesh: Query<(&mut Mesh3d, &mut MeshTag)>, mut last: Local<(bool, f32)>) {
+fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<CamState>, models: Res<Models>, folks: Res<People>, st: Res<WorldState>, mut town: ResMut<Town>, mut tf: Query<&mut Transform, Without<Body>>, mut body: Query<&mut Body>, mut mesh: Query<(&mut Mesh3d, &mut MeshTag)>, mut last: Local<(bool, f32)>, mut plain: ResMut<Assets<StandardMaterial>>) {
     let town = &mut *town;
     let lit = st.lamps > 0.05 || st.rain > 0.4;
     // 한순간에 모두 켜지지 않고 차마다 조금씩 다르게
@@ -361,7 +363,13 @@ fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
         let base = Transform::from_translation(o.local(c.pos.as_dvec3())).with_rotation(Quat::from_rotation_y(-c.yaw) * Quat::from_rotation_x(c.pitch));
         let v = cars.entry(c.id).or_insert_with(|| {
             let e = commands.spawn((Mesh3d(default()), models.body.clone(), MeshTag::new(tag), base)).id();
-            CarView { e, lod: 9, wheels: vec![], roll: 0.0, was: c.pos, rider: None, tag }
+            let n = model(c.kind);
+            let coat = models.beams.get(&format!("{n}_low")).or(models.beams.get(n)).map(|m| {
+                let coat = plain.add(crate::rays::coat(&look));
+                commands.spawn((crate::rays::Shape(m.clone(), coat.clone()), Transform::default(), ChildOf(e)));
+                coat
+            });
+            CarView { e, lod: 9, wheels: vec![], roll: 0.0, was: c.pos, rider: None, tag, coat }
         });
         if v.lod != lod {
             v.lod = lod;
@@ -381,6 +389,9 @@ fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
         } else if v.tag != tag && let Ok((_, mut t)) = mesh.get_mut(v.e) {
             v.tag = tag;
             *t = MeshTag::new(tag);
+            if let Some(h) = &v.coat {
+                let _ = plain.insert(h, crate::rays::coat(&look));
+            }
         }
         if let Ok(mut t) = tf.get_mut(v.e) {
             *t = base;

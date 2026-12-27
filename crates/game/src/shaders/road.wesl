@@ -54,8 +54,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let t = gp * 0.33; let b = bump(0, t);
     let old = fbm(gp * 0.045); let big = m <= 4 || m == 11;
     // 볕에 바랜 아스팔트: 사진 속 큰길은 검정보다 옅은 잿빛에 가깝다
-    var c = vec3(0.132, 0.134, 0.138) * mix(vec3(1.0), mix(tex(0, t), tex(15, gp * 0.21), 0.35), 0.8) * (0.74 + 0.52 * old);
-    if m == 9 { // 걷는 길: 두 가지 색 블록을 띠로 깐다
+    var c = vec3(0.136, 0.137, 0.138) * mix(vec3(1.0), mix(tex(0, t), tex(15, gp * 0.21), 0.35), 0.8) * (0.74 + 0.52 * old);
+    if m == 9 || (fl & 64u) != 0u { // 걷는 길: 두 가지 색 블록을 띠로 깐다
         let e9 = half - abs(x); let f = pave(vec2(y, x), vec2(0.6, 0.3)); let edge = stripe(e9, 0.28, 0.58, fx) + band(y / 9.0, 0.0, 0.034, fy / 9.0) * step(0.58, e9); let curb = stripe(e9, -0.1, 0.16, fx);
         let c9 = mix(f.c * mix(vec3(1.0), vec3(0.50, 0.50, 0.51), clamp(edge, 0.0, 1.0)), vec3(0.40, 0.392, 0.375) * (0.8 + 0.3 * fbm(gp * 0.7)), curb);
         var s9 = surf(c9, f.rough, ground_normal(N, f.n, 1.0)); s9.glow = c9 * street_glow(w, 0.0) * 1.3;
@@ -163,7 +163,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let k = k0 + f32(i); let side = select(select(-1.0, 1.0, fract(k * 0.5) < 0.25), 1.0, oneway);
             let d = vec2(x - side * (half - 1.4), y - 11.2 - k * 32.0); let r = dot(d, d) / 75.0; g += 1.0 / ((1.0 + r) * (1.0 + r));
         }
-        s.glow += s.base * SODIUM * w.lamps * (1.0 + 14.0 * g) * mix(1.0, 3.2, smoothstep(150.0, 900.0, dist));
+        // 가까이는 빛 지도(town_light)가 실제 등 자리대로 비추므로 멀리서만 그린다
+        s.glow += s.base * SODIUM * w.lamps * (1.0 + 14.0 * g * smoothstep(360.0, 500.0, dist)) * mix(1.0, 3.2, smoothstep(150.0, 900.0, dist));
     } else if m != 11 && m != 10 && m != 8 { s.glow += s.base * street_glow(w, 0.0) * select(0.7, 1.3, m == 15); }
     // 멀리 있는 큰길의 차들: 가까워지면 실제 교통으로 바뀐다
     if m <= 4 && lanes >= 1.0 && dist > 420.0 && w.snow < 2.0 {

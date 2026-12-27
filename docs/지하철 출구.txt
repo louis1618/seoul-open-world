@@ -1,0 +1,673 @@
+지하철 출구
+
+
+출구의 모양과 표지는 실제 사진을 보고 다섯 갈래(화강석 유리 상자, 알루미늄 지붕, 둥근 유리 지붕, 계단을 따라 기운 유리 틀,
+지붕 없는 돌난간)로 만들었습니다. 역마다 맞는 갈래를 골라 역 이름, 영어·한자·가나, 노선, 번호를 넣었습니다.
+
+게임에 세운 출구 1684곳 가운데
+- 그 출구의 사진을 보고 만든 곳: 154곳
+- 같은 역 다른 출구의 사진에 맞춘 곳: 467곳
+- 사진을 구하지 못해 같은 노선에서 흔한 모양으로 세운 곳: 1063곳
+- 계단까지 내려가는 곳은 1494곳이고, 보도가 좁은 190곳에는 역 이름 기둥만 세웠습니다.
+- 건물 안으로 들어가는 출구처럼 길에 자리가 없는 곳은 세우지 않았습니다.
+
+
+그 출구의 사진을 본 역 (괄호 안은 출구 번호)
+
+가락시장(1), 강동구청(2), 강변(2), 개롱(3), 경찰병원(1), 공릉(2), 
+광나루(1), 광화문(7·8), 광흥창(2), 교대(12), 구산(2), 구의(1·4), 
+구파발(2·3), 금호(4), 길음(5·6), 김포공항(3), 까치산(3), 남부터미널(1), 
+남성(3), 내방(3), 노원(1), 녹번(4·5), 녹사평(1), 논현(6), 당산(5), 
+대청(4), 대치(5), 동대문(7), 동묘앞(1·7·9), 동작(5), 목동(4), 
+무악재(1·2), 문래(3·4), 문정(1·2), 미아(1), 반포(6), 발산(1), 
+버티고개(2), 보라매(8), 보문(3), 봉천(4), 봉화산(4·5), 사가정(2), 
+사당(3), 삼각지(1·2·13·14), 삼성(6), 삼성중앙(3), 상도(3), 
+상수(1·2·3), 상왕십리(1), 새절(3), 서울(11·12), 서울대입구(7), 
+서초(3·4), 성수(1), 성신여대입구(2), 송정(1·2), 송파(1), 수락산(2), 
+수유(7·8), 시청(1·1·8·9), 신금호(3), 신길(3), 신당(3·10), 신사(3), 
+신설동(6), 신정(1), 신촌(1·1·2·2·3·4), 아차산(4), 아현(1), 안국(1), 
+안암(1), 암사(4), 약수(3·4), 양재(11·12), 양평(1·2), 여의나루(4), 
+역삼(4·5·7·8), 영등포구청(1·2), 영등포시장(2), 오금(4·6), 
+올림픽공원(1·2), 용두(1·2), 용마산(3), 을지로3가(12), 을지로4가(4), 
+을지로입구(7·8), 응암(3), 이촌(5), 이태원(1), 일원(1·6), 잠실새내(1·1), 
+잠원(4), 장승배기(5), 종각(5·6·7·8·9·10), 종로3가(10), 청담(10), 
+충무로(3), 충정로(4·10), 하계(2), 한강진(2·3), 혜화(1·2), 
+화랑대(6·7)
+
+
+사진을 구하지 못한 역 (흔한 모양으로 세웠으니 실제와 다를 수 있습니다)
+
+4.19민주묘지, 가산디지털단지, 가양, 가오리, 가좌, 가천대, 갈매, 강남, 강남구청, 
+강동, 강매, 강일, 개봉, 개포동, 개화, 개화산, 건대입구, 경마공원, 경복궁, 고덕, 
+고려대, 고속터미널, 고촌, 곡산, 공덕, 공항시장, 과천, 관악산, 광명사거리, 광운대, 
+구로, 구로디지털단지, 구룡, 구리, 구반포, 구일, 국회의사당, 군자, 굽은다리, 금천구청, 
+까치울, 남구로, 남영, 남위례, 남태령, 남한산성입구, 노들, 노량진, 녹천, 능곡, 다산, 
+단대오거리, 답십리, 당곡, 대곡, 대공원, 대림, 대모산입구, 대방, 대흥, 도곡, 도림천, 
+도봉, 도봉산, 독립문, 독바위, 독산, 돌곶이, 동구릉, 동대문역사문화공원, 동대입구, 
+둔촌동, 둔촌오륜, 등촌, 디지털미디어시티, 뚝섬, 마곡나루, 마두, 마장, 마천, 마포, 
+마포구청, 망우, 망월사, 매봉, 면목, 명동, 모란, 몽촌토성, 미아사거리, 방배, 방이, 
+방학, 방화, 백마, 백석, 별내, 별내별가람, 보라매공원, 보라매병원, 복정, 봉은사, 부천, 
+부천시청, 부천종합운동장, 북한산보국문, 북한산우이, 불광, 불암산, 사릉, 사평, 산성, 
+삼송, 삼양사거리, 삼전, 상계, 상봉, 상월곡, 상일동, 샛강, 서강대, 서대문, 서빙고, 
+서울대벤처타운, 서울숲, 서원, 석계, 석수, 석촌, 석촌고분, 선릉, 선바위, 선유도, 
+선정릉, 소사, 소새울, 솔밭공원, 솔샘, 송파나루, 수색, 수서, 수진, 숙대입구, 
+숭실대입구, 시흥대야, 신내, 신논현, 신답, 신대방삼거리, 신도림, 신림, 신목동, 신반포, 
+신방화, 신용산, 신이문, 신중동, 신흥, 암사역사공원, 압구정로데오, 애오개, 양원, 
+양재시민의숲, 양천구청, 양천향교, 어린이대공원, 언주, 여의도, 역곡, 역촌, 연신내, 염창, 
+영등포, 오류동, 오목교, 옥수, 온수, 왕십리, 외대앞, 용답, 용산, 우장산, 원당, 원종, 
+원흥, 월계, 월곡, 월드컵경기장, 을지로6가.국립중앙의료원, 응봉, 이수, 일산, 자양, 
+잠실, 잠실나루, 장암, 장자호수공원, 장지, 장한평, 정발산, 정부과천청사, 제기동, 
+종합운동장, 주엽, 중계, 중곡, 중동, 중랑, 중앙보훈병원, 중화, 증미, 증산, 창동, 
+천왕, 천호, 철산, 청계산입구, 청구, 청량리, 춘의, 탄현, 태평, 퇴계원, 풍산, 학동, 
+학여울, 한국공항대, 한국항공대, 한성대입구, 한성백제, 한양대, 한티, 행당, 행신, 
+홍대입구, 홍제, 화계, 화곡, 화정, 회기, 회현, 효창공원앞, 흑석
+
+
+본 사진 (모두 위키미디어 공용, 게임에는 들어 있지 않습니다)
+
+1. A subway exit.jpg
+   Hyunejoon, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:A_subway_exit.jpg
+2. HYU subway exit 2 and college of international studies.jpg
+   Modamoda, CC BY-SA 3.0
+   https://commons.wikimedia.org/wiki/File:HYU_subway_exit_2_and_college_of_international_studies.jpg
+3. Mullae Station Exit 3.JPG
+   Jpbarrass at English Wikipedia, Public domain
+   https://commons.wikimedia.org/wiki/File:Mullae_Station_Exit_3.JPG
+4. Mullae Station Exit 4.JPG
+   Jpbarrass at English Wikipedia, Public domain
+   https://commons.wikimedia.org/wiki/File:Mullae_Station_Exit_4.JPG
+5. Seoul 431 Dongjak Exit 2.jpg
+   Banwol, CC BY-SA 3.0
+   https://commons.wikimedia.org/wiki/File:Seoul_431_Dongjak_Exit_2.jpg
+6. Seoul 920 Dongjak Exit 5.jpg
+   Banwol, CC BY-SA 3.0
+   https://commons.wikimedia.org/wiki/File:Seoul_920_Dongjak_Exit_5.jpg
+7. Seoul Subway Line 2 and 6 Sindang Station Exit 8.jpg
+   阿貴, GFDL
+   https://commons.wikimedia.org/wiki/File:Seoul_Subway_Line_2_and_6_Sindang_Station_Exit_8.jpg
+8. Seoul subway Hyehwa Station Exit 01.jpg
+   ko:User:Jolly6656, Public domain
+   https://commons.wikimedia.org/wiki/File:Seoul_subway_Hyehwa_Station_Exit_01.jpg
+9. Seoul subway national police hospital station exit 1.JPG
+   Sim1992, CC BY-SA 3.0
+   https://commons.wikimedia.org/wiki/File:Seoul_subway_national_police_hospital_station_exit_1.JPG
+10. Seoul-metro-129-Jongno-5ga-station-entrance-03-20181122-114856.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-129-Jongno-5ga-station-entrance-03-20181122-114856.jpg
+11. Seoul-metro-131-Jonggak-station-entrance-05-20181125-172406.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-131-Jonggak-station-entrance-05-20181125-172406.jpg
+12. Seoul-metro-131-Jonggak-station-entrance-06-20181125-172258.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-131-Jonggak-station-entrance-06-20181125-172258.jpg
+13. Seoul-metro-202-Euljiro-1ga-station-entrance-7-20181122-080052.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-202-Euljiro-1ga-station-entrance-7-20181122-080052.jpg
+14. Seoul-metro-202-Euljiro-1ga-station-entrance-8-20181122-075932.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-202-Euljiro-1ga-station-entrance-8-20181122-075932.jpg
+15. Seoul-metro-207-Sangwangsimni-station-entrance-1-20181122-091800.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-207-Sangwangsimni-station-entrance-1-20181122-091800.jpg
+16. Seoul-metro-209-Hanyang-university-station-entrance-4-20180916-095428.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-209-Hanyang-university-station-entrance-4-20180916-095428.jpg
+17. Seoul-metro-211-1-Yongdap-station-entrance-1-20181122-102304.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-211-1-Yongdap-station-entrance-1-20181122-102304.jpg
+18. Seoul-metro-211-2-Sindap-station-entrance-20181122-103808.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-211-2-Sindap-station-entrance-20181122-103808.jpg
+19. Seoul-metro-211-3-Yongdu-station-entrance-1-20181122-110244.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-211-3-Yongdu-station-entrance-1-20181122-110244.jpg
+20. Seoul-metro-211-3-Yongdu-station-entrance-2-20181122-110108.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-211-3-Yongdu-station-entrance-2-20181122-110108.jpg
+21. Seoul-metro-211-Seongsu-station-entrance-1-20181123-082900.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-211-Seongsu-station-entrance-1-20181123-082900.jpg
+22. Seoul-metro-213-Guui-station-entrance-1-20181122-095634.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-213-Guui-station-entrance-1-20181122-095634.jpg
+23. Seoul-metro-213-Guui-station-entrance-4-20181122-095312.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-213-Guui-station-entrance-4-20181122-095312.jpg
+24. Seoul-metro-214-Gangbyeon-station-entrance-2-20181121-164256.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-214-Gangbyeon-station-entrance-2-20181121-164256.jpg
+25. Seoul-metro-215-Jamsillaru-station-entrance-2-20181121-162956.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-215-Jamsillaru-station-entrance-2-20181121-162956.jpg
+26. Seoul-metro-215-Jamsillaru-station-entrance-4-20181121-162756.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-215-Jamsillaru-station-entrance-4-20181121-162756.jpg
+27. Seoul-metro-217-Jamsilsaenae-station-entrance-1-20181121-160530.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-217-Jamsilsaenae-station-entrance-1-20181121-160530.jpg
+28. Seoul-metro-219-Samseong-station-entrance-6-20180916-091716.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-219-Samseong-station-entrance-6-20180916-091716.jpg
+29. Seoul-metro-221-Yeoksam-station-entrance-4-20181121-150236.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-221-Yeoksam-station-entrance-4-20181121-150236.jpg
+30. Seoul-metro-221-Yeoksam-station-entrance-5-20181121-150456.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-221-Yeoksam-station-entrance-5-20181121-150456.jpg
+31. Seoul-metro-221-Yeoksam-station-entrance-7-20181121-150618.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-221-Yeoksam-station-entrance-7-20181121-150618.jpg
+32. Seoul-metro-221-Yeoksam-station-entrance-8-20181121-150716.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-221-Yeoksam-station-entrance-8-20181121-150716.jpg
+33. Seoul-metro-224-Seocho-station-entrance-3-20181121-141646.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-224-Seocho-station-entrance-3-20181121-141646.jpg
+34. Seoul-metro-224-Seocho-station-entrance-4-20181121-141346.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-224-Seocho-station-entrance-4-20181121-141346.jpg
+35. Seoul-metro-227-Nakseongdae-station-entrance-1-20181121-130206.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-227-Nakseongdae-station-entrance-1-20181121-130206.jpg
+36. Seoul-metro-228-Seoul-national-university-station-entrance-4-20181121-124856.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-228-Seoul-national-university-station-entrance-4-20181121-124856.jpg
+37. Seoul-metro-229-Bongcheon-station-entrance-4-20181121-123612.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-229-Bongcheon-station-entrance-4-20181121-123612.jpg
+38. Seoul-metro-231-Sindaebang-station-entrance-4-20181121-121610.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-231-Sindaebang-station-entrance-4-20181121-121610.jpg
+39. Seoul-metro-234-3-Sinjeongnegeori-station-entrance-3-20181121-103606.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-234-3-Sinjeongnegeori-station-entrance-3-20181121-103606.jpg
+40. Seoul-metro-235-Mullae-station-entrance-3-20181121-092844.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-235-Mullae-station-entrance-3-20181121-092844.jpg
+41. Seoul-metro-240-Sinchon-station-entrance-1-20181121-082044.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-240-Sinchon-station-entrance-1-20181121-082044.jpg
+42. Seoul-metro-240-Sinchon-station-entrance-2-20181121-082132.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-240-Sinchon-station-entrance-2-20181121-082132.jpg
+43. Seoul-metro-240-Sinchon-station-entrance-3-20181121-082156.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-240-Sinchon-station-entrance-3-20181121-082156.jpg
+44. Seoul-metro-240-Sinchon-station-entrance-4-20181121-082234.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-240-Sinchon-station-entrance-4-20181121-082234.jpg
+45. Seoul-metro-241-Ewha-womans-university-station-entrance-4-20181121-081014.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-241-Ewha-womans-university-station-entrance-4-20181121-081014.jpg
+46. Seoul-metro-242-Ahyeon-station-entrance-1-20181121-075504.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-242-Ahyeon-station-entrance-1-20181121-075504.jpg
+47. Seoul-metro-320-Gupabal-station-entrance-2-20191022-124400.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-320-Gupabal-station-entrance-2-20191022-124400.jpg
+48. Seoul-metro-320-Gupabal-station-entrance-3-20191022-124040.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-320-Gupabal-station-entrance-3-20191022-124040.jpg
+49. Seoul-metro-323-Nokbeon-station-entrance-4-20191022-130814.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-323-Nokbeon-station-entrance-4-20191022-130814.jpg
+50. Seoul-metro-323-Nokbeon-station-entrance-5-20191022-130700.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-323-Nokbeon-station-entrance-5-20191022-130700.jpg
+51. Seoul-metro-325-Muakjae-station-entrance-1-20191022-141758.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-325-Muakjae-station-entrance-1-20191022-141758.jpg
+52. Seoul-metro-325-Muakjae-station-entrance-2-20191022-141910.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-325-Muakjae-station-entrance-2-20191022-141910.jpg
+53. Seoul-metro-328-Anguk-station-entrance-1-20181126-081934.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-328-Anguk-station-entrance-1-20181126-081934.jpg
+54. Seoul-metro-328-Anguk-station-entrance-3-20181126-081446.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-328-Anguk-station-entrance-3-20181126-081446.jpg
+55. Seoul-metro-334-Geumho-station-entrance-4-20181125-092446.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-334-Geumho-station-entrance-4-20181125-092446.jpg
+56. Seoul-metro-335-Oksu-station-entrance-3-20181122-170102.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-335-Oksu-station-entrance-3-20181122-170102.jpg
+57. Seoul-metro-335-Oksu-station-entrance-6-20181122-170422.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-335-Oksu-station-entrance-6-20181122-170422.jpg
+58. Seoul-metro-336-Apgujeong-station-entrance-4-20181125-094348.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-336-Apgujeong-station-entrance-4-20181125-094348.jpg
+59. Seoul-metro-337-Sinsa-station-entrance-3-20181125-100156.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-337-Sinsa-station-entrance-3-20181125-100156.jpg
+60. Seoul-metro-337-Sinsa-station-entrance-4-20181125-095918.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-337-Sinsa-station-entrance-4-20181125-095918.jpg
+61. Seoul-metro-338-Jamwon-station-entrance-4-20181125-101444.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-338-Jamwon-station-entrance-4-20181125-101444.jpg
+62. Seoul-metro-341-Nambu-bus-terminal-station-entrance-5-20181125-103512.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-341-Nambu-bus-terminal-station-entrance-5-20181125-103512.jpg
+63. Seoul-metro-342-Yangjae-station-entrance-11-20181125-105934.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-342-Yangjae-station-entrance-11-20181125-105934.jpg
+64. Seoul-metro-342-Yangjae-station-entrance-12-20181125-105834.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-342-Yangjae-station-entrance-12-20181125-105834.jpg
+65. Seoul-metro-345-Daechi-station-entrance-5-20181123-152902.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-345-Daechi-station-entrance-5-20181123-152902.jpg
+66. Seoul-metro-345-Daechi-station-entrance-5-20181123-152916.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-345-Daechi-station-entrance-5-20181123-152916.jpg
+67. Seoul-metro-346-Hangnyeoul-station-entrance-1-20181123-152138.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-346-Hangnyeoul-station-entrance-1-20181123-152138.jpg
+68. Seoul-metro-347-Daecheong-station-entrance-3-20181123-155036.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-347-Daecheong-station-entrance-3-20181123-155036.jpg
+69. Seoul-metro-347-Daecheong-station-entrance-4-20181123-155202.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-347-Daecheong-station-entrance-4-20181123-155202.jpg
+70. Seoul-metro-348-Irwon-station-entrance-1-20181123-150448.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-348-Irwon-station-entrance-1-20181123-150448.jpg
+71. Seoul-metro-348-Irwon-station-entrance-6-20181123-150644.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-348-Irwon-station-entrance-6-20181123-150644.jpg
+72. Seoul-metro-413-Ssangmun-station-entrance-4-20181126-110834.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-413-Ssangmun-station-entrance-4-20181126-110834.jpg
+73. Seoul-metro-414-Suyu-station-entrance-7-20181126-105722.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-414-Suyu-station-entrance-7-20181126-105722.jpg
+74. Seoul-metro-414-Suyu-station-entrance-8-20181126-105614.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-414-Suyu-station-entrance-8-20181126-105614.jpg
+75. Seoul-metro-415-Mia-station-entrance-1-20181126-103904.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-415-Mia-station-entrance-1-20181126-103904.jpg
+76. Seoul-metro-415-Mia-station-entrance-7-20181126-104132.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-415-Mia-station-entrance-7-20181126-104132.jpg
+77. Seoul-metro-417-Gireum-station-entrance-05-20181126-101022.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-417-Gireum-station-entrance-05-20181126-101022.jpg
+78. Seoul-metro-417-Gireum-station-entrance-06-20181126-101110.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-417-Gireum-station-entrance-06-20181126-101110.jpg
+79. Seoul-metro-418-Sungshin-womens-university-station-entrance-2-20181126-095732.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-418-Sungshin-womens-university-station-entrance-2-20181126-095732.jpg
+80. Seoul-metro-420-Hyehwa-station-entrance-1-20181126-093500.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-420-Hyehwa-station-entrance-1-20181126-093500.jpg
+81. Seoul-metro-420-Hyehwa-station-entrance-2-20181126-093746.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-420-Hyehwa-station-entrance-2-20181126-093746.jpg
+82. Seoul-metro-430-Ichon-station-entrance-5-20191022-151744.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-430-Ichon-station-entrance-5-20191022-151744.jpg
+83. Seoul-metro-513-Songjeong-station-entrance-1-20180915-170942.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-513-Songjeong-station-entrance-1-20180915-170942.jpg
+84. Seoul-metro-513-Songjeong-station-entrance-2-20180915-170804.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-513-Songjeong-station-entrance-2-20180915-170804.jpg
+85. Seoul-metro-514-Magok-station-entrance-2-20180915-165726.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-514-Magok-station-entrance-2-20180915-165726.jpg
+86. Seoul-metro-515-Balsan-station-entrance-1-20180915-164746.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-515-Balsan-station-entrance-1-20180915-164746.jpg
+87. Seoul-metro-516-Ujangsan-station-entrance-3-20180915-163042.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-516-Ujangsan-station-entrance-3-20180915-163042.jpg
+88. Seoul-metro-519-Sinjeong-station-entrance-1-20180915-160058.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-519-Sinjeong-station-entrance-1-20180915-160058.jpg
+89. Seoul-metro-520-Mok-dong-station-entrance-4-20180915-154712.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-520-Mok-dong-station-entrance-4-20180915-154712.jpg
+90. Seoul-metro-522-Yangpyeong-station-entrance-1-20180915-153342.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-522-Yangpyeong-station-entrance-1-20180915-153342.jpg
+91. Seoul-metro-522-Yangpyeong-station-entrance-2-20180915-153254.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-522-Yangpyeong-station-entrance-2-20180915-153254.jpg
+92. Seoul-metro-524-Yeongdeungpo-market-station-entrance-4-20180915-150302.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-524-Yeongdeungpo-market-station-entrance-4-20180915-150302.jpg
+93. Seoul-metro-525-Singil-station-entrance-3-20180915-144328.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-525-Singil-station-entrance-3-20180915-144328.jpg
+94. Seoul-metro-527-Yeouinaru-station-entrance-4-20180915-141950.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-527-Yeouinaru-station-entrance-4-20180915-141950.jpg
+95. Seoul-metro-533-Gwanghwamun-station-entrance-8-20180915-125516.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-533-Gwanghwamun-station-entrance-8-20180915-125516.jpg
+96. Seoul-metro-538-Singeumho-station-entrance-3-20180914-075834.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-538-Singeumho-station-entrance-3-20180914-075834.jpg
+97. Seoul-metro-545-Achasan-station-entrance-4-20180914-111112.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-545-Achasan-station-entrance-4-20180914-111112.jpg
+98. Seoul-metro-546-Gwangnaru-station-entrance-1-20180914-112648.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-546-Gwangnaru-station-entrance-1-20180914-112648.jpg
+99. Seoul-metro-548-Gangdong-station-entrance-2-20180915-083420.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-548-Gangdong-station-entrance-2-20180915-083420.jpg
+100. Seoul-metro-551-Myeongil-station-entrance-3-20180914-122746.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-551-Myeongil-station-entrance-3-20180914-122746.jpg
+101. Seoul-metro-610-Eungam-station-entrance-3-20191022-102126.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-610-Eungam-station-entrance-3-20191022-102126.jpg
+102. Seoul-metro-615-Gusan-station-entrance-2-20191022-113934.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-615-Gusan-station-entrance-2-20191022-113934.jpg
+103. Seoul-metro-616-Saejeol-station-entrance-3-20191022-095518.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-616-Saejeol-station-entrance-3-20191022-095518.jpg
+104. Seoul-metro-621-Mangwon-station-entrance-2-20191022-083122.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-621-Mangwon-station-entrance-2-20191022-083122.jpg
+105. Seoul-metro-623-Sangsu-station-entrance-1-20191022-080026.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-623-Sangsu-station-entrance-1-20191022-080026.jpg
+106. Seoul-metro-623-Sangsu-station-entrance-2-20191022-075832.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-623-Sangsu-station-entrance-2-20191022-075832.jpg
+107. Seoul-metro-623-Sangsu-station-entrance-3-20191022-075652.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-623-Sangsu-station-entrance-3-20191022-075652.jpg
+108. Seoul-metro-624-Gwangheungchang-station-entrance-6-20191022-074558.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-624-Gwangheungchang-station-entrance-6-20191022-074558.jpg
+109. Seoul-metro-629-Noksapyeong-station-entrance-4-20181126-160944.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-629-Noksapyeong-station-entrance-4-20181126-160944.jpg
+110. Seoul-metro-630-Itaewon-station-entrance-1-20181126-155826.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-630-Itaewon-station-entrance-1-20181126-155826.jpg
+111. Seoul-metro-631-Hangangjin-station-entrance-2-20181126-162918.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-631-Hangangjin-station-entrance-2-20181126-162918.jpg
+112. Seoul-metro-631-Hangangjin-station-entrance-3-20181126-163040.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-631-Hangangjin-station-entrance-3-20181126-163040.jpg
+113. Seoul-metro-632-Beotigogae-station-entrance-2-20181125-161614.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-632-Beotigogae-station-entrance-2-20181125-161614.jpg
+114. Seoul-metro-637-Changsin-station-entrance-4-20181125-154930.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-637-Changsin-station-entrance-4-20181125-154930.jpg
+115. Seoul-metro-638-Bomun-station-entrance-3-20181125-164240.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-638-Bomun-station-entrance-3-20181125-164240.jpg
+116. Seoul-metro-638-Bomun-station-entrance-4-20181125-164332.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-638-Bomun-station-entrance-4-20181125-164332.jpg
+117. Seoul-metro-639-Anam-station-entrance-1-20181125-151542.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-639-Anam-station-entrance-1-20181125-151542.jpg
+118. Seoul-metro-646-Hwarangdae-station-entrance-6-20181125-134904.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-646-Hwarangdae-station-entrance-6-20181125-134904.jpg
+119. Seoul-metro-646-Hwarangdae-station-entrance-7-20181125-134532.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-646-Hwarangdae-station-entrance-7-20181125-134532.jpg
+120. Seoul-metro-647-Bonghwasan-station-entrance-4-20181125-135838.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-647-Bonghwasan-station-entrance-4-20181125-135838.jpg
+121. Seoul-metro-647-Bonghwasan-station-entrance-5-20181125-135642.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-647-Bonghwasan-station-entrance-5-20181125-135642.jpg
+122. Seoul-metro-711-Suraksan-station-entrance-2-20181122-132624.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-711-Suraksan-station-entrance-2-20181122-132624.jpg
+123. Seoul-metro-712-Madeul-station-entrance-7-20181122-134440.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-712-Madeul-station-entrance-7-20181122-134440.jpg
+124. Seoul-metro-712-Madeul-station-entrance-8-20181122-134622.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-712-Madeul-station-entrance-8-20181122-134622.jpg
+125. Seoul-metro-715-Hagye-station-entrance-2-20181122-143526.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-715-Hagye-station-entrance-2-20181122-143526.jpg
+126. Seoul-metro-716-Gongneung-station-entrance-2-20181122-145122.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-716-Gongneung-station-entrance-2-20181122-145122.jpg
+127. Seoul-metro-718-Meokgol-station-entrance-6-20181122-150352.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-718-Meokgol-station-entrance-6-20181122-150352.jpg
+128. Seoul-metro-722-Sagajeong-station-entrance-2-20181123-093122.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-722-Sagajeong-station-entrance-2-20181123-093122.jpg
+129. Seoul-metro-723-Yongmasan-station-entrance-3-20181123-095314.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-723-Yongmasan-station-entrance-3-20181123-095314.jpg
+130. Seoul-metro-729-Cheongdam-station-entrance-10-20181123-110100.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-729-Cheongdam-station-entrance-10-20181123-110100.jpg
+131. Seoul-metro-732-Nonhyeon-station-entrance-6-20181123-124102.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-732-Nonhyeon-station-entrance-6-20181123-124102.jpg
+132. Seoul-metro-733-Banpo-station-entrance-6-20181123-125546.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-733-Banpo-station-entrance-6-20181123-125546.jpg
+133. Seoul-metro-735-Naebang-station-entrance-3-20191022-164240.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-735-Naebang-station-entrance-3-20191022-164240.jpg
+134. Seoul-metro-737-Namseong-station-entrance-3-20191023-131712.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-737-Namseong-station-entrance-3-20191023-131712.jpg
+135. Seoul-metro-739-Sangdo-station-entrance-3-20191023-135948.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-739-Sangdo-station-entrance-3-20191023-135948.jpg
+136. Seoul-metro-740-Jangseungbaegi-station-entrance-5-20191023-143420.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-740-Jangseungbaegi-station-entrance-5-20191023-143420.jpg
+137. Seoul-metro-742-Boramae-station-entrance-8-20191023-150142.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-742-Boramae-station-entrance-8-20191023-150142.jpg
+138. Seoul-metro-743-Sinpung-station-entrance-5-20191023-152644.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-743-Sinpung-station-entrance-5-20191023-152644.jpg
+139. Seoul-metro-810-Amsa-station-entrance-4-20180914-134226.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-810-Amsa-station-entrance-4-20180914-134226.jpg
+140. Seoul-metro-812-Gangdong-gu-office-station-entrance-5-20181125-125502.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-812-Gangdong-gu-office-station-entrance-5-20181125-125502.jpg
+141. Seoul-metro-816-Songpa-station-entrance-1-20181125-113952.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-816-Songpa-station-entrance-1-20181125-113952.jpg
+142. Seoul-metro-818-Munjeong-station-entrance-1-20181124-161714.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-818-Munjeong-station-entrance-1-20181124-161714.jpg
+143. Seoul-metro-818-Munjeong-station-entrance-2-20181124-161546.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-818-Munjeong-station-entrance-2-20181124-161546.jpg
+144. Seoul-metro-Chungjeongno-station-entrance-04-20181121-073926.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Chungjeongno-station-entrance-04-20181121-073926.jpg
+145. Seoul-metro-Chungjeongno-station-entrance-10-20180915-133054.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Chungjeongno-station-entrance-10-20180915-133054.jpg
+146. Seoul-metro-Chungmuro-station-entrance-3-20181124-084012.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Chungmuro-station-entrance-3-20181124-084012.jpg
+147. Seoul-metro-Chungmuro-station-entrance-4-20181124-084248.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Chungmuro-station-entrance-4-20181124-084248.jpg
+148. Seoul-metro-City-hall-station-entrance-01-20181126-073624.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-City-hall-station-entrance-01-20181126-073624.jpg
+149. Seoul-metro-City-hall-station-entrance-08-20181126-073432.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-City-hall-station-entrance-08-20181126-073432.jpg
+150. Seoul-metro-City-hall-station-entrance-09-20181122-074448.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-City-hall-station-entrance-09-20181122-074448.jpg
+151. Seoul-metro-Dangsan-station-entrance-4-20181121-090356.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Dangsan-station-entrance-4-20181121-090356.jpg
+152. Seoul-metro-Dangsan-station-entrance-5-20181121-090530.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Dangsan-station-entrance-5-20181121-090530.jpg
+153. Seoul-metro-Dongdaemun-station-entrance-06-20181126-090724.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Dongdaemun-station-entrance-06-20181126-090724.jpg
+154. Seoul-metro-Dongdaemun-station-entrance-07-20181126-090832.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Dongdaemun-station-entrance-07-20181126-090832.jpg
+155. Seoul-metro-Dongmyo-station-entrance-01-20181125-170058.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Dongmyo-station-entrance-01-20181125-170058.jpg
+156. Seoul-metro-Dongmyo-station-entrance-07-20181125-165634.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Dongmyo-station-entrance-07-20181125-165634.jpg
+157. Seoul-metro-Dongmyo-station-entrance-09-20181125-165916.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Dongmyo-station-entrance-09-20181125-165916.jpg
+158. Seoul-metro-Euljiro-3ga-station-entrance-01-20181124-093340.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Euljiro-3ga-station-entrance-01-20181124-093340.jpg
+159. Seoul-metro-Euljiro-3ga-station-entrance-11-20181122-081750.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Euljiro-3ga-station-entrance-11-20181122-081750.jpg
+160. Seoul-metro-Euljiro-3ga-station-entrance-12-20181122-081600.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Euljiro-3ga-station-entrance-12-20181122-081600.jpg
+161. Seoul-metro-Euljiro-4ga-station-entrance-4-20180915-122056.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Euljiro-4ga-station-entrance-4-20180915-122056.jpg
+162. Seoul-metro-Express-bus-terminal-station-entrance-7-20181123-133052.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Express-bus-terminal-station-entrance-7-20181123-133052.jpg
+163. Seoul-metro-Garak-market-station-entrance-1-20181124-162720.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Garak-market-station-entrance-1-20181124-162720.jpg
+164. Seoul-metro-Gimpo-international-airport-station-entrance-3-20180913-170102.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Gimpo-international-airport-station-entrance-3-20180913-170102.jpg
+165. Seoul-metro-Hapjeong-station-entrance-2-20181121-084458.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Hapjeong-station-entrance-2-20181121-084458.jpg
+166. Seoul-metro-Jongno-3ga-station-entrance-10-20181126-075456.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Jongno-3ga-station-entrance-10-20181126-075456.jpg
+167. Seoul-metro-Kkachisan-station-entrance-2-20180915-173308.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Kkachisan-station-entrance-2-20180915-173308.jpg
+168. Seoul-metro-Kkachisan-station-entrance-3-20181121-105544.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Kkachisan-station-entrance-3-20181121-105544.jpg
+169. Seoul-metro-Nowon-station-entrance-01-20181126-112146.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Nowon-station-entrance-01-20181126-112146.jpg
+170. Seoul-metro-Ogeum-station-entrance-4-20180915-102128.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Ogeum-station-entrance-4-20180915-102128.jpg
+171. Seoul-metro-Ogeum-station-entrance-6-20181124-165206.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Ogeum-station-entrance-6-20181124-165206.jpg
+172. Seoul-metro-P550-Olympic-park-station-entrance-1-20180915-093908.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-P550-Olympic-park-station-entrance-1-20180915-093908.jpg
+173. Seoul-metro-P550-Olympic-park-station-entrance-2-20180915-094106.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-P550-Olympic-park-station-entrance-2-20180915-094106.jpg
+174. Seoul-metro-P551-Bangi-station-entrance-1-20180915-095508.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-P551-Bangi-station-entrance-1-20180915-095508.jpg
+175. Seoul-metro-P553-Gaerong-station-entrance-3-20180915-103206.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-P553-Gaerong-station-entrance-3-20180915-103206.jpg
+176. Seoul-metro-P554-Geoyeo-station-entrance-3-20180915-104834.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-P554-Geoyeo-station-entrance-3-20180915-104834.jpg
+177. Seoul-metro-Sadang-station-entrance-01-20181121-131842.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Sadang-station-entrance-01-20181121-131842.jpg
+178. Seoul-metro-Sadang-station-entrance-02-20181121-131722.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Sadang-station-entrance-02-20181121-131722.jpg
+179. Seoul-metro-Sadang-station-entrance-03-20181121-131556.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Sadang-station-entrance-03-20181121-131556.jpg
+180. Seoul-metro-Samgakji-station-entrance-01-20181126-154034.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Samgakji-station-entrance-01-20181126-154034.jpg
+181. Seoul-metro-Samgakji-station-entrance-02-20181126-153836.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Samgakji-station-entrance-02-20181126-153836.jpg
+182. Seoul-metro-Samgakji-station-entrance-13-20181126-154242.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Samgakji-station-entrance-13-20181126-154242.jpg
+183. Seoul-metro-Samgakji-station-entrance-14-20181126-154156.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Samgakji-station-entrance-14-20181126-154156.jpg
+184. Seoul-metro-Seoul-national-university-of-education-station-entrance-07-20181123-135546.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Seoul-national-university-of-education-station-entrance-07-20181123-135546.jpg
+185. Seoul-metro-Seoul-national-university-of-education-station-entrance-12-20181123-135218.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Seoul-national-university-of-education-station-entrance-12-20181123-135218.jpg
+186. Seoul-metro-Seoul-station-entrance-11-20181126-172256.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Seoul-station-entrance-11-20181126-172256.jpg
+187. Seoul-metro-Seoul-station-entrance-12-20181126-172012.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Seoul-station-entrance-12-20181126-172012.jpg
+188. Seoul-metro-Sindang-station-entrance-03-20181122-090304.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Sindang-station-entrance-03-20181122-090304.jpg
+189. Seoul-metro-Sindang-station-entrance-10-20181125-090300.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Sindang-station-entrance-10-20181125-090300.jpg
+190. Seoul-metro-Sindang-station-entrance-11-20181125-090216.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Sindang-station-entrance-11-20181125-090216.jpg
+191. Seoul-metro-Sindorim-station-entrance-1-20181121-093808.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Sindorim-station-entrance-1-20181121-093808.jpg
+192. Seoul-metro-Sinseol-dong-station-entrance-05-20181122-112634.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Sinseol-dong-station-entrance-05-20181122-112634.jpg
+193. Seoul-metro-Sinseol-dong-station-entrance-06-20181122-112324.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Sinseol-dong-station-entrance-06-20181122-112324.jpg
+194. Seoul-metro-Taereung-station-entrance-4-20180914-101424.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Taereung-station-entrance-4-20180914-101424.jpg
+195. Seoul-metro-Taereung-station-entrance-5-20180914-101540.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Taereung-station-entrance-5-20180914-101540.jpg
+196. Seoul-metro-Yaksu-station-entrance-03-20181125-083618.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Yaksu-station-entrance-03-20181125-083618.jpg
+197. Seoul-metro-Yaksu-station-entrance-04-20181125-084058.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Yaksu-station-entrance-04-20181125-084058.jpg
+198. Seoul-metro-Yeongdeungpo-gu-office-station-entrance-1-20180915-152028.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Yeongdeungpo-gu-office-station-entrance-1-20180915-152028.jpg
+199. Seoul-metro-Yeongdeungpo-gu-office-station-entrance-2-20181121-091420.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-Yeongdeungpo-gu-office-station-entrance-2-20181121-091420.jpg
+200. Seoul-metro-line-9-928-Samseong-jungang-station-entrance-3-20181124-110320.jpg
+   LERK, CC BY-SA 4.0
+   https://commons.wikimedia.org/wiki/File:Seoul-metro-line-9-928-Samseong-jungang-station-entrance-3-20181124-110320.jpg
+201. Sungshin Women's Univ. Station Exit 2 1.jpg
+   Udonhan1992, CC0
+   https://commons.wikimedia.org/wiki/File:Sungshin_Women%27s_Univ._Station_Exit_2_1.jpg
+202. Sungshin Women's Univ. Station Exit 2 Pole Sign 1.jpg
+   Udonhan1992, CC0
+   https://commons.wikimedia.org/wiki/File:Sungshin_Women%27s_Univ._Station_Exit_2_Pole_Sign_1.jpg

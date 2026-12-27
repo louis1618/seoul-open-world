@@ -402,7 +402,7 @@ def umbrella():
     p = Part(); p.tube([(0, -.04, 0), (0, .78, 0)], .007, ALLOY, 6); p.tube([(0, -.10, .0), (0, .05, 0)], .013, PLASTIC, 8); n = 8; R = .56; rows = []
     for a in np.linspace(0, 1, 7):
         th = np.linspace(0, 2*np.pi, n*2+1); k = 1-.07*(np.arange(n*2+1) % 2)*a; r = R*np.sin(a*1.12)/np.sin(1.12)*k; y = .80-.24*(1-np.cos(a*1.35))/(1-np.cos(1.35))-.02*(np.arange(n*2+1) % 2 == 0)*a**3; rows.append(np.c_[r*np.cos(th), y, r*np.sin(th)])
-    P = np.array(rows); p.grid(P, PAINT, smooth=30); p.grid(P-[0, .004, 0], DARK, flip=True, smooth=30); return p
+    P = np.array(rows); p.grid(P, PAINT, flip=True, smooth=30); p.grid(P-[0, .004, 0], DARK, smooth=30); return p
 def phone():
     p = Part(); p.box((0, 0, 0), (.037, .078, .0045), GLOSS, .003); panel(p, [[-.034, -.074, .0048], [.034, -.074, .0048], [-.034, .074, .0048], [.034, .074, .0048]], SKINV, (0, 0, 1)); return p
 def tug():

@@ -4,7 +4,7 @@ use bevy::{
     anti_alias::taa::TemporalAntiAliasing,
     camera::{Exposure, Hdr},
     core_pipeline::tonemapping::Tonemapping,
-    light::{Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfigBuilder, DirectionalLightShadowMap, SunDisk, atmosphere::*},
+    light::{Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfigBuilder, DirectionalLightShadowMap, FogVolume, ShadowFilteringMethod, SunDisk, VolumetricLight, atmosphere::*},
     pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion},
     post_process::bloom::Bloom,
     prelude::*,
@@ -111,10 +111,11 @@ impl Plugin for SkyPlugin {
             .insert_resource(DirectionalLightShadowMap { size: 2048 })
             .insert_resource(GlobalAmbientLight::NONE)
             .insert_resource(ClearColor(Color::BLACK))
+            .init_resource::<Pupil>()
             .add_systems(Startup, setup)
             .add_systems(PostStartup, curtains)
-            .add_systems(Update, ((advance, light).chain(), lend_sky))
-            .add_systems(PostUpdate, follow.before(TransformSystems::Propagate));
+            .add_systems(Update, ((advance, adapt, light).chain(), lend_sky))
+            .add_systems(PostUpdate, (follow, mist).before(TransformSystems::Propagate));
     }
 }
 
@@ -137,21 +138,44 @@ fn setup(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>) {
         Sun,
         DirectionalLight { shadow_maps_enabled: true, contact_shadows_enabled: true, illuminance: light_consts::lux::RAW_SUNLIGHT, shadow_depth_bias: 0.04, shadow_normal_bias: 1.6, ..default() },
         SunDisk::EARTH,
+        VolumetricLight,
         CascadeShadowConfigBuilder { num_cascades: 4, minimum_distance: 0.3, maximum_distance: 900.0, first_cascade_far_bound: 16.0, overlap_proportion: 0.15 }.build(),
         Transform::default(),
     ));
+    commands.spawn((Mist, FogVolume { absorption: 0.0, scattering: 1.0, scattering_asymmetry: 0.62, light_intensity: 1.0, ..default() }, Transform::from_scale(MIST)));
 }
 
+/// 거리에 낀 옅은 물기와 먼지: 건물 사이로 든 햇살이 빛줄기로 보인다. 카메라를 따라다닌다.
+#[derive(Component)]
+struct Mist;
+/// 안개 상자의 한 변(m)
+const MIST: Vec3 = Vec3::new(700.0, 260.0, 700.0);
+fn mist(c: Res<Climate>, cam: Query<&Transform, (With<Camera3d>, With<AtmosphereSettings>, Without<Mist>)>, mut q: Query<(&mut Transform, &mut FogVolume, &mut Visibility), With<Mist>>) {
+    let Some(at) = cam.iter().next() else { return };
+    for (mut t, mut f, mut v) in &mut q {
+        t.translation = at.translation.with_y(MIST.y * 0.5 - 20.0);
+        // 해가 낮을수록 공기가 두꺼워 빛줄기가 짙다. 하늘을 날 때와 해가 진 뒤에는 그리지 않는다
+        let low = smooth(0.62, 0.10, c.sun);
+        let d = (0.00008 + 0.00030 * low) * (c.now[0] / 1.6).clamp(1.0, 5.0).sqrt() * (1.0 - 0.6 * c.now[1].clamp(0.0, 1.0));
+        f.density_factor = d;
+        v.set_if_neq(if c.sun > -0.02 && at.translation.y < 220.0 && fx() >> 7 & 1 == 1 { Visibility::Visible } else { Visibility::Hidden });
+    }
+}
+
+/// 낮과 밤의 빛 번짐 세기. 밤에는 간판 둘레가 뽀얗게 번진다.
+const BLOOM: [f32; 2] = [0.06, 0.17];
 /// 카메라에 붙일 화면 효과 묶음.
 pub fn view() -> impl Bundle {
     let f = |n: &str, d: f32| std::env::var(n).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
-    let tm = match std::env::var("SEOUL_TM").as_deref() { Ok("agx") => Tonemapping::AgX, Ok("tony") => Tonemapping::TonyMcMapface, Ok("neutral") => Tonemapping::KhronosPbrNeutral, Ok("filmic") => Tonemapping::BlenderFilmic, Ok("aces") => Tonemapping::AcesFitted, _ => Tonemapping::AcesFitted };
+    let tm = match std::env::var("SEOUL_TM").as_deref() { Ok("agx") => Tonemapping::AgX, Ok("tony") => Tonemapping::TonyMcMapface, Ok("neutral") => Tonemapping::KhronosPbrNeutral, Ok("filmic") => Tonemapping::BlenderFilmic, Ok("aces") => Tonemapping::AcesFitted, _ if fx() >> 9 & 1 == 0 => Tonemapping::None, _ => Tonemapping::AcesFitted };
+    let soft = if fx() >> 4 & 1 == 0 { ShadowFilteringMethod::Hardware2x2 } else { ShadowFilteringMethod::Gaussian };
     (
         Hdr,
         Msaa::Off,
         Exposure { ev100: 13.0 },
         tm,
-        Bloom { intensity: 0.06, ..Bloom::NATURAL },
+        soft,
+        Bloom { intensity: BLOOM[0], ..Bloom::NATURAL },
         // 그늘의 푸른 기를 눌러 눈으로 보는 느낌에 가깝게
         ColorGrading { global: ColorGradingGlobal { post_saturation: f("SEOUL_SAT", 1.06), exposure: f("SEOUL_EV", 0.0), ..default() }, shadows: ColorGradingSection { saturation: 0.82, contrast: f("SEOUL_CON", 1.05), ..default() }, highlights: ColorGradingSection { contrast: f("SEOUL_CON", 1.05), ..default() }, midtones: ColorGradingSection { saturation: 0.97, contrast: f("SEOUL_CON", 1.05), ..default() }, ..default() },
         TemporalAntiAliasing::default(),
@@ -210,8 +234,62 @@ fn advance(time: Res<Time>, ui: Res<crate::ui::Ui>, mut c: ResMut<Climate>, mut 
     st.wind = c.wind().length() / 5.0;
 }
 
+/// 눈동자: 보고 있는 거리가 그늘이면 노출을 더 연다 (사진기의 자동 노출).
+#[derive(Resource, Default)]
+struct Pupil {
+    now: f32,
+    lit: [bool; 16],
+    i: usize,
+    /// 밤거리의 밝기에 맞춰 조인 눈 (EV)
+    lamp: f32,
+}
+fn adapt(time: Res<Time>, c: Res<Climate>, map: Res<crate::stream::Map>, col: Res<crate::stream::Col>, cam: Res<crate::player::CamState>, shots: Option<Res<crate::shot::Shots>>, shine: Res<crate::stream::Shine>, mut p: ResMut<Pupil>) {
+    let s = c.sun_dir();
+    let e = cam.pos.as_vec3();
+    let agl = e.y - map.0.height(e.x, e.z);
+    let on = smooth(0.02, 0.12, s.y) * smooth(140.0, 40.0, agl);
+    if on > 0.0 {
+        let look = cam.rot * Vec3::NEG_Z;
+        let yaw = look.x.atan2(-look.z);
+        for _ in 0..if shots.is_some() { 16 } else { 1 } {
+            let i = p.i;
+            p.i = (i + 1) % 16;
+            let a = yaw + ((i * 7 % 16) as f32 / 15.0 - 0.5) * 1.3;
+            let d = 3.0 + 44.0 * ((i as f32 + 0.5) / 16.0).powf(1.4);
+            let (x, z) = (e.x + a.sin() * d, e.z - a.cos() * d);
+            let (x, z) = if col.0.cover(x, z) & 128 != 0 { (e.x, e.z) } else { (x, z) };
+            p.lit[i] = !col.0.shaded([x, map.0.height(x, z) + 1.0, z], s.to_array(), 240.0);
+        }
+    }
+    let dark = p.lit.iter().filter(|l| !**l).count() as f32 / 16.0;
+    let want = (0.06 + 0.88 * dark) * on;
+    let k = if shots.is_some() { 1.0 } else { 1.0 - (-time.delta_secs() / 0.8).exp() };
+    p.now += (want - p.now) * k;
+    // 밤: 앞쪽 40 m 땅이 받는 불빛의 평균에 맞춘다. 간판이 빽빽한 큰길에서는 조이고 어두운 골목에서는 연다
+    if night_of(c.gloom()) > 0.0 {
+        let look = cam.rot * Vec3::NEG_Z;
+        let yaw = look.x.atan2(-look.z);
+        let (mut sum, mut n) = (0.0f32, 0.0f32);
+        for i in 0..32 {
+            let a = yaw + ((i * 7 % 32) as f32 / 31.0 - 0.5) * 1.2;
+            let d = 2.0 + 40.0 * ((i as f32 + 0.5) / 32.0).powf(1.3);
+            if let Some(e) = shine.at(e.x + a.sin() * d, e.z - a.cos() * d) {
+                sum += (e * 20.0 + 1.5).ln();
+                n += 1.0;
+            }
+        }
+        let mean = if n > 0.0 { (sum / n).exp() } else { 4.0 };
+        // 젖은 바닥은 검어서 그만큼 다시 연다
+        let want = ((mean / 6.0).log2() * 0.6 - 0.45 * c.wet).clamp(-0.6, 1.8) * smooth(160.0, 50.0, agl);
+        if shots.is_some() && (want - p.lamp).abs() > 0.02 {
+            info!("밤거리 조도 {mean:.1} 노출 {want:+.2}");
+        }
+        p.lamp += (want - p.lamp) * k;
+    }
+}
+
 #[allow(clippy::type_complexity)]
-fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut media: ResMut<Assets<ScatteringMedium>>, mut sun: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Sun>>, mut cam: Query<(&mut Exposure, &mut AmbientLight)>) {
+fn light(c: Res<Climate>, pupil: Res<Pupil>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut media: ResMut<Assets<ScatteringMedium>>, mut sun: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Sun>>, mut cam: Query<(&mut Exposure, &mut AmbientLight, Option<&mut Bloom>, Option<&mut ColorGrading>)>) {
     if (air.haze / c.now[0]).ln().abs() > 0.06 {
         air.haze = c.now[0];
         if let Some(mut m) = media.get_mut(&air.medium) {
@@ -244,7 +322,7 @@ fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut 
     }
     ev -= cloud * (1.0 - night) * 1.45;
     // 건물 사이 그늘에서는 눈이 조금 더 열린다
-    let ev = ev - 0.20 * st.town * (1.0 - night) * (1.0 - cloud);
+    let ev = ev - pupil.now * (1.0 - night) * (1.0 - cloud) + pupil.lamp * night;
     // 구름이 받는 빛
     let el = (d.y + 0.03).max(0.0);
     let mass = 1.0 / (el + 0.15 * (el.asin().to_degrees() + 3.885).powf(-1.253));
@@ -258,11 +336,23 @@ fn light(c: Res<Climate>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut 
     let h = Vec2::new(d.x, d.z).normalize_or_zero() * (0.45 + 0.55 * (1.0 - el));
     let go = (c.clock % 200_000.0) as f32 * 9.0;
     st.drift = Vec4::new(-0.86 * go, -0.51 * go, h.x, h.y);
-    for (mut e, mut a) in &mut cam {
+    for (mut e, mut a, b, g) in &mut cam {
         e.ev100 = ev;
+        if let Some(mut g) = g {
+            // 그늘에서는 사진기처럼 흰색을 따뜻한 쪽으로 맞춘다
+            // (햇빛 색이 변하는 곡선을 따라 두 축을 함께 옮겨야 자줏빛이 돌지 않는다)
+            let k = 0.022 * pupil.now * (1.0 - night) * (1.0 - cloud);
+            (g.global.temperature, g.global.tint) = (k, -0.85 * k);
+            // 맑은 낮에는 볕과 그늘의 차이를 또렷하게
+            let c = if std::env::var("SEOUL_CON").is_ok() { g.midtones.contrast } else { 1.05 + 0.09 * (1.0 - night) * (1.0 - cloud) };
+            (g.shadows.contrast, g.midtones.contrast, g.highlights.contrast) = (c, c, c);
+        }
+        if let Some(mut b) = b {
+            b.intensity = if fx() >> 8 & 1 == 0 { 0.0 } else { BLOOM[0] + (BLOOM[1] - BLOOM[0]) * night };
+        }
         // 하늘빛만으로는 그늘이 새파래서, 햇빛이 땅과 벽에 되비친 빛을 더한다
         let clear = (d.y.max(0.0) + 0.05) * 12800.0;
-        a.brightness = night * 2.0 + (1.0 - night) * (clear + (ev.exp2() * 1.65 - clear) * cloud);
+        a.brightness = night * 3.2 + (1.0 - night) * (clear + (ev.exp2() * 1.65 - clear) * cloud);
         a.color = if night > 0.5 { Color::srgb(0.90, 0.90, 1.0) } else { Color::srgb(1.0, 0.92 + 0.06 * cloud, 0.80 + 0.18 * cloud) };
     }
 }

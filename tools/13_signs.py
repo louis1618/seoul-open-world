@@ -29,6 +29,7 @@ WORD = [(re.compile(p, re.I), k) for p, k in WORD]
 def inside(n, cat): return next((k for p, k in WORD if p.search(n)), 0) or ROOM.get(cat, 0)
 OKC = re.compile(r"[^가-힣A-Za-z0-9&'.\-+ ]")
 def clean(n):
+    n = re.sub(r"주식회사|유한회사|농업회사법인|\(주\)|㈜|\(유\)", " ", n)
     n = re.sub(r"\(.*?\)|\[.*?\]|【.*?】|<.*?>", " ", n); n = re.split(r"[|/:~,_·–—]| - |｜", n)[0]; n = OKC.sub(" ", n); n = re.sub(r"\s+", " ", n).strip(" .-'")
     ko = re.findall(r"[가-힣]", n)
     if ko and re.search(r"[A-Za-z]{4}", n) and len(n) > 9: n = re.sub(r"\s+", " ", re.sub(r"[A-Za-z][A-Za-z'&. ]{2,}", " ", n)).strip()   # 한글과 영문이 겹치면 한글만
@@ -100,4 +101,4 @@ if __name__ == "__main__":
     json.dump(dict(extra=EX, cols=looks.COLS, rows=looks.STYLES, names=looks.NAME, kinds={k: [looks.NAME[n] for n in v] for k, v in looks.KINDS.items()}, brands=BR, inks=PAL), open(A+"world/looks.json", "w"), ensure_ascii=False, separators=(",", ":"))
     ch = {a for a in chars if isinstance(a, str)} | set("".join(t[0] for h in looks.HERO+looks.EXTRA for t in h[4])) | set("0123456789동호점임대문의-·.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz&'+ 번출구역버스정류장종로광화문시청세종대로사거리입구방면중앙관훈인사동안국을지로가주차금지") | {c for c in "층약국편의점커피치킨부동산미용실노래방학원의원"}
     sc = json.load(open(OUT+"stop_chars.json")); names = json.load(open(A+"world/world.json"))["names"]; ch |= {a for a in sc} | set("".join(n for n in names if len(n) <= 10)) | set("忠武公李舜臣將軍像光化門紀念碑殿崇禮興仁之↑←→번출구지하철따릉이호선충무공이순신장군상세종대왕타워커피호프노래방당구장부동산미용실김밥치킨분식약국학원세탁소식당포차국수만두꽃집안경열쇠인쇄사진관스크린골프마사지네일헤어모텔만화카페피시방고기집횟집족발보쌈순대국해장국칼국수냉면돈까스떡볶이문구철물점임대문의"); [chars.update({a: n}) for a, n in sc.items()]
-    cnt = Counter(); [cnt.update({a: n}) for a, n in chars.items() if isinstance(a, str)]; ch.discard(" "); ch = sorted(ch, key=lambda a: -cnt[a]); ch = ch[:2040]; print("글자", len(ch)); json.dump("".join(ch), open(OUT+"chars.json", "w"), ensure_ascii=False)
+    cnt = Counter(); [cnt.update({a: n}) for a, n in chars.items() if isinstance(a, str)]; ch.discard(" "); must = set("".join(looks.WORDS)); ch = sorted(ch | must, key=lambda a: (a not in must, -cnt[a])); ch = ch[:2040]; print("글자", len(ch)); json.dump("".join(ch), open(OUT+"chars.json", "w"), ensure_ascii=False)

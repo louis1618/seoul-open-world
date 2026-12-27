@@ -1,5 +1,5 @@
 //! 타일 스트리밍. 가까울수록 자세한 메시를 백그라운드에서 만들어 바꿔 끼우고, 로딩 화면은 없다.
-use crate::gfx::*;
+use crate::{gfx::*, rays::Sort};
 use bevy::{
     camera::visibility::VisibilityRange,
     mesh::MeshTag,
@@ -50,6 +50,69 @@ struct Slot {
     have: Option<u8>,
     entity: Option<Entity>,
     task: Option<(u8, Task<Built>)>,
+    /// 이 타일의 간판과 가게가 뿌리는 빛
+    shine: Option<Arc<Vec<u8>>>,
+}
+/// 둘레 3x3 타일의 빛을 더해 둔 빛 지도.
+#[derive(Resource, Default)]
+pub struct Shine {
+    sum: Vec<[f32; 3]>,
+    on: HashMap<(i32, i32), Arc<Vec<u8>>>,
+}
+impl Shine {
+    /// 그 자리 땅이 받는 불빛 (흰 간판을 1로). 아직 없으면 None
+    pub fn at(&self, x: f32, z: f32) -> Option<f32> {
+        let cell = TILE / seoul_world::shine::CELLS as f32;
+        let at = |v: f32| ((v / cell).floor() as i64).rem_euclid(LIT as i64) as usize;
+        let k = ((x / TILE).floor() as i32, (z / TILE).floor() as i32);
+        let q = self.on.contains_key(&k).then(|| self.sum[at(z) * LIT + at(x)])?;
+        Some((q[0] * 0.35 + q[1] * 0.5 + q[2] * 0.15).max(0.0))
+    }
+    fn add(&mut self, k: (i32, i32), v: &[u8], sign: f32) {
+        use seoul_world::shine::*;
+        self.sum.resize(LIT * LIT, [0.0; 3]);
+        let at = |t: i32, i: usize| (t * CELLS as i32 + i as i32 - EDGE as i32).rem_euclid(LIT as i32) as usize;
+        for j in 0..WIDE {
+            let row = at(k.1, j) * LIT;
+            for i in 0..WIDE {
+                let q = &mut self.sum[row + at(k.0, i)];
+                for (a, b) in q.iter_mut().zip(&v[(j * WIDE + i) * 3..]) {
+                    *a += unpack(*b) * sign;
+                }
+            }
+        }
+    }
+    /// 있어야 할 타일에 맞춘다. 달라졌으면 새 그림을 돌려준다.
+    fn update(&mut self, want: HashMap<(i32, i32), Arc<Vec<u8>>>) -> Option<Vec<u8>> {
+        use seoul_world::shine::*;
+        let old: Vec<_> = self.on.iter().filter(|(k, v)| !want.get(k).is_some_and(|w| Arc::ptr_eq(w, v))).map(|(k, v)| (*k, v.clone())).collect();
+        let new: Vec<_> = want.iter().filter(|(k, _)| !self.on.contains_key(k) || old.iter().any(|o| o.0 == **k)).map(|(k, v)| (*k, v.clone())).collect();
+        if old.is_empty() && new.is_empty() {
+            return None;
+        }
+        for (k, v) in &old {
+            self.add(*k, v, -1.0);
+        }
+        for (k, v) in &new {
+            self.add(*k, v, 1.0);
+        }
+        self.on = want;
+        let mut d = vec![0u8; LIT * LIT * 4];
+        for (o, q) in d.chunks_exact_mut(4).zip(&self.sum) {
+            for (a, e) in o.iter_mut().zip(q) {
+                *a = pack(*e);
+            }
+        }
+        for k in self.on.keys() {
+            let at = |t: i32| (t * CELLS as i32).rem_euclid(LIT as i32) as usize;
+            for j in 0..CELLS {
+                for i in 0..CELLS {
+                    d[((at(k.1) + j) * LIT + at(k.0) + i) * 4 + 3] = 255;
+                }
+            }
+        }
+        Some(d)
+    }
 }
 struct Built {
     ground: Option<Mesh>,
@@ -63,9 +126,12 @@ struct Built {
     wire: Option<Mesh>,
     glow: Option<Mesh>,
     beacon: Option<Mesh>,
+    /// 광선에 비칠 메시
+    beams: Option<Mesh>,
     cover: Option<Vec<u8>>,
     inst: Vec<props::Inst>,
     lamps: Vec<[f32; 3]>,
+    shine: Option<Vec<u8>>,
     tile: Option<Arc<TileData>>,
     collider: Option<Arc<TileCollider>>,
     edges: Vec<(EdgeId, NetEdge)>,
@@ -88,16 +154,18 @@ fn kit(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
 /// models/street.bin: 꼭짓점마다 색표 번호가 붙어 있다.
 fn things(meshes: &mut Assets<Mesh>) -> Vec<([Option<Handle<Mesh>>; 3], f32)> {
     let (h, b) = crate::models::pack("models/street.bin");
-    let colors: Vec<[f32; 4]> = h["colors"].as_array().unwrap().iter().map(|c| std::array::from_fn(|i| c[i].as_f64().unwrap() as f32)).collect();
+    // 색 넷과 재질 갈래 (prop.wesl)
+    let colors: Vec<[f32; 5]> = h["colors"].as_array().unwrap().iter().map(|c| std::array::from_fn(|i| c[i].as_f64().unwrap() as f32)).collect();
     let mut part = |name: String| {
         let q: Vec<usize> = h["parts"].get(&name)?.as_array()?.iter().map(|x| x.as_u64().unwrap() as usize).collect();
         let (o, nv, ni) = (q[0], q[1], q[2]);
         let v = crate::models::f32s(&b[o..o + nv * 24]);
-        let ids = &b[o + nv * 24..o + nv * 25];
-        let i = o + (nv * 25).next_multiple_of(4);
+        let (ids, shade) = b[o + nv * 24..o + nv * 26].split_at(nv);
+        let i = o + (nv * 26).next_multiple_of(4);
         let mut m = MeshBuf { idx: b[i..i + ni * 4].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect(), ..default() };
-        for (p, c) in v.chunks_exact(6).zip(ids) {
-            m.v([p[0], p[1], p[2]], [p[3], p[4], p[5]], [0.0; 2], colors[*c as usize]);
+        for ((p, c), s) in v.chunks_exact(6).zip(ids).zip(shade) {
+            let c = colors[*c as usize];
+            m.v([p[0], p[1], p[2]], [p[3], p[4], p[5]], [c[4], 1.0 - *s as f32 / 255.0], [c[0], c[1], c[2], c[3]]);
         }
         Some(meshes.add(to_mesh(m)?))
     };
@@ -148,7 +216,7 @@ pub struct Placing;
 pub struct StreamPlugin;
 impl Plugin for StreamPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Stream { slots: default(), quality: 1.0, pending: 0, ready: false })
+        app.init_resource::<Shine>().insert_resource(Stream { slots: default(), quality: 1.0, pending: 0, ready: false })
             .init_resource::<Tiles>()
             .init_resource::<Roads>()
             .insert_resource(Origin(DVec3::ZERO))
@@ -229,7 +297,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         seoul_world::brook::soil(w, &t, &mut ground);
     }
     let ground = to_mesh(ground);
-    let mut b = Built { ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, leaf: None, wire: None, glow: None, beacon: None, cover: None, inst: vec![], lamps: vec![], tile: None, collider: None, edges: vec![] };
+    let mut b = Built { ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, leaf: None, wire: None, glow: None, beacon: None, beams: None, cover: None, inst: vec![], lamps: vec![], shine: None, tile: None, collider: None, edges: vec![] };
     if lod == 3 {
         b.walls = to_mesh(city::build_far(&t, 24.0));
         let r = roads::build(w, &t, 2);
@@ -238,12 +306,17 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         return b;
     }
     let mut c = city::build(w, &t, lod == 0);
-    b.walls = to_mesh(c.walls);
     let r = roads::build(w, &t, lod);
+    let p = if lod < 2 { props::build(w, &t, lod == 0) } else { default() };
+    if lod == 0 {
+        let mut signs = c.signs.clone();
+        signs.append(&p.signs);
+        b.beams = crate::rays::proxy(&[(&c.walls, Sort::Wall), (&r.road, Sort::Road), (&signs, Sort::Sign), (&p.solid, Sort::Solid)]);
+    }
+    b.walls = to_mesh(c.walls);
     b.road = to_mesh(r.road);
     b.water = to_mesh(r.water);
     if lod < 2 {
-        let p = props::build(w, &t, lod == 0);
         b.solid = to_mesh(p.solid);
         b.leaf = to_mesh(p.leaf);
         b.wire = to_mesh(p.wire);
@@ -253,6 +326,11 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         b.lamps = p.lamps;
         b.inst = p.inst;
         b.cover = Some(footing(&t.cover));
+    }
+    if lod == 0 {
+        let lamp = |p: &[f32; 3]| seoul_world::shine::Light { p: [p[0], p[2]], y: 8.0, n: [0.0; 2], rgb: [125.0, 102.0, 76.0] };
+        c.lit.extend(b.lamps.iter().map(lamp));
+        b.shine = Some(seoul_world::shine::raster(&c.lit));
     }
     b.signs = to_mesh(c.signs);
     b.letters = to_mesh(c.letters);
@@ -279,12 +357,14 @@ fn stream(
     mut tiles: ResMut<Tiles>,
     (mut col, mut roads): (ResMut<Col>, ResMut<Roads>),
     mats: Res<Mats>,
+    plain: Option<Res<crate::rays::Plain>>,
     (shared, kit): (Res<Shared>, Res<Kit>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut grounds: ResMut<Assets<Mat<Ground>>>,
     mut last: Local<Option<(IVec2, i32)>>,
     mut want: Local<Vec<(f32, (i32, i32), u8)>>,
+    mut shine: ResMut<Shine>,
 ) {
     let w = &map.0;
     let st = &mut *st;
@@ -396,6 +476,9 @@ fn stream(
             if let Some(m) = b.glow {
                 c.spawn((Mesh3d(meshes.add(m)), mats.glow.clone(), NotShadowCaster));
             }
+            if let (Some(m), Some(p)) = (b.beams, &plain) {
+                c.spawn((crate::rays::Shape(meshes.add(m), p.0.clone()), Transform::default()));
+            }
             if let Some(m) = b.beacon {
                 c.spawn((Mesh3d(meshes.add(m)), mats.beacon.clone(), NotShadowCaster));
             }
@@ -405,6 +488,7 @@ fn stream(
             commands.entity(old).despawn();
         }
         s.have = Some(lod);
+        s.shine = b.shine.map(Arc::new);
         if let Some(t) = b.tile {
             tiles.0.insert(*k, t);
             roads.0.insert(*k, b.edges);
@@ -412,6 +496,12 @@ fn stream(
         if let Some(c) = b.collider {
             col.0.insert(*k, c);
         }
+    }
+    // 둘레의 빛 지도를 맞춘다
+    let c = ((eye.pos.x as f32 / TILE).floor() as i32, (eye.pos.z as f32 / TILE).floor() as i32);
+    let near = (-1..=1).flat_map(|i| (-1..=1).map(move |j| (c.0 + i, c.1 + j))).filter_map(|k| Some((k, st.slots.get(&k)?.shine.clone()?))).collect();
+    if let Some(d) = shine.update(near) && let Some(mut i) = images.get_mut(&shared.lit) {
+        i.data = Some(d);
     }
     // 새 작업 시작
     let max = if st.ready { AsyncComputeTaskPool::get().thread_num().max(1) * 2 + 2 } else { 256 };

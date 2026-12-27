@@ -13,6 +13,7 @@ pub mod palace;
 pub mod net;
 pub mod props;
 pub mod roads;
+pub mod shine;
 pub mod signs;
 pub mod street;
 pub mod terrain;

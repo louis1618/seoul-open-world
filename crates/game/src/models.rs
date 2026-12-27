@@ -10,6 +10,8 @@ use std::collections::HashMap;
 #[derive(Resource)]
 pub struct Models {
     parts: HashMap<String, Handle<Mesh>>,
+    /// 광선용 간단한 차 모형
+    pub beams: HashMap<String, Handle<Mesh>>,
     pub body: M3<Vehicle>,
     pub glass: M3<Vehicle>,
     print: M3<Vehicle>,
@@ -88,6 +90,7 @@ pub fn load(mut commands: Commands, shared: Res<Shared>, screens: Res<crate::das
     let dash = Some(images.add(crate::gfx::picture(&crate::gfx::assets_dir().join("textures/dash.png"), true)));
     let (h, b) = pack("models/vehicles.bin");
     let mut parts = HashMap::new();
+    let mut beams = HashMap::new();
     for (k, v) in h.as_object().unwrap() {
         let q: Vec<usize> = v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as usize).collect();
         let (o, nv, ni) = (q[0], q[1], q[2]);
@@ -116,9 +119,14 @@ pub fn load(mut commands: Commands, shared: Res<Shared>, screens: Res<crate::das
             mesh(format!("{k}_print"), print);
         }
         mesh(k.clone(), solid);
+        // 광선에는 멀리 있는 차의 간단한 모형이 비친다
+        if crate::rays::on() && k.starts_with("t_") && (k.ends_with("_low") || k.ends_with("bike") || k.ends_with("bike_far")) {
+            let tan = m.iter().map(|v| [0.0, 0.0, *v as f32, 255.0 + 256.0 * crate::rays::Sort::Car as u32 as f32]).collect();
+            beams.insert(k.clone(), meshes.add(crate::rays::mesh(p.clone(), n.clone(), uv.clone(), tan, u32s(&b[i..i + ni * 4]))));
+        }
     }
     let print = mats.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, depth_bias: 4.0, base_color_texture: plate.clone(), emissive_texture: dash.clone(), metallic_roughness_texture: Some(screens.map.clone()), occlusion_texture: Some(screens.over.clone()), ..default() }, extension: Vehicle::new(&shared, Vec4::ZERO) });
     let body = mats.add(Mat { base: StandardMaterial { clearcoat: 1.0, base_color_texture: plate, emissive_texture: dash, metallic_roughness_texture: Some(screens.map.clone()), occlusion_texture: Some(screens.over.clone()), ..default() }, extension: Vehicle::new(&shared, Vec4::ZERO) });
     let glass = mats.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, clearcoat: 0.5, ..default() }, extension: Vehicle::new(&shared, Vec4::X) });
-    commands.insert_resource(Models { parts, body: MeshMaterial3d(body), glass: MeshMaterial3d(glass), print: MeshMaterial3d(print) });
+    commands.insert_resource(Models { parts, beams, body: MeshMaterial3d(body), glass: MeshMaterial3d(glass), print: MeshMaterial3d(print) });
 }

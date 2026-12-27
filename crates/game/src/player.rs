@@ -265,7 +265,7 @@ fn setup(mut commands: Commands, models: Res<Models>, glow: Res<crate::gfx::Mats
     let part = |m: &str| (Mesh3d(models.get(m)), models.body.clone(), Transform::default());
     let umbrella = commands.spawn((part("umbrella"), MeshTag::new(rgb(40, 60, 92) as u32), Visibility::Hidden)).id();
     let car = commands.spawn((Transform::default(), Visibility::Hidden)).id();
-    build_car(&mut commands, &models, &mirror, car, 0);
+    build_car(&mut commands, &models, &mut mats, &mirror, car, 0);
     let plane = commands
         .spawn((Transform::default(), Visibility::Hidden))
         .with_children(|c| {
@@ -298,7 +298,7 @@ fn beam(c: &mut ChildSpawnerCommands, at: Vec3, k: f32, down: f32) {
         Transform::from_translation(at).looking_to(Vec3::new(0.0, down, -1.0), Vec3::Y),
     ));
 }
-fn build_car(commands: &mut Commands, models: &Models, mirror: &Handle<StandardMaterial>, root: Entity, kind: usize) {
+fn build_car(commands: &mut Commands, models: &Models, plain: &mut Assets<StandardMaterial>, mirror: &Handle<StandardMaterial>, root: Entity, kind: usize) {
     let n = CARS[kind];
     let s = spec(kind);
     let paint = MeshTag::new(PAINTS[kind] as u32);
@@ -314,6 +314,10 @@ fn build_car(commands: &mut Commands, models: &Models, mirror: &Handle<StandardM
         }
         let wheel = if kind == 1 { "steering_sport" } else { "steering" };
         c.spawn((Mesh3d(models.get(wheel)), models.body.clone(), paint.clone(), Transform::default(), Bit::Steering)).with_child(models.print(wheel));
+        if let Some(m) = models.beams.get(&format!("t_{n}_low")) {
+            let coat = plain.add(crate::rays::coat(&crate::models::Look { paint: PAINTS[kind], ..default() }));
+            c.spawn((crate::rays::Shape(m.clone(), coat), Transform::default(), Visibility::default()));
+        }
         for x in [-0.62, 0.62] {
             beam(c, Vec3::new(x, 0.66 - s.cg, -s.half_len - 0.02), 1.0, -0.055);
         }
@@ -954,12 +958,12 @@ fn camera(time: Res<Time>, real: Res<Time<Real>>, c: Res<Ctl>, col: Res<Col>, mu
 
 /// 내 몸과 탈것을 화면에 맞춘다.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn dress_up(mut commands: Commands, time: Res<Time>, o: Res<Origin>, models: Res<Models>, people: Res<People>, clim: Res<Climate>, mut st: ResMut<WorldState>, mut p: ResMut<Player>, cam: Res<CamState>, mut mine: ResMut<Mine>, mut body: Query<(&mut Body, &mut Visibility), With<Me>>, mut tf: Query<(&mut Transform, &mut Visibility), (Without<Me>, Without<Bit>)>, mut bits: Query<(&Bit, &mut Transform, &mut MeshTag, &ChildOf), (Without<Me>, Without<Body>)>, mut beams: Query<(&Beam, &mut SpotLight)>) {
+fn dress_up(mut commands: Commands, mut plain: ResMut<Assets<StandardMaterial>>, time: Res<Time>, o: Res<Origin>, models: Res<Models>, people: Res<People>, clim: Res<Climate>, mut st: ResMut<WorldState>, mut p: ResMut<Player>, cam: Res<CamState>, mut mine: ResMut<Mine>, mut body: Query<(&mut Body, &mut Visibility), With<Me>>, mut tf: Query<(&mut Transform, &mut Visibility), (Without<Me>, Without<Bit>)>, mut bits: Query<(&Bit, &mut Transform, &mut MeshTag, &ChildOf), (Without<Me>, Without<Body>)>, mut beams: Query<(&Beam, &mut SpotLight)>) {
     let dt = time.delta_secs();
     let p = &mut *p;
     if mine.kind != p.kind {
         mine.kind = p.kind;
-        build_car(&mut commands, &models, &mine.mirror, mine.car, p.kind);
+        build_car(&mut commands, &models, &mut plain, &mine.mirror, mine.car, p.kind);
     }
     let lit = p.lit(&st);
     let vis = |b: bool| if b { Visibility::Visible } else { Visibility::Hidden };

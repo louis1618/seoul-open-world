@@ -17,12 +17,14 @@ pub struct Opts {
     pub pad: f32,
     pub invert: bool,
     pub quality: u8,
+    /// 레이 트레이싱 반사 (다음 실행부터)
+    pub rays: bool,
     pub full: bool,
     pub hud: bool,
 }
 impl Default for Opts {
     fn default() -> Self {
-        Opts { text: 1.0, sight: 0, shake: true, volume: 0.8, mouse: 1.0, pad: 1.0, invert: false, quality: 1, full: true, hud: true }
+        Opts { text: 1.0, sight: 0, shake: true, volume: 0.8, mouse: 1.0, pad: 1.0, invert: false, quality: 1, rays: false, full: true, hud: true }
     }
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -115,11 +117,15 @@ fn apply(save: Res<Save>, mut sense: ResMut<Sense>, mut cam: ResMut<CamState>, m
         let mut c = commands.entity(e);
         c.insert(crate::ui::Sight::new(o.sight));
         if o.quality == 0 {
-            c.remove::<(bevy::pbr::ScreenSpaceAmbientOcclusion, bevy::pbr::ContactShadows)>();
+            c.remove::<(bevy::pbr::ScreenSpaceAmbientOcclusion, bevy::pbr::ContactShadows, bevy::light::VolumetricFog)>();
         } else {
             // 물건이 바닥에 닿은 자리의 가는 그늘까지
             let k = if o.quality == 1 { 8 } else { 16 };
             c.insert((bevy::pbr::ScreenSpaceAmbientOcclusion::default(), bevy::pbr::ContactShadows { linear_steps: k, thickness: 0.12, length: 0.35 }));
+            c.insert(bevy::light::VolumetricFog { ambient_intensity: 0.0, jitter: 8.0, step_count: if o.quality == 1 { 20 } else { 36 }, ..default() });
+            if crate::gfx::fx() >> 4 & 1 == 0 {
+                c.remove::<bevy::pbr::ContactShadows>();
+            }
         }
     }
     if let Ok(mut w) = win.single_mut() && !save.off {

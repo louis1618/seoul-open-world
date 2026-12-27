@@ -36,10 +36,11 @@ pub struct Inst {
     pub tag: u32,
 }
 pub const TREES: u16 = (crate::trees::KINDS * crate::trees::VARIANTS) as u16;
-/// 거리 시설 모형의 이름 (models/street.bin)과 보이는 거리(m). 차례가 곧 번호다.
+/// 거리 시설 모형의 이름 (models/street.bin)과 보이는 거리(m). 차례가 곧 번호다. 출입구는 모양(tools/entrances.py)과 타일 색으로 부른다.
 pub const THINGS: &[(&str, f32)] = &[
     ("lamp_hi", 620.0), ("lamp_lo", 420.0), ("sig3", 380.0), ("sig4", 380.0), ("walksig", 160.0), ("shelter_s", 320.0), ("shelter_l", 340.0), ("shelter_c", 420.0), ("stop_pole", 180.0),
-    ("exit", 260.0), ("exit_r", 320.0), ("exit_sign", 240.0), ("bike", 90.0), ("dock", 90.0), ("bike_sign", 160.0), ("moto0", 130.0), ("moto1", 130.0), ("moto2", 130.0), ("moto3", 130.0), ("moto_plain", 130.0),
+    ("exit_Gw", 420.0), ("exit_Gb", 420.0), ("exit_Gy", 420.0), ("exit_Cw", 380.0), ("exit_Cy", 380.0), ("exit_Cb", 380.0), ("exit_Ck", 380.0), ("exit_Vw", 380.0), ("exit_Vb", 380.0), ("exit_Vy", 380.0), ("exit_Vt", 380.0), ("exit_Fw", 380.0), ("exit_Fb", 380.0), ("exit_Fy", 380.0), ("exit_Ft", 380.0), ("exit_Ow", 240.0), ("exit_Oy", 240.0), ("exit_Ob", 240.0), ("exit_Ok", 240.0), ("exit_Ot", 240.0),
+    ("exit_sign", 240.0), ("exit_mast", 240.0), ("bike", 90.0), ("dock", 90.0), ("bike_sign", 160.0), ("moto0", 130.0), ("moto1", 130.0), ("moto2", 130.0), ("moto3", 130.0), ("moto_plain", 130.0),
     ("bollard", 110.0), ("bollard_g", 110.0), ("hydrant", 110.0), ("bins", 130.0), ("cabinet", 190.0), ("cabinet_s", 170.0), ("bench_g", 130.0), ("bench_w", 130.0), ("planter", 160.0), ("planter_r", 130.0),
     ("kiosk", 240.0), ("stall", 240.0), ("shade_o", 260.0), ("fence", 200.0), ("post", 150.0), ("cone", 110.0), ("cctv", 200.0), ("phone", 200.0), ("pole", 330.0), ("pole_t", 330.0), ("yi", 1600.0), ("sejong", 1300.0),
 ];

@@ -270,7 +270,11 @@ fn apply(o: Res<Origin>, mut q: Query<(&Body, &mut Transform)>, mut g: Query<&mu
 fn mesh(b: &[u8], at: usize, part: [usize; 3], tangents: bool, cut: &[usize]) -> Mesh {
     let [o, nv, ni] = part;
     let b = &b[at..];
-    let (p, n, uv) = split(&f32s(&b[o..o + nv * 32]));
+    let (p, n, mut uv) = split(&f32s(&b[o..o + nv * 32]));
+    // 외투에는 그림이 없다: 누빔 자리를 정하게 처음 자세의 높이를 싣는다
+    for (t, q) in uv.iter_mut().zip(&p).filter(|(t, _)| t[0] < -0.5) {
+        t[1] = q[1];
+    }
     let mut o = o + nv * 32;
     let col: Vec<[f32; 4]> = b[o..o + nv * 3].chunks_exact(3).map(|c| [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 2.0, 1.0]).collect();
     o += nv * 3;
