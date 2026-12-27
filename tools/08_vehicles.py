@@ -1,6 +1,7 @@
 """자동차, 버스, 트럭, 비행기 모델. 앞=-z, 오른쪽=+x, 위=+y, 바닥 y=0에서 만들고 저장할 때 무게중심으로 옮긴다."""
 import sys, numpy as np
 from meshkit import *
+import cabin
 MIRROR = 26; LIVERY = 27
 OUT = "/home/user/seoul-open-world/assets/models/vehicles.bin"
 Q_ = 1.0   # 세밀도: 멀리서 쓰는 모델은 낮춘다
@@ -87,33 +88,6 @@ def seat(p, x, z, y, mat=DARK, low=1.0):
     p.box((x, y+.66, z+.30), (.235, .33, .065), mat, .055, M); p.box((x, y+1.03 if y < .3 else y+1.0, z+.385), (.12, .085, .045), mat, .04, M)
     for sd in (-1, 1): p.box((x+sd*.20, y+.62, z+.25), (.05, .26, .055), mat, .04, M)
 
-def steering():
-    """중심이 원점, 바퀴 면이 +z(운전자)를 보는 운전대"""
-    p = Part(); th = np.linspace(0, 2*np.pi, 49); ph = np.linspace(0, 2*np.pi, 13); R, r = .182, .0165
-    P = np.stack([(R+r*np.cos(ph))[:, None]*np.cos(th), (R+r*np.cos(ph))[:, None]*np.sin(th)*.97, np.repeat((r*np.sin(ph))[:, None], 49, 1)], -1); i = len(p.t); p.grid(P, DARK, smooth=80)
-    t = p.t[i]; c = t.mean(1); q = c*[1, 1, 0]; q = q/np.linalg.norm(q, axis=1, keepdims=True)*R; n = np.cross(t[:, 1]-t[:, 0], t[:, 2]-t[:, 0]); f = (n*(c-q)).sum(1) < 0; t[f] = t[f][:, ::-1]
-    p.box((0, 0, -.022), (.066, .048, .024), DARK, .02)
-    for a in (0, np.pi): p.box((np.cos(a)*.115, .0, -.012), (.06, .017, .010), PLASTIC, .008)
-    p.box((0, -.10, -.012), (.018, .075, .010), ALLOY, .008); p.box((0, 0, .003), (.02, .012, .002), ALLOY); return p
-
-def interior(p, cowl, belt, w, floor, roof_y, rear=True, seats=(0.18, 1.02), sport=False, edge=None):
-    """대시보드, 바닥, 좌석, 가운데 콘솔. cowl: 앞유리 아래 (z,y)"""
-    z0, y0 = cowl; zd = z0+.42; a = np.linspace(-1, 1, 25); prof = [(z0-.05, y0-.03), (z0+.10, y0-.005), (z0+.26, y0-.02), (zd-.03, y0-.055), (zd, y0-.10), (zd-.01, y0-.22), (zd-.06, y0-.32), (zd-.12, y0-.52), (zd-.14, floor+.02)]
-    P = np.array([[[w*q, y-.012*abs(q)**2, z+.05*q*q] for q in a] for z, y in prof]); zc, yc, zr, yr, xr = edge[:5]; p.grid(np.concatenate([[[[xr*1.04*q, yc+(yr-yc)*q*q-.003, zc+(zr-zc)*q*q-.025] for q in a]], P[:1]]), PLASTIC, smooth=35); p.grid(P[:5], DARK, smooth=35); p.grid(P[4:], DARK if sport else LIGHTIN, smooth=35); p.tube(P[4]+[0, -.004, .002], .0045, REDP if sport else ALLOY, 6)
-    # 핸들 위로 보이게 세운 화면 계기판
-    c, s_ = np.cos(.18), np.sin(.18); M = np.array([[1, 0, 0], [0, c, s_], [0, -s_, c]]); p.box((-.37, y0+.010, zd-.006), (.158, .060, .008), GLOSS, .007, M); p.box((-.37, y0+.074, zd-.004), (.166, .0045, .030), DARK, .004); p.box((-.37, y0-.030, zd-.050), (.13, .035, .045), DARK, .02)
-    q = np.array([[[-.37+s*.150, y0+.062-.104*t, zd-.0055+.019*t] for s in (-1, 1)] for t in (0, 1)]); p.grid(q, SCREEN, uv=[[[0, 0], [1, 0]], [[0, 1], [1, 1]]], smooth=5)
-    q = np.array([[[s*.135, y0-.045-.135*t, zd+.014+.02*t] for s in (-1, 1)] for t in (0, 1)]); p.grid(q, SCREEN, uv=[[[2, 0], [3, 0]], [[2, 1], [3, 1]]], smooth=5); p.box((0, y0-.112, zd+.002), (.145, .076, .010), GLOSS, .006)
-    for x in (-w+.12, -.18, .18, w-.12):
-        p.box((x, y0-.125, zd+.0), (.055, .024, .008), GLOSS, .005)
-        for k in range(3): p.box((x, y0-.139+k*.014, zd+.009), (.05, .0022, .002), ALLOY)
-    p.box((0, floor+.20, z0+1.02), (.115, .17, .55), DARK, .04); p.box((0, floor+.385, z0+.86), (.032, .045, .032), GLOSS, .02); p.box((0, floor+.41, z0+1.30), (.10, .03, .20), LIGHTIN, .03)
-    P = np.array([[[-w-.07, floor, z0-.1], [w+.07, floor, z0-.1]], [[-w-.07, floor, z0+3.0 if rear else z0+2.0], [w+.07, floor, z0+3.0 if rear else z0+2.0]]]); p.grid(P, DARK)
-    for x in (-.37, .37): seat(p, x, seats[0], floor-.02, DARK, .80 if sport else .97)
-    if rear: p.box((0, floor+.28, seats[1]+.05), (w-.22, .085, .26), DARK, .06); c, s = np.cos(.36), np.sin(.36); p.box((0, floor+.62, seats[1]+.30), (w-.20, .30, .07), DARK, .06, np.array([[1, 0, 0], [0, c, -s], [0, s, c]]))
-    p.box((0, roof_y-.10, z0+.62), (.115, .034, .012), GLOSS, .01); p.tube([(0, roof_y-.075, z0+.60), (0, roof_y-.02, z0+.52)], .008, PLASTIC)   # 거울
-    for sd in (-1, 1): p.box((sd*(w-.02), belt-.20, .25), (.035, .055, .42), DARK, .03); p.box((sd*(w-.045), belt-.12, -.1), (.012, .012, .07), ALLOY, .006)
-
 def car(b, detail=1.0, opaque=False, inner=True, door=(-.78, .16, 1.02), windows=None):
     """차체 전체. 돌려주는 값: (불투명, 유리)"""
     p, g = Part(), Part(); m = b.marks; step = .042/detail
@@ -121,10 +95,10 @@ def car(b, detail=1.0, opaque=False, inner=True, door=(-.78, .16, 1.02), windows
     for a in b.axle: zs.append(a+b.arch*np.array([-1.0, -.985, -.94, -.85, -.72, .72, .85, .94, .985, 1.0] if not lo_ else [-1.0, -.94, -.55, .55, .94, 1.0]))
     u = np.unique(np.r_[b.u_at(np.concatenate(zs)), np.arange(b.K), [b.u_at(z) for z in door] if not lo_ else []]); u = u[np.r_[True, np.diff(u) > (2e-3 if not lo_ else .15)]]; u = np.unique(np.r_[u[np.min(np.abs(u[:, None]-np.arange(b.K)), 1) > .012], np.arange(b.K)]); k = b.f(u); um = (u[1:]+u[:-1])/2
     nq = int(10*detail)+2; q = np.unique(np.r_[np.linspace(0, .9, nq), .94, .975, 1.0]) if not lo_ else np.array([0, .6, 1.0]); T = b.top(k[None], q[:, None]*np.ones(len(u))); gm = np.linspace(0, 1, 6 if not lo_ else 2); G = np.stack([b.green(k, t) for t in gm]); sm = np.unique(np.r_[0, .02, .05, .09, np.linspace(.14, 1, int(11*detail)+2)]) if not lo_ else np.array([0, .22, .6, 1.0]); S = b.side(k[None], sm[:, None]*np.ones(len(u)))
-    qm = (q[1:]+q[:-1])/2; cab = (um > m["cowl"]) & (um < m["deck"]); ws = (um > m["cowl"]) & (um < m["head0"]); rg = (um > m["head1"]) & (um < m["deck"]); qw = .945
+    qm = (q[1:]+q[:-1])/2; cab_ = (um > m["cowl"]) & (um < m["deck"]); ws = (um > m["cowl"]) & (um < m["head0"]); rg = (um > m["head1"]) & (um < m["deck"]); qw = .945
     wt = (ws | rg)[None] & (qm < qw)[:, None]; pil = np.zeros(len(um), bool)
     for a in m["pillars"]: pil |= np.abs(um-a) < m.get("pw", .10)
-    sw = cab & (um > m["sw0"]) & (um < m["sw1"])
+    sw = cab_ & (um > m["sw0"]) & (um < m["sw1"])
     roofglass = m.get("glassroof") and True
     top_mat = np.full(wt.shape, PAINT); tr = (um >= m["head0"]) & (um <= m["head1"])
     if roofglass: top_mat[(qm < .93)[:, None] & tr[None]] = GLOSS
@@ -135,12 +109,12 @@ def car(b, detail=1.0, opaque=False, inner=True, door=(-.78, .16, 1.02), windows
         for mm in (PAINT, GLOSS): put(T, mm, ~wt & (top_mat == mm))
         gl = DGLASS if opaque else GLASS
         put(T, gl, wt, o if opaque else og)
-        full = np.ones((len(gm)-1, 1), bool); w_ = full & (sw & ~pil)[None]; put(G, GLOSS, full & (cab & (pil | ~sw))[None]); put(G, PAINT, full & ~cab[None]); put(G, gl, w_, o if opaque else og)
+        full = np.ones((len(gm)-1, 1), bool); w_ = full & (sw & ~pil)[None]; put(G, GLOSS, full & (cab_ & (pil | ~sw))[None]); put(G, PAINT, full & ~cab_[None]); put(G, gl, w_, o if opaque else og)
         put(S, PAINT, np.ones((len(sm)-1, len(um)), bool))
         if lo_: p.add(o, mirror=mir); continue
         # 옆 유리 둘레의 검은 고무
         for row, a_, b_ in ((G[-1], .0, .014), (G[0], -.004, .016)):
-            c = np.r_[False, cab] | np.r_[cab, False]; r = row[c]; d = np.array([0, 1., 0]); N = np.array([.9, .35, 0]); p2 = np.stack([r+N*.004+d*(b_ if row is G[-1] else -a_), r+N*.004-d*(a_ if row is G[-1] else b_)]); o.grid(p2, GLOSS, flip=True)
+            c = np.r_[False, cab_] | np.r_[cab_, False]; r = row[c]; d = np.array([0, 1., 0]); N = np.array([.9, .35, 0]); p2 = np.stack([r+N*.004+d*(b_ if row is G[-1] else -a_), r+N*.004-d*(a_ if row is G[-1] else b_)]); o.grid(p2, GLOSS, flip=True)
         # 바퀴집
         for a in b.axle:
             c = np.abs(k[:, 5]-a) <= b.arch+1e-6; e = S[-1][c]; L = [e]; 
@@ -149,7 +123,7 @@ def car(b, detail=1.0, opaque=False, inner=True, door=(-.78, .16, 1.02), windows
         # 아래쪽 검은 치마
         c = ~np.any([np.abs(um-0) < 0], 0); lo = S[-1]; ok = ~((np.abs(k[:, 5:6]-np.array(b.axle)) < b.arch-1e-6).any(1)); okq = (ok[1:] & ok[:-1])[None]; f = lo.copy(); f[:, 1] -= .05; f[:, 0] -= .03; h = f.copy(); h[:, 0] = .0; o.grid(np.array([lo, f]), PLASTIC, flip=True, keep=okq); o.grid(np.array([f, h]), PLASTIC, flip=True, keep=okq)
         if inner:
-            for P, kp in ((T-np.array([0, .035, 0]), ~wt), (G*[.955, 1, 1], full & (cab & (pil | ~sw))[None]), (S*[.93, 1, 1], ((sm[1:]+sm[:-1])/2 < .93)[:, None] & cab[None])): o.grid(P, LIGHTIN if P is T else DARK, flip=False, keep=kp & cab[None])
+            for P, kp in ((T-np.array([0, .035, 0]), ~wt), (G*[.955, 1, 1], full & (cab_ & (pil | ~sw))[None]), (S*[.965, 1, 1], ((sm[1:]+sm[:-1])/2 < .93)[:, None] & cab_[None])): o.grid(P, cabin.CARPET if P.shape == S.shape else cabin.LINER, flip=False, keep=kp & cab_[None])
         p.add(o, mirror=mir); g.add(og, mirror=mir)
         # 문 이음매, 손잡이
         s_ = lambda a, t: b.side(b.f(np.clip(a, 0, b.K-1)), t); r = Part(); tt = np.linspace(.01, .94, 26)
@@ -189,15 +163,14 @@ sedan_k = [(-2.33, .735, -2.06, .700, .715, -2.02, .672, .800, .800), (-2.05, .8
            (-.62, 1.19, -.56, 1.165, .655, -.66, .905, .888, .908), (-.26, 1.355, -.16, 1.335, .575, -.36, .915, .890, .910), (.05, 1.425, .10, 1.392, .555, .10, .925, .892, .910), (.50, 1.442, .50, 1.405, .550, .56, .938, .890, .910), (.98, 1.405, .92, 1.375, .550, 1.02, .955, .882, .905),
            (1.36, 1.275, 1.30, 1.245, .580, 1.32, .972, .872, .900), (1.72, 1.105, 1.70, 1.065, .655, 1.66, .985, .858, .890), (2.02, 1.088, 1.97, 1.046, .690, 1.95, .990, .835, .870), (2.32, 1.075, 2.12, 1.030, .690, 2.08, .985, .800, .825)]
 def sedan(detail=1., opaque=False, taxi=False):
-    b = Body(sedan_k, dict(cowl=3, head0=6, head1=8, deck=10, sw0=3.35, sw1=9.62, pillars=[6.42, 8.62], pw=.10), (-1.42, 1.42), .335, .385, .215, ([0, .10, .3, .62, .8, 1], [-2.33, -2.375, -2.40, -2.42, -2.415, -2.34]), ([0, .06, .3, .55, .8, 1], [2.32, 2.345, 2.33, 2.40, 2.42, 2.34]))
+    b = Body(sedan_k, dict(cowl=3, head0=5.36, head1=8, deck=10, sw0=3.35, sw1=9.62, pillars=[6.42, 8.62], pw=.10), (-1.42, 1.42), .335, .385, .215, ([0, .10, .3, .62, .8, 1], [-2.33, -2.375, -2.40, -2.42, -2.415, -2.34]), ([0, .06, .3, .55, .8, 1], [2.32, 2.345, 2.33, 2.40, 2.42, 2.34]))
     p, g = car(b, detail, opaque, not opaque, door=(-.86, .20, 1.12))
     common(p, b, dict(front=[([(.52, .10), (.985, .16), (.985, .30), (.50, .24)], GLOSS, .003), ([(.55, .125), (.96, .18), (.95, .245), (.54, .20)], HEAD, .006), ([(-.50, .20), (.50, .20), (.44, .52), (-.44, .52)], GLOSS, .003), ([(-.60, .66), (.60, .66), (.70, .90), (-.70, .90)], PLASTIC, .003), ([(.72, .62), (.93, .60), (.93, .84), (.76, .84)], GLOSS, .003)] + [([(-.485+i*.004, .235+i*.05), (.485-i*.004, .235+i*.05), (.483-i*.004, .247+i*.05), (-.483+i*.004, .247+i*.05)], ALLOY, .010) for i in range(6)],
         rear=[([(-.985, .10), (.985, .10), (.985, .155), (-.985, .155)], GLOSS, .003), ([(-.95, .112), (.95, .112), (.95, .140), (-.95, .140)], TAIL, .006), ([(.60, .155), (.985, .155), (.985, .30), (.66, .28)], GLOSS, .003), ([(.66, .17), (.96, .17), (.96, .215), (.68, .21)], BRAKE, .006), ([(.68, .225), (.96, .23), (.95, .275), (.70, .265)], BL, .006), ([(-.62, .78), (.62, .78), (.70, .97), (-.70, .97)], PLASTIC, .003), ([(.40, .86), (.56, .86), (.56, .93), (.40, .93)], ALLOY, .006)],
         side=[([(-2.02, .13), (-1.80, .10), (-1.84, .17), (-2.02, .25)], HEAD, .004), ([(1.90, .10), (2.07, .10), (2.07, .28), (1.96, .24)], TAIL, .004)], plates=[(-1, .60, .26), (1, .50, .26)], mirror=(.90, .985, -.62)))
     F = lambda a, t: b.top(b.f(a), t); ribbon(p, F, np.full(30, .04), np.linspace(-.93, .93, 30), PLASTIC); ribbon(p, F, np.full(30, 10.15), np.linspace(-.93, .93, 30), PLASTIC)
     for sg in (-1, 1): ribbon(p, F, np.linspace(.04, 2.92, 30), np.full(30, sg*.95), PLASTIC); ribbon(p, F, np.linspace(10.15, 11.95, 14), np.full(14, sg*.95), PLASTIC)
-    if not opaque: interior(p, (-.90, .93), .93, .80, .27, 1.40, edge=sedan_k[3])
-    else: p.box((0, .62, .3), (.70, .28, 1.3), DARK)
+    if opaque: p.box((0, .62, .3), (.70, .28, 1.3), DARK)
     if taxi:
         p.box((0, 1.485, .32), (.31, .062, .115), SIGN, .035); p.box((0, 1.43, .32), (.27, .012, .09), PLASTIC)
         s_ = lambda a, t: b.side(b.f(np.clip(a, 0, b.K-1)), t)
@@ -209,7 +182,7 @@ sport_k = [(-2.20, .610, -1.93, .610, .735, -1.90, .585, .820, .835), (-1.92, .6
            (-.42, 1.010, -.36, .985, .640, -.50, .800, .892, .930), (-.02, 1.155, .06, 1.130, .545, -.16, .808, .888, .928), (.28, 1.215, .32, 1.182, .520, .22, .820, .885, .926), (.62, 1.222, .62, 1.188, .515, .58, .838, .888, .928), (.95, 1.180, .92, 1.145, .530, .90, .862, .905, .938),
            (1.42, 1.045, 1.36, 1.015, .600, 1.30, .892, .925, .950), (1.88, .935, 1.78, .925, .700, 1.76, .880, .900, .935), (2.08, .925, 1.94, .915, .720, 1.92, .868, .870, .900), (2.20, .930, 2.02, .910, .725, 1.98, .855, .845, .870)]
 def sport(detail=1., opaque=False):
-    b = Body(sport_k, dict(cowl=3, head0=6, head1=7.6, deck=10, sw0=3.4, sw1=8.9, pillars=[7.35], pw=.09, glassroof=True), (-1.30, 1.30), .345, .392, .150, ([0, .12, .35, .65, .85, 1], [-2.20, -2.235, -2.25, -2.26, -2.26, -2.20]), ([0, .08, .3, .55, .8, 1], [2.20, 2.215, 2.17, 2.24, 2.26, 2.12]), bulge=.03)
+    b = Body(sport_k, dict(cowl=3, head0=5.22, head1=7.6, deck=10, sw0=3.4, sw1=8.9, pillars=[7.35], pw=.09, glassroof=True), (-1.30, 1.30), .345, .392, .150, ([0, .12, .35, .65, .85, 1], [-2.20, -2.235, -2.25, -2.26, -2.26, -2.20]), ([0, .08, .3, .55, .8, 1], [2.20, 2.215, 2.17, 2.24, 2.26, 2.12]), bulge=.03)
     p, g = car(b, detail, opaque, not opaque, door=(-.70, .74))
     common(p, b, dict(front=[([(.55, .11), (.99, .12), (.99, .26), (.62, .25)], GLOSS, .003), ([(.60, .135), (.97, .14), (.97, .185), (.62, .19)], HEAD, .006), ([(-.62, .46), (.62, .46), (.52, .86), (-.52, .86)], PLASTIC, .003), ([(.68, .44), (.96, .36), (.95, .84), (.62, .86)], GLOSS, .003), ([(-.80, .92), (.80, .92), (.84, .97), (-.84, .97)], GLOSS, .012)] + [([(-.60+i*.012, .51+i*.065), (.60-i*.012, .51+i*.065), (.595-i*.012, .523+i*.065), (-.595+i*.012, .523+i*.065)], GLOSS, .008) for i in range(5)],
         rear=[([(-.985, .13), (.985, .13), (.985, .25), (-.985, .25)], GLOSS, .003), ([(-.96, .160), (.96, .160), (.96, .185), (-.96, .185)], TAIL, .007), ([(.62, .195), (.96, .195), (.96, .232), (.66, .232)], BRAKE, .007), ([(.70, .26), (.95, .26), (.95, .30), (.72, .30)], BL, .005), ([(-.74, .66), (.74, .66), (.84, .99), (-.84, .99)], PLASTIC, .004)],
@@ -222,8 +195,7 @@ def sport(detail=1., opaque=False):
         p.box((sg*.52, .985, 2.0), (.010, .07, .06), GLOSS, .004)
         for q in (.36, .47): i = len(p.t); p.lathe([(2.16, .040), (2.30, .040), (2.30, .034), (2.18, .034)], ALLOY, 20, axis=2, c=(sg*q, .31, -.02)); p.orient(i, np.array([sg*q, .31, 2.2]))
         for q in (.10, .24): p.box((sg*q, .20, 2.14), (.006, .06, .12), PLASTIC)
-    if not opaque: interior(p, (-.72, .805), .82, .82, .20, 1.17, rear=False, seats=(.28, 0), sport=True, edge=sport_k[3])
-    else: p.box((0, .52, .3), (.70, .24, 1.0), DARK)
+    if opaque: p.box((0, .52, .3), (.70, .24, 1.0), DARK)
     return p, g
 
 # ---------------------------------------------------------------- SUV, 경차
@@ -482,19 +454,23 @@ def mat():
     p.box((.35, .07, -.15), (.17, .035, .17), WOOD, .01); p.box((-.05, .13, .2), (.13, .10, .09), PAINT2, .03)
     for x, z in ((.62, .1), (.52, .3), (.1, -.35)): p.lathe([(.03, .036), (.14, .040), (.145, 0)], [WHITE, REDP, WHITE][int(x*10) % 3], 12, 1, (x, 0, z))
     return p
-def mirrors(x, y, z, cowl_z, roof_y):
+def mirrors(x, y, z, room):
     """거울 유리: 뒤를 비추는 화면을 좌우로 뒤집어 붙인다 (좌우 거울과 실내 거울)"""
     p = Part()
     def face(c, h, u, v): p.grid(np.array([[[c[0]+a*h[0], c[1]+b*h[1], c[2]] for a in (-1, 1)] for b in (1, -1)]), MIRROR, uv=[[[u[0], v[0]], [u[1], v[0]]], [[u[0], v[1]], [u[1], v[1]]]], smooth=5)
     face((-x-.085, y+.0015, z+.0475), (.073, .0435), (.99, .70), (.24, .93)); face((x+.085, y+.0015, z+.0475), (.073, .0435), (.30, .01), (.24, .93))
-    face((0, roof_y-.10, cowl_z+.62+.0128), (.108, .028), (.64, .36), (.34, .63)); return p
+    face(room, (.114, .0275), (.64, .36), (.34, .63)); return p
 def lamp():
     """진입각 지시등 한 개: 색은 셰이더가 보는 각도로 정한다"""
     p = Part(); n = 16; th = np.linspace(0, 2*np.pi, n+1); P = np.array([np.c_[np.zeros(n+1), np.zeros(n+1), np.zeros(n+1)], np.c_[np.cos(th), np.sin(th), np.zeros(n+1)]]); p.grid(P, 25, smooth=5); p.grid(P, 25, flip=True, smooth=5); return p
 if __name__ == "__main__":
     out = {}; cg = dict(sedan=.54, sport=.45)
-    for nm, fn, c in (("sedan", lambda: sedan(1.0), .54), ("sport", lambda: sport(1.0), .45), ("taxi", lambda: sedan(1.0, taxi=True), .54)):
-        p, g = fn(); out[nm] = p.bake((0, -c, 0)); out[nm+"_glass"] = g.bake((0, -c, 0)); out[nm+"_mirror"] = (mirrors(.90, .885, -.48, -.72, 1.17) if nm == "sport" else mirrors(.90, .985, -.62, -.90, 1.40)).bake((0, -c, 0))
+    steer = {k: cabin.steering(k == "sport", cabin.HIDE) for k in ("sedan", "sport")}
+    def player(nm, fn, c, room):
+        """내가 모는 차: 차체, 실내, 유리, 거울. 실내는 차체에 가려지는 빛까지 재어 둔다"""
+        p, g = fn(); o = (0, -c, 0); body = p.bake(o); q = cabin.cabin(nm); inn = q.bake(o); w = Part(); w.add(steer["sport" if nm == "sport" else "sedan"], cabin.rx(-.40), np.array(cabin.WHEEL)+(np.array([0, -.12, .20]) if nm == "sport" else 0)); w = w.bake(o)
+        return {nm: shade(body, [inn], 32), nm+"_in": shade(inn, [body, w], 56, .003), nm+"_glass": g.bake(o), nm+"_mirror": (mirrors(.90, .885, -.48, room) if nm == "sport" else mirrors(.90, .985, -.62, room)).bake(o)}
+    for q in (player("sedan", lambda: sedan(1.0), .54, (0, 1.280, -.1785)), player("sport", lambda: sport(1.0), .45, (0, 1.067, .0115)), player("taxi", lambda: sedan(1.0, taxi=True), .54, (0, 1.280, -.1785))): out.update(q)
     for nm, fn in (("t_sedan", lambda: sedan(.5, True)[0]), ("t_taxi", lambda: sedan(.5, True, True)[0]), ("t_sport", lambda: sport(.5, True)[0]), ("t_suv", suv), ("t_mini", mini), ("t_van", van), ("t_truck", truck), ("t_bus", bus), ("t_bike", bike)):
         p = fn()
         for ax, tr, r, w, n in {"t_sedan": [(1.42, .80, .335, .21, 5)], "t_taxi": [(1.42, .80, .335, .21, 5)], "t_sport": [(1.30, .83, .345, .24, 5)], "t_suv": [(1.35, .80, .365, .23, 5)], "t_mini": [(1.15, .70, .29, .17, 5)], "t_van": [(1.5, .84, .34, .21, 6)]}.get(nm, []):
@@ -521,8 +497,10 @@ if __name__ == "__main__":
             for z in (-a, a): p.add(wheel(r, w, n), off=(tr, r, z), mirror=bool(s))
         out[nm+"_low"] = p.bake()
     Q_ = 1.0; Part.round = True
-    out["wheel_sedan"] = wheel(.335, .225, 5, 1).bake(); out["wheel_sport"] = wheel(.345, .265, 7, 1).bake(); out["wheel_taxi"] = wheel(.335, .215, 9, 2).bake(); out["caliper"] = caliper(.24, .11, False).bake(); out["caliper_sport"] = caliper(.24, .13, True).bake(); out["steering"] = steering().bake(); out["yoke"] = yoke().bake(); out["prop"] = prop().bake()
+    out["wheel_sedan"] = wheel(.335, .225, 5, 1).bake(); out["wheel_sport"] = wheel(.345, .265, 7, 1).bake(); out["wheel_taxi"] = wheel(.335, .215, 9, 2).bake(); out["caliper"] = caliper(.24, .11, False).bake(); out["caliper_sport"] = caliper(.24, .13, True).bake(); out["steering"] = shade(steer["sedan"].bake(), (), 40); out["steering_sport"] = shade(steer["sport"].bake(), (), 40); out["yoke"] = yoke().bake(); out["prop"] = prop().bake()
     p, g = plane(); out["plane"] = p.bake(); out["plane_glass"] = g.bake(); out["umbrella"] = umbrella().bake(); out["phone"] = phone().bake()
     for nm, fn in (("tug", tug), ("cart", cart), ("stairs", stairs), ("tent", tent), ("mat", mat), ("lamp", lamp)): out[nm] = fn().bake()
     out["airliner"] = airliner().bake((0, 3.60, 0))
+    for k in out:   # 거리의 차와 비행기도 스스로 드리우는 그늘을 재어 둔다
+        if out[k][0].shape[1] < 10 and not k.endswith(("_glass", "_mirror", "_low")) and k not in ("lamp",): out[k] = shade(out[k], (), 32)
     import os; os.makedirs(os.path.dirname(OUT), exist_ok=True); save(OUT, out)

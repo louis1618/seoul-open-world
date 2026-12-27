@@ -46,7 +46,7 @@ pub const fn rgb(r: u16, g: u16, b: u16) -> u16 {
 pub struct ModelsPlugin;
 impl Plugin for ModelsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreStartup, load.after(crate::gfx::setup));
+        app.add_systems(PreStartup, load.after(crate::gfx::setup).after(crate::dash::setup));
     }
 }
 
@@ -78,28 +78,30 @@ pub fn split(v: &[f32]) -> V8 {
     o
 }
 
-pub fn load(mut commands: Commands, shared: Res<Shared>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<Mat<Vehicle>>>, mut images: ResMut<Assets<Image>>) {
+pub fn load(mut commands: Commands, shared: Res<Shared>, screens: Res<crate::dash::Screens>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<Mat<Vehicle>>>, mut images: ResMut<Assets<Image>>) {
     let plate = Some(images.add(crate::gfx::picture(&crate::gfx::assets_dir().join("textures/plate.png"), true)));
+    let dash = Some(images.add(crate::gfx::picture(&crate::gfx::assets_dir().join("textures/dash.png"), true)));
     let (h, b) = pack("models/vehicles.bin");
     let mut parts = HashMap::new();
     for (k, v) in h.as_object().unwrap() {
         let q: Vec<usize> = v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as usize).collect();
         let (o, nv, ni) = (q[0], q[1], q[2]);
         let (p, n, uv) = split(&f32s(&b[o..o + nv * 32]));
-        let m = &b[o + nv * 32..o + nv * 33];
-        let i = o + (nv * 33).next_multiple_of(4);
+        let (m, ao) = b[o + nv * 32..o + nv * 34].split_at(nv);
+        let i = o + (nv * 34).next_multiple_of(4);
+        let inside = if k.ends_with("_in") || k.starts_with("steering") { 1.0 } else { 0.0 };
         let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, p)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, n)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
             .with_inserted_indices(Indices::U32(u32s(&b[i..i + ni * 4])));
-        // 거울은 보통 재질을 쓰므로 부위 번호를 넣지 않는다
+        // 색 자리에 부위 번호, 가려진 정도, 실내 여부를 넣는다. 거울은 보통 재질을 쓰므로 뺀다
         if !k.ends_with("_mirror") {
-            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, m.iter().map(|m| [*m as f32 / 255.0, 0.0, 0.0, 1.0]).collect::<Vec<_>>());
+            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, m.iter().zip(ao).map(|(m, a)| [*m as f32 / 255.0, *a as f32 / 255.0, inside, 1.0]).collect::<Vec<_>>());
         }
         parts.insert(k.clone(), meshes.add(small(mesh)));
     }
-    let body = mats.add(Mat { base: StandardMaterial { clearcoat: 1.0, base_color_texture: plate, ..default() }, extension: Vehicle::new(&shared, Vec4::ZERO) });
+    let body = mats.add(Mat { base: StandardMaterial { clearcoat: 1.0, base_color_texture: plate, emissive_texture: dash, metallic_roughness_texture: Some(screens.map.clone()), occlusion_texture: Some(screens.over.clone()), ..default() }, extension: Vehicle::new(&shared, Vec4::ZERO) });
     let glass = mats.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, clearcoat: 0.5, ..default() }, extension: Vehicle::new(&shared, Vec4::X) });
     commands.insert_resource(Models { parts, body: MeshMaterial3d(body), glass: MeshMaterial3d(glass) });
 }

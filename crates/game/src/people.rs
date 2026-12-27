@@ -48,6 +48,7 @@ struct WhoHead {
     ibm: serde_json::Value,
     parts: HashMap<String, [usize; 3]>,
     at: usize,
+    grip: Vec<serde_json::Value>,
 }
 pub struct Clip {
     pub fps: f32,
@@ -104,6 +105,9 @@ pub struct Avatar {
     coat: Handle<Mesh>,
     under: Handle<Mesh>,
     headless: Handle<Mesh>,
+    grip: Handle<Mesh>,
+    hold: [Mat3; 2],
+    at: [Vec3; 2],
     mat: M3<Person>,
 }
 #[derive(Resource)]
@@ -170,6 +174,8 @@ pub struct Wear {
     pub mask: bool,
     /// 내가 1인칭으로 보는 몸: 머리를 뺀다
     pub headless: bool,
+    /// 핸들을 쥔 손 모양 (1인칭 운전)
+    pub grip: bool,
     pub tag: u32,
     pub lod: u8,
 }
@@ -223,7 +229,7 @@ fn dress(mut commands: Commands, people: Res<People>, mut q: Query<(Entity, &mut
         let w = b.wear;
         let mut list = vec![];
         if w.headless {
-            list.push(a.headless.clone());
+            list.push(if w.grip { a.grip.clone() } else { a.headless.clone() });
         } else if w.coat {
             list.extend([a.under.clone(), a.coat.clone()]);
         } else {
@@ -260,7 +266,8 @@ fn apply(o: Res<Origin>, mut q: Query<(&Body, &mut Transform)>, mut g: Query<&mu
     }
 }
 
-fn mesh(b: &[u8], at: usize, part: [usize; 3], tangents: bool, headless: bool) -> Mesh {
+/// cut: 빼고 그릴 뼈들. 1인칭에서는 머리를, 운전석에서는 가슴 위까지 뺀다
+fn mesh(b: &[u8], at: usize, part: [usize; 3], tangents: bool, cut: &[usize]) -> Mesh {
     let [o, nv, ni] = part;
     let b = &b[at..];
     let (p, n, uv) = split(&f32s(&b[o..o + nv * 32]));
@@ -278,8 +285,8 @@ fn mesh(b: &[u8], at: usize, part: [usize; 3], tangents: bool, headless: bool) -
         .collect();
     o = (o + nv * 4).next_multiple_of(4);
     let mut ix: Vec<u32> = b[o..o + ni * 4].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
-    if headless {
-        let head = |i: u32| (0..4).map(|k| if jo[i as usize][k] == bone::HEAD as u16 { we[i as usize][k] } else { 0.0 }).sum::<f32>() > 0.5;
+    if !cut.is_empty() {
+        let head = |i: u32| (0..4).map(|k| if cut.contains(&(jo[i as usize][k] as usize)) { we[i as usize][k] } else { 0.0 }).sum::<f32>() > 0.5;
         ix = ix.chunks_exact(3).filter(|t| !t.iter().all(|i| head(*i))).flatten().copied().collect();
     }
     let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
@@ -328,8 +335,8 @@ fn load(mut commands: Commands, shared: Res<Shared>, mut meshes: ResMut<Assets<M
                 let (nw, nh) = n.dimensions();
                 let (cd, cl) = mips(c.into_raw(), cw as usize, ch as usize, true, true);
                 let (nd, nl) = mips(n.into_raw(), nw as usize, nh as usize, false, false);
-                let part = |k: &str, t: bool, hl: bool| mesh(&b, w.at, w.parts[k], t, hl);
-                let m = [part("lod0", true, false), part("lod1", false, false), part("lod2", false, false), part("mask", false, false), part("coat", false, false), part("under", true, false), part("lod0", true, true)];
+                let part = |k: &str, t: bool, cut: &[usize]| mesh(&b, w.at, w.parts[k], t, cut);
+                let m = [part("lod0", true, &[]), part("lod1", false, &[]), part("lod2", false, &[]), part("mask", false, &[]), part("coat", false, &[]), part("under", true, &[]), part("lod0", true, &[bone::HEAD]), part("grip", true, &[3, bone::NECK, bone::HEAD, 6, 10])];
                 done.lock().unwrap().push((i, image(cd, cw, ch, 1, cl, true, false), image(nd, nw, nh, 1, nl, false, false), m));
             });
         }
@@ -357,6 +364,9 @@ fn load(mut commands: Commands, shared: Res<Shared>, mut meshes: ResMut<Assets<M
                 coat: t(),
                 under: t(),
                 headless: t(),
+                grip: t(),
+                hold: std::array::from_fn(|i| Mat3::from_cols_slice(&flat(&w.grip[i])[3..12])),
+                at: std::array::from_fn(|i| Vec3::from_slice(&flat(&w.grip[i])[..3])),
                 mat: MeshMaterial3d(mat),
             }
         })
@@ -414,7 +424,7 @@ pub fn umbrella_at(bones: &[Affine3A; N]) -> Transform {
 /// 땅바닥에 앉은 자세 (무릎을 세우고).
 pub fn sit_down(p: &People, who: usize, time: f32) -> [Affine3A; N] {
     let c = p.clip(p.who[who].female, "sit");
-    let mut g = p.solve(who, &c.at(time / c.secs()));
+    let mut g = p.solve(who, &c.at(time));
     let hip = Vec3::from(g[0].translation);
     let m = Affine3A::from_translation(Vec3::new(0.0, 0.13, 0.0)) * Affine3A::from_quat(Quat::from_rotation_x(0.22)) * Affine3A::from_translation(-hip);
     for b in &mut g {
@@ -427,9 +437,25 @@ pub fn sit_down(p: &People, who: usize, time: f32) -> [Affine3A; N] {
     g
 }
 /// 운전석: 골반을 seat에 두고 lean만큼 기댄 뒤 손과 발을 댄다.
-pub fn drive_pose(p: &People, who: usize, time: f32, seat: Vec3, lean: f32, hands: [Vec3; 2], feet: [Vec3; 2]) -> [Affine3A; N] {
+/// 쥘 자리: 테의 한가운데, 엄지가 갈 방향, 손바닥이 볼 방향
+#[derive(Clone, Copy)]
+pub struct Hold(pub Vec3, pub Vec3, pub Vec3);
+impl People {
+    /// 손뼈가 놓일 자리와 방향. 왼손 뼈대는 오른손을 거울에 비춘 꼴이라 손끝 방향의 부호가 반대다
+    fn grasp(&self, who: usize, side: usize, h: Hold) -> (Vec3, Quat) {
+        let a = &self.who[who];
+        let l = a.hold[side];
+        let up = h.1.normalize();
+        let palm = (h.2 - up * h.2.dot(up)).normalize();
+        let sign = l.x_axis.cross(l.y_axis).dot(l.z_axis).signum();
+        let q = Quat::from_mat3(&(Mat3::from_cols(up, palm, up.cross(palm) * sign) * l.transpose())).normalize();
+        (h.0 - q * a.at[side], q)
+    }
+}
+/// time: 앉은 동작의 어느 자리인지(0~1)
+pub fn drive_pose(p: &People, who: usize, time: f32, seat: Vec3, lean: f32, hands: [Hold; 2], feet: [Vec3; 2]) -> [Affine3A; N] {
     let c = p.clip(p.who[who].female, "sit");
-    let mut g = p.solve(who, &c.at(time / c.secs()));
+    let mut g = p.solve(who, &c.at(time));
     let hip = Vec3::from(g[0].translation);
     let m = Affine3A::from_translation(seat) * Affine3A::from_quat(Quat::from_rotation_x(lean)) * Affine3A::from_translation(-hip);
     for b in &mut g {
@@ -440,8 +466,18 @@ pub fn drive_pose(p: &People, who: usize, time: f32, seat: Vec3, lean: f32, hand
         let (_, q, t) = g[b].to_scale_rotation_translation();
         g[b] = Affine3A::from_rotation_translation(Quat::from_rotation_x(-lean * 0.8) * q, t);
     }
+    // 팔이 모자라면 팔꿈치에 여유가 남을 만큼 몸을 앞으로 당겨 앉는다
+    let hold = [0, 1].map(|i| p.grasp(who, i, hands[i]));
+    let short = [bone::L_ARM, bone::R_ARM].iter().zip(&hold).map(|(r, h)| {
+        let q = |k: usize| Vec3::from(g[k].translation);
+        (h.0 - q(*r)).length() - 0.94 * ((q(r + 1) - q(*r)).length() + (q(r + 2) - q(r + 1)).length())
+    }).fold(0.0f32, f32::max);
+    for b in &mut g {
+        b.translation.z -= short.min(0.25);
+    }
     for (i, (r, s)) in [(bone::L_ARM, -1.0f32), (bone::R_ARM, 1.0)].into_iter().enumerate() {
-        p.reach(&mut g, r, hands[i], Vec3::new(0.55 * s, -1.0, 0.25), None);
+        let (at, q) = hold[i];
+        p.reach(&mut g, r, at, Vec3::new(0.55 * s, -1.0, 0.25), Some(q));
     }
     for (i, (r, s)) in [(bone::L_THIGH, -1.0f32), (bone::R_THIGH, 1.0)].into_iter().enumerate() {
         p.reach(&mut g, r, feet[i], Vec3::new(0.18 * s, 1.0, -0.15), None);

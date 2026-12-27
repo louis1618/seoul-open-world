@@ -1,31 +1,23 @@
 import bevy_pbr::render::mesh_functions::get_tag;
-import bevy_pbr::render::pbr_bindings::{base_color_texture, base_color_sampler};
-// 계기판 글자: 일곱 획 숫자
-fn seg7(q: vec2<f32>, d: i32) -> f32 {
-    if q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0 { return 0.0; }
-    var m = array<u32, 12>(0x3fu, 0x06u, 0x5bu, 0x4fu, 0x66u, 0x6du, 0x7du, 0x07u, 0x7fu, 0x6fu, 0x40u, 0x00u); let b = m[clamp(d, 0, 11)];
-    let p = vec2(q.x * 0.62 + 0.0, q.y); let t = 0.085; var o = 0.0;
-    let hz = step(0.07, q.x) * step(q.x, 0.93);
-    if (b & 1u) != 0u { o = max(o, step(p.y, t) * hz); }
-    if (b & 64u) != 0u { o = max(o, step(abs(p.y - 0.5), t * 0.5) * hz); }
-    if (b & 8u) != 0u { o = max(o, step(1.0 - t, p.y) * hz); }
-    let r = step(1.0 - t * 1.6, q.x); let l = step(q.x, t * 1.6); let up = step(p.y, 0.5) * step(0.03, p.y); let dn = step(0.5, p.y) * step(p.y, 0.97);
-    if (b & 2u) != 0u { o = max(o, r * up); } if (b & 4u) != 0u { o = max(o, r * dn); }
-    if (b & 16u) != 0u { o = max(o, l * dn); } if (b & 32u) != 0u { o = max(o, l * up); }
-    return o;
+import bevy_pbr::render::pbr_bindings::{base_color_texture, base_color_sampler, emissive_texture, emissive_sampler, metallic_roughness_texture, metallic_roughness_sampler, occlusion_texture, occlusion_sampler};
+// 단추 그림과 계기 눈금을 모은 판(dash.png, 2048칸). q는 판 위의 칸 위치
+fn print_(q: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> { return textureSampleGrad(emissive_texture, emissive_sampler, q / 2048.0, dx / 2048.0, dy / 2048.0); }
+struct Pen { p: vec2<f32>, dx: vec2<f32>, dy: vec2<f32> };
+fn cell(k: Pen, at: vec2<f32>, size: vec2<f32>, src: vec2<f32>, from_: vec2<f32>) -> f32 {
+    let q = (k.p - at) / size; if q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0 { return 0.0; }
+    let r = from_ / size; return print_(src + q * from_, k.dx * r, k.dy * r).a;
 }
-// 오른쪽 맞춤 정수. p=왼쪽 위 기준, s=글자 크기
-fn digits(p: vec2<f32>, at: vec2<f32>, s: vec2<f32>, val: f32, n: i32) -> f32 {
-    let q = (p - at) / s; let adv = 1.28; if q.y < 0.0 || q.y > 1.0 || q.x < 0.0 || q.x > adv * f32(n) { return 0.0; }
-    let i = i32(floor(q.x / adv)); let k = n - 1 - i; var v = i32(round(abs(val))); var pw = 1; for (var j = 0; j < k; j++) { pw *= 10; }
-    if v < pw && k > 0 { return 0.0; }
-    return seg7(vec2(fract(q.x / adv) * adv, q.y), (v / pw) % 10);
+// 오른쪽 맞춤 숫자: at은 마지막 글자의 오른쪽 위, w는 글자 폭
+fn number(k: Pen, at: vec2<f32>, w: f32, val: f32, n: i32, pad: bool) -> f32 {
+    let adv = w * 0.86; let i = i32(floor((at.x - k.p.x) / adv)); if i < 0 || i >= n || k.p.y < at.y || k.p.y > at.y + w * 2.0 { return 0.0; }
+    var v = i32(round(abs(val))); for (var j = 0; j < i; j++) { v /= 10; } if v == 0 && i > 0 && !pad { return 0.0; }
+    let c = at.x - (f32(i) + 0.5) * adv; return cell(k, vec2(c - w * 0.5, at.y), vec2(w, w * 2.0), vec2(1024.0 + 64.0 * f32(v % 10), 0.0), vec2(64.0, 128.0));
 }
-fn needle(p: vec2<f32>, a: f32, l: f32, w: f32) -> f32 { let d = vec2(sin(a), -cos(a)); let t = dot(p, d); let x = abs(p.x * d.y - p.y * d.x); return step(x, w * (1.0 - 0.6 * t / l)) * step(-0.06, t) * step(t, l); }
-fn dial(p: vec2<f32>, a0: f32, a1: f32, n: f32) -> f32 {
-    let r = length(p); let a = atan2(p.x, -p.y); let t = (a - a0) / (a1 - a0) * n; if a < a0 - 0.03 || a > a1 + 0.03 { return 0.0; }
-    return step(abs(fract(t + 0.5) - 0.5) * (a1 - a0) / n * r, 0.012) * step(0.34, r) * step(r, 0.44);
+fn hand(q: vec2<f32>, a: f32, tail: f32, l: f32, w: f32, e: f32) -> f32 {
+    let d = vec2(sin(a), -cos(a)); let t = dot(q, d); let x = abs(q.x * d.y - q.y * d.x); let ww = w * (1.0 - 0.62 * clamp(t / l, 0.0, 1.0));
+    return (1.0 - smoothstep(ww - e, ww + e, x)) * smoothstep(-tail - e, -tail + e, t) * (1.0 - smoothstep(l - e, l + e, t));
 }
+fn turn2(q: vec2<f32>, a: f32) -> vec2<f32> { let c = cos(a); let s = sin(a); return vec2(q.x * c - q.y * s, q.x * s + q.y * c); }
 // 번호판 글자: 숫자 셋, 한글 하나, 숫자 넷
 fn glyph(u: vec2<f32>, x: f32, wd: f32, cell: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
     let q = vec2((u.x - x) / wd, (u.y - 0.14) / 0.72); if q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0 { return 0.0; }
@@ -38,36 +30,79 @@ fn plate(u: vec2<f32>, id: u32, cab: bool) -> f32 {
     for (var i = 0; i < 4; i++) { o = max(o, glyph(u, 0.565 + f32(i) * 0.098, 0.098, vec4(f32(db[i]) * 0.0625, 0.0, 0.0625, 0.5), dx, dy)); }
     let h = select(id % 5u, 5u + id % 3u, cab); return max(o, glyph(u, 0.392, 0.135, vec4(f32(h) * 0.125, 0.5, 0.125, 0.5), dx, dy));
 }
-struct Dash { speed: f32, rpm: f32, gear: f32, head: f32, pitch: f32, bank: f32, alt: f32, vs: f32 };
-fn screen(uv: vec2<f32>, w: World) -> vec3<f32> {
-    let a = textureLoad(par, vec2<i32>(6, 0), 0); let b = textureLoad(par, vec2<i32>(7, 0), 0);
-    let page = i32(floor(uv.x + 0.001)); let p = vec2(clamp(uv.x - f32(page), 0.0, 1.0), uv.y); let ink = vec3(0.86, 0.94, 1.0); let acc = vec3(0.25, 0.75, 1.0);
-    if page < 1 { // 자동차 계기판
-        let q = (p - vec2(0.5, 0.52)) * vec2(2.9, 1.0); var c = vec3(0.012, 0.016, 0.022);
-        c += ink * digits(p, vec2(0.345, 0.27), vec2(0.082, 0.40), a.x, 3);
-        c += ink * 0.4 * step(abs(p.y - 0.80), 0.012) * step(abs(p.x - 0.5), 0.16);
-        // 회전수 막대
-        let t = (p.x - 0.06) / 0.88; let on = step(t, a.y); c += mix(acc, vec3(1.0, 0.16, 0.08), step(0.86, t)) * step(abs(p.y - 0.10), 0.035) * step(0.0, t) * step(t, 1.0) * mix(0.12, 1.0, on) * step(0.12, fract(t * 40.0));
-        if a.z < 0.5 { c += vec3(1.0, 0.45, 0.2) * step(abs(p.x - 0.86), 0.035) * step(abs(p.y - 0.52), 0.16); } else { c += acc * digits(p, vec2(0.83, 0.36), vec2(0.055, 0.30), a.z, 1); }
-        let h = floor(w.sky); let mn = floor(fract(w.sky) * 60.0); c += ink * 0.7 * (digits(p, vec2(0.06, 0.42), vec2(0.028, 0.18), h, 2) + digits(p, vec2(0.15, 0.42), vec2(0.028, 0.18), floor(mn / 10.0), 1) + digits(p, vec2(0.188, 0.42), vec2(0.028, 0.18), mn % 10.0, 1));
-        return c;
+// 지도 화면: 가는 쪽이 위로 오게 돌리고 앞을 멀리 눕혀 본다. up은 화면 위쪽 1칸이 덮는 거리(m)
+fn chart(p: vec2<f32>, w: World, aspect: f32, at: vec2<f32>, up: f32, tilt: f32, head: f32, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> {
+    let q = vec2((p.x - at.x) * aspect, at.y - p.y); let d = 1.0 / (1.0 - q.y * tilt); let m = q * d * up; let a = radians(head);
+    let g = view.world_position.xz + w.origin + vec2(m.x * cos(a) + m.y * sin(a), m.x * sin(a) - m.y * cos(a)); let uv = (g - ext.yz) / max(ext.w, 1.0); let k = d * d * up / max(ext.w, 1.0);
+    var c = vec3(0.010, 0.016, 0.024); if ext.w > 1.0 && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0 { c = textureSampleGrad(metallic_roughness_texture, metallic_roughness_sampler, uv, vec2(length(dx) * aspect * k, 0.0), vec2(0.0, length(dy) * k)).rgb; }
+    return mix(c, vec3(0.010, 0.020, 0.034), smoothstep(0.52, 0.80, q.y) * step(0.01, tilt));
+}
+fn screen(uv: vec2<f32>, w: World, tag: u32) -> vec3<f32> {
+    let a = textureLoad(par, vec2<i32>(6, 0), 0); let b = textureLoad(par, vec2<i32>(7, 0), 0); let f = textureLoad(par, vec2<i32>(8, 0), 0);
+    let dx = dpdx(uv); let dy = dpdy(uv); let page = i32(floor(uv.x + 0.001)); let p = vec2(clamp(uv.x - f32(page), 0.0, 1.0), uv.y); let ink = vec3(0.90, 0.95, 1.0); let acc = vec3(0.10, 0.50, 1.0);
+    let live = step(0.5, f.w); // 시동이 걸려 있을 때만 화면이 켜진다
+    switch page {
+        case 0: { // 자동차 계기판
+            let z = vec2(1024.0, 384.0); let k = Pen(p * z, dx * z, dy * z); let e = max(length(k.dx), length(k.dy)) * 0.75; var c = print_(k.p, k.dx, k.dy).rgb;
+            for (var i = 0; i < 2; i++) { // 회전계와 속도계 바늘
+                let o = k.p - vec2(select(200.0, 824.0, i == 1), 176.0); let v = select(a.y * 6.4 / 8.0, a.x / 260.0, i == 1); let an = radians(-135.0 + 270.0 * clamp(v, 0.0, 1.0)); let r = length(o); let t = atan2(o.x, -o.y);
+                c += acc * 0.42 * smoothstep(118.0, 150.0, r) * step(r, 152.0) * step(t, an) * step(radians(-135.0), t); // 지나온 만큼 빛나는 자취
+                let nd = hand(o, an, 30.0, 138.0, 5.2, e); c = mix(c, vec3(1.0, 0.10, 0.045), nd); c = mix(c, vec3(0.045, 0.050, 0.058), 1.0 - smoothstep(24.0 - e, 24.0 + e, r)); c += vec3(0.16) * (1.0 - smoothstep(1.0, 2.0 + e, abs(r - 24.0)));
+            }
+            c += ink * number(k, vec2(582.0, 76.0), 56.0, a.x, 3, false); // 가운데 속도
+            // 변속 단: 후진이면 R, 아니면 D와 단수
+            let gear = select(3.0, 1.0, a.z < 0.5); c += vec3(0.30, 0.34, 0.38) * cell(k, vec2(424.0, 238.0), vec2(136.0, 34.0), vec2(1024.0, 384.0), vec2(256.0, 64.0)); let gx = 424.0 + 136.0 * (gear + 0.5) / 4.4 + 2.0;
+            if abs(k.p.x - gx) < 15.0 { c += vec3(0.2, 0.9, 1.0) * cell(k, vec2(424.0, 238.0), vec2(136.0, 34.0), vec2(1024.0, 384.0), vec2(256.0, 64.0)); } if a.z > 0.5 { c += vec3(0.2, 0.9, 1.0) * number(k, vec2(596.0, 238.0), 17.0, a.z, 1, true); }
+            // 시계와 바깥 온도
+            let mn = floor(fract(w.sky) * 60.0); c += ink * 0.85 * (number(k, vec2(488.0, 22.0), 20.0, floor(w.sky), 2, true) + number(k, vec2(536.0, 22.0), 20.0, mn, 2, true) + cell(k, vec2(485.0, 21.0), vec2(20.0, 40.0), vec2(1664.0, 0.0), vec2(64.0, 128.0)));
+            // 연료와 수온 막대
+            c = mix(c, vec3(0.75, 0.86, 0.95), step(abs(k.p.y - 363.0), 3.0) * (step(114.0, k.p.x) * step(k.p.x, 198.0) + step(738.0, k.p.x) * step(k.p.x, 738.0 + 172.0 * 0.72)));
+            // 등: 방향지시등, 전조등, 자동 정차
+            let tick = step(0.45, fract(w.time * 1.45)); let g = vec3(0.08, 1.0, 0.25);
+            c += g * tick * (f32((tag >> 18u) & 1u) * cell(k, vec2(352.0, 18.0), vec2(48.0), vec2(1472.0, 448.0), vec2(64.0)) + f32((tag >> 19u) & 1u) * cell(k, vec2(624.0, 18.0), vec2(48.0), vec2(1536.0, 448.0), vec2(64.0)));
+            c += g * f32((tag >> 16u) & 1u) * cell(k, vec2(372.0, 300.0), vec2(34.0), vec2(1472.0, 320.0), vec2(64.0)); c += g * cell(k, vec2(622.0, 300.0), vec2(34.0), vec2(1984.0, 320.0), vec2(64.0)) * step(a.x, 0.6);
+            return c * live; }
+        case 1: { let z = vec2(512.0, 74.0); return print_(vec2(1536.0, 727.0) + p * z, dx * z, dy * z).rgb * live; }
+        case 2: { // 가운데 화면: 실제 도로를 그리는 길 안내
+            let as_ = 2.56; var c = chart(p, w, as_, vec2(0.655, 0.76), 118.0, 0.74, a.w, dx, dy); let q = vec2((p.x - 0.655) * as_, 0.76 - p.y); let e = length(dy) * 0.8;
+            c *= 1.7; let s1 = max(abs(q.x) * 1.25 + q.y * 0.62 - 0.052, -(q.y + 0.048 - abs(q.x) * 0.55)); c = mix(c, vec3(0.95), 1.0 - smoothstep(0.012 - e, 0.012 + e, s1)); c = mix(c, vec3(0.02, 0.30, 1.0), 1.0 - smoothstep(-e, e, s1));
+            let o = textureSampleGrad(occlusion_texture, occlusion_sampler, p, dx, dy); return (c * (1.0 - o.a) + o.rgb) * live; }
+        case 3: { // 택시 요금
+            let z = vec2(512.0, 256.0); let k = Pen(p * z, dx * z, dy * z); var c = print_(vec2(0.0, 640.0) + k.p, k.dx, k.dy).rgb; let red = vec3(1.0, 0.10, 0.04); let v = f.y;
+            c += red * number(k, vec2(478.0, 78.0), 50.0, v % 1000.0, 3, true); c += red * number(k, vec2(334.0, 78.0), 50.0, floor(v / 1000.0), 3, false); c += red * cell(k, vec2(320.0, 80.0), vec2(48.0, 96.0), vec2(1984.0, 0.0), vec2(64.0, 128.0)); return c * live; }
+        case 4: { let z = vec2(256.0); return print_(vec2(512.0, 640.0) + p * z, dx * z, dy * z).rgb * live; }
+        case 5: { // 비행기 지도 화면
+            let as_ = 1.6; var c = chart(p, w, as_, vec2(0.66, 0.60), 3600.0, 0.0, a.w, dx, dy); let q = vec2((p.x - 0.66) * as_, 0.60 - p.y); let e = length(dy) * 0.8; let r = length(q);
+            c += vec3(0.30) * (1.0 - smoothstep(0.0015, 0.0015 + e, abs(r - 0.40))); let s1 = min(max(abs(q.x) - 0.006, abs(q.y + 0.005) - 0.045), min(max(abs(q.x) - 0.045, abs(q.y - 0.004) - 0.007), max(abs(q.x) - 0.018, abs(q.y + 0.042) - 0.005))); c = mix(c, vec3(1.0), 1.0 - smoothstep(0.0, e * 1.5, s1));
+            let o = textureSampleGrad(occlusion_texture, occlusion_sampler, p, dx, dy); return (c * (1.0 - o.a) + o.rgb) * live; }
+        default: {}
     }
-    if page < 10 { // 가운데 화면: 방위가 도는 간단한 지도
-        let q = (p - vec2(0.5, 0.62)) * vec2(2.0, 1.0); let an = radians(a.w); let r = vec2(q.x * cos(an) - q.y * sin(an), q.x * sin(an) + q.y * cos(an)) * 340.0 + view.world_position.xz + w.origin;
-        let g = abs(fract(r / 90.0 + 0.5 * vnoise(floor(r.yx / 90.0))) - 0.5); var c = vec3(0.03, 0.045, 0.06) + vec3(0.12, 0.15, 0.18) * step(min(g.x, g.y), 0.055);
-        let tri = step(abs(q.x), (q.y + 0.07) * 0.5) * step(-0.07, q.y) * step(q.y, 0.05); return mix(c, acc, tri);
-    }
-    if page < 24 { // 비행기 둥근 계기
-        let k = (page - 10) / 2; var q = p - 0.5; let r = length(q); if r > 0.47 { return vec3(0.02); } var c = vec3(0.010, 0.011, 0.013); let lit = vec3(0.92, 0.93, 0.88); let kt = a.x * 0.54;
-        if k == 0 { c += lit * dial(q, 0.5, 5.6 - 6.2832 + 3.1415, 14.0) * 0.0; let t = clamp(kt / 180.0, 0.0, 1.0) * 5.4; c += lit * step(abs(fract(atan2(q.x, -q.y) / 0.45 + 0.5) - 0.5) * 0.45 * r, 0.010) * step(0.36, r) * step(r, 0.45); c += vec3(0.1, 0.8, 0.2) * step(abs(r - 0.33), 0.012) * step(fract(atan2(q.x, -q.y) / 6.2832 + 1.0) * 6.2832, 4.0) * step(1.5, fract(atan2(q.x, -q.y) / 6.2832 + 1.0) * 6.2832); c = mix(c, vec3(1.0), needle(q, t, 0.38, 0.018)); }
-        if k == 1 { let cb = cos(b.y); let sb = sin(b.y); let z = vec2(q.x * cb - q.y * sb, q.x * sb + q.y * cb); let y = z.y + b.x * -0.9; c = select(vec3(0.30, 0.17, 0.07), vec3(0.08, 0.32, 0.72), y < 0.0); c = mix(c, vec3(1.0), step(abs(y), 0.006)); c = mix(c, vec3(0.9), step(abs(fract(y / 0.0785 + 0.5) - 0.5) * 0.0785, 0.003) * step(abs(z.x), 0.09) * step(abs(y), 0.25)); c = mix(c, vec3(1.0, 0.6, 0.0), step(abs(q.y), 0.012) * step(0.06, abs(q.x)) * step(abs(q.x), 0.22) + step(r, 0.014)); }
-        if k == 2 { let ft = b.z * 3.28084; c += lit * step(abs(fract(atan2(q.x, -q.y) / 0.62832 + 0.5) - 0.5) * 0.62832 * r, 0.012) * step(0.36, r) * step(r, 0.45); c = mix(c, vec3(1.0), needle(q, ft / 1000.0 * 6.2832, 0.38, 0.016)); c = mix(c, vec3(1.0), needle(q, ft / 10000.0 * 6.2832, 0.24, 0.028)); c += vec3(1.0) * digits(p, vec2(0.40, 0.64), vec2(0.045, 0.08), ft, 4); }
-        if k == 3 { let y = q.y * cos(b.y) + q.x * -sin(b.y); let x = q.x * cos(b.y) + q.y * sin(b.y); c = mix(c, vec3(1.0), step(abs(y), 0.014) * step(abs(x), 0.32) + step(length(vec2(x, y)), 0.05)); c += lit * step(abs(q.y + 0.0), 0.012) * step(0.36, abs(q.x)); }
-        if k == 4 { let h = radians(a.w); let an = atan2(q.x, -q.y) + h; c += lit * step(abs(fract(an / 0.5236 + 0.5) - 0.5) * 0.5236 * r, 0.010) * step(0.36, r) * step(r, 0.45); c = mix(c, vec3(1.0, 0.25, 0.1), step(abs(fract(an / 6.2832 + 0.5) - 0.5) * 6.2832 * r, 0.03) * step(0.28, r) * step(r, 0.36)); c = mix(c, vec3(1.0, 0.7, 0.1), step(abs(q.x), 0.012) * step(abs(q.y), 0.16) + step(abs(q.y + 0.02), 0.014) * step(abs(q.x), 0.12)); }
-        if k == 5 { c += lit * step(abs(fract(atan2(q.x, -q.y) / 0.5236 + 0.5) - 0.5) * 0.5236 * r, 0.010) * step(0.36, r) * step(r, 0.45); c = mix(c, vec3(1.0), needle(q, -1.5708 + clamp(b.w * 196.85 / 2000.0, -1.0, 1.0) * 2.7, 0.38, 0.018)); }
-        return c;
-    }
-    var c = vec3(0.02, 0.05, 0.03); let g = abs(fract((p * 6.0 + (view.world_position.xz + w.origin) / 700.0)) - 0.5); c += vec3(0.05, 0.12, 0.08) * step(0.47, max(g.x, g.y)); c = mix(c, vec3(1.0), step(length(p - 0.5), 0.02)); return c + ink * (digits(p, vec2(0.04, 0.84), vec2(0.05, 0.12), a.w, 3) + digits(p, vec2(0.68, 0.84), vec2(0.05, 0.12), a.x * 0.54, 3));
+    // 비행기 둥근 계기: 눈금은 그림판에서, 바늘은 여기서
+    let g = clamp((page - 10) / 2, 0, 7); let q = (p - 0.5) * 512.0; let k = Pen(q, dx * 512.0, dy * 512.0); let e = max(length(k.dx), length(k.dy)) * 0.75; let r = length(q); let white = vec3(0.93, 0.93, 0.88); let kt = a.x * 1.9438;
+    let base = vec2(f32(g % 4) * 512.0, 1024.0 + f32(g / 4) * 512.0) + 256.0; var c = vec3(0.0); if r > 252.0 && g < 7 { return vec3(0.004); }
+    if g == 4 { let t = turn2(q, radians(a.w)); c = print_(base + t, turn2(k.dx, radians(a.w)), turn2(k.dy, radians(a.w))).rgb; }
+    else if g == 3 { // 자세계: 하늘과 땅
+        let t = turn2(q, b.y); let y = t.y + degrees(b.x) * 6.2; c = mix(vec3(0.045, 0.20, 0.52), vec3(0.20, 0.10, 0.035), smoothstep(-e, e, y)); c = mix(c, white, 1.0 - smoothstep(1.6, 1.6 + e, abs(y)));
+        let st = round(y / 31.0); let long = select(28.0, 58.0, i32(abs(st)) % 2 == 0); if abs(st) > 0.5 && abs(st) < 6.5 && r < 170.0 { c = mix(c, white, (1.0 - smoothstep(1.2, 1.2 + e, abs(y - st * 31.0))) * step(abs(t.x), long)); }
+        let an = atan2(t.x, -t.y); if r > 196.0 { c = vec3(0.012); for (var i = -3; i <= 3; i++) { let v = f32(i) * 0.5236; c = mix(c, white, (1.0 - smoothstep(2.2, 2.2 + e, abs(an - v) * r)) * step(r, 226.0)); } }
+        c = mix(c, vec3(1.0, 0.45, 0.02), 1.0 - smoothstep(0.0, e, max(abs(q.x) * 1.0 - (r - 180.0) * 0.0 - (196.0 + q.y) * 0.5 - 0.0, max(-196.0 - q.y, q.y + 172.0))));
+        let wing = min(max(abs(abs(q.x) - 88.0) - 42.0, abs(q.y) - 4.5), max(abs(q.x) - 6.0, abs(q.y) - 6.0)); c = mix(c, vec3(1.0, 0.45, 0.02), 1.0 - smoothstep(0.0, e, wing)); }
+    else { c = print_(base + q, k.dx, k.dy).rgb; }
+    if g == 0 { c = mix(c, white, hand(q, radians(30.0 + clamp((kt - 40.0) / 160.0, -0.12, 1.02) * 300.0), 46.0, 196.0, 7.5, e)); }
+    if g == 1 { let ball = q - vec2(clamp(-f.z * 40.0, -52.0, 52.0), 0.0); c *= 1.0; }
+    if g == 2 { let ft = b.z * 3.28084; let win = Pen(q - vec2(92.0, -22.0), k.dx, k.dy); c = mix(c, white, hand(q, ft / 10000.0 * 6.28319, 30.0, 118.0, 11.0, e)); c = mix(c, white, hand(q, ft / 1000.0 * 6.28319, 46.0, 200.0, 7.0, e)); }
+    if g == 4 { let pl = min(max(abs(q.x) - 5.0, abs(q.y) - 62.0), min(max(abs(q.x) - 58.0, abs(q.y + 8.0) - 8.0), max(abs(q.x) - 24.0, abs(q.y - 50.0) - 6.0))); c = mix(c, vec3(1.0, 0.45, 0.02), 1.0 - smoothstep(0.0, e, pl)); c = mix(c, vec3(1.0, 0.45, 0.02), (1.0 - smoothstep(3.0, 3.0 + e, abs(q.x))) * step(q.y, -222.0)); }
+    if g == 5 { c = mix(c, white, hand(q, radians(-90.0 + clamp(b.w * 196.85 / 2000.0, -1.0, 1.0) * 172.0), 46.0, 196.0, 7.5, e)); }
+    if g == 6 { c = mix(c, white, hand(q, radians(-130.0 + clamp(a.y * 27.0 / 35.0, 0.0, 1.0) * 260.0), 46.0, 190.0, 7.5, e)); }
+    if g == 7 { // 연료 둘, 기름 온도와 압력
+        for (var i = 0; i < 4; i++) { let o = q - vec2(select(-128.0, 128.0, i % 2 == 1), select(-128.0, 128.0, i > 1)) - vec2(-8.0, 22.0); let v = select(0.74 - 0.05 * f32(i), 0.35 + 0.22 * a.y, i > 1); c = mix(c, white, hand(o, radians(-55.0 + 110.0 * v), 8.0, 78.0, 4.0, e)); } }
+    c = mix(c, vec3(0.03), select(0.0, 1.0 - smoothstep(20.0 - e, 20.0 + e, r), g < 7 && g != 3 && g != 4 && g != 1));
+    return c;
+}
+// 결을 입힌 법선: 좌표가 바뀌는 방향으로 기울인다
+fn relief(n: vec3<f32>, wp: vec3<f32>, uv: vec2<f32>, b: vec2<f32>, k: f32) -> vec3<f32> {
+    let p1 = dpdx(wp); let p2 = dpdy(wp); let u1 = dpdx(uv); let u2 = dpdy(uv); let a = cross(p2, n); let c = cross(n, p1); let t = a * u1.x + c * u2.x; let s = a * u1.y + c * u2.y;
+    let m = 1.0 / sqrt(max(max(dot(t, t), dot(s, s)), 1e-20)); return normalize(n + (t * b.x + s * b.y) * m * k);
 }
 fn unpack565(t: u32) -> vec3<f32> { return vec3(f32((t >> 11u) & 31u) / 31.0, f32((t >> 5u) & 63u) / 63.0, f32(t & 31u) / 31.0); }
 @fragment
@@ -76,7 +111,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     var N = normalize(vin.world_normal); if !front { N = -N; }
     let V = normalize(view.world_position - wp); let sc = unpack565(tag & 0xffffu); let paint = sc * sc; let second = select(vec3(0.75), vec3(0.03, 0.12, 0.36), ((tag >> 23u) & 1u) != 0u);
     let low = (tag & 0x10000u) != 0u; let brake = (tag & 0x20000u) != 0u; let bl = (tag & 0x40000u) != 0u; let br = (tag & 0x80000u) != 0u; let sign = (tag & 0x200000u) != 0u; let tick = step(0.45, fract(w.time * 1.45));
-    var s = surf(vec3(0.02), 0.5, N); let grime = fbm(wp.xy * 1.3 + wp.zz); var coat = 0.0; let lit = dim(6500.0, 190.0, w.night);
+    var s = surf(vec3(0.02), 0.5, N); let inside = vin.color.b > 0.5; let shut = vin.color.g; let uvd = fwidth(vin.uv); let grain = fwidth(vin.uv.x) + fwidth(vin.uv.y); let grime = fbm(wp.xy * 1.3 + wp.zz); var coat = 0.0; let lit = dim(6500.0, 190.0, w.night);
     switch m {
         case 0, 16: { s.base = select(paint, second, m == 16); s.rough = 0.42; s.metal = 0.25; coat = 1.0; }
         case 1: { s.base = vec3(0.012); s.rough = 0.16; coat = 0.6; }
@@ -95,7 +130,20 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let edge = min(min(u.x, 1.0 - u.x) * 4.7, min(u.y, 1.0 - u.y)); s.base = select(vec3(0.72, 0.73, 0.72), vec3(0.78, 0.50, 0.03), cab);
             if !cab { s.base = mix(s.base, vec3(0.02, 0.09, 0.42), step(u.x, 0.075)); }
             s.base = mix(s.base, vec3(0.012), max(ink, 1.0 - smoothstep(0.025, 0.05, edge))); s.rough = 0.45; s.refl = 0.5; s.glow = s.base * select(0.0, 9.0, low) * w.night; }
-        case 14: { let c = screen(vin.uv, w); s.base = vec3(0.01); s.rough = 0.12; s.glow = c * dim(5200.0, 16.0, w.night); }
+        case 14: { let c = screen(vin.uv, w, tag); s.base = vec3(0.006); s.rough = 0.20; s.glow = c * dim(5200.0, 15.0, w.night); }
+        case 28, 29, 36, 38: { // 부드러운 대시보드, 검은 가죽, 갈색 가죽, 좌석 가죽
+            let t = select(vin.uv * 3.4, vin.uv * 5.0, m == 28); let fade = 1.0 - smoothstep(0.004, 0.02, grain); let b = bump(11, t); let g = tex(11, t); var c = vec3(0.021, 0.021, 0.023); if m == 29 { c = vec3(0.017, 0.016, 0.016); } if m == 36 { c = vec3(0.115, 0.066, 0.040); } if m == 38 { c = vec3(0.150, 0.088, 0.054); }
+            s.base = c * mix(1.0, clamp(g.r, 0.5, 1.4), 0.55 * fade); s.rough = select(0.50, 0.66, m == 28) + 0.10 * (b.z - 0.5); s.refl = 0.42; s.n = relief(N, wp, vin.uv, b.xy, 0.55 * fade); }
+        case 30: { let b = bump(12, vin.uv * 5.0); let g = tex(12, vin.uv * 5.0); s.base = vec3(0.46, 0.44, 0.41) * mix(1.0, clamp(g.r, 0.6, 1.3), 0.5); s.rough = 0.95; s.refl = 0.2; s.n = relief(N, wp, vin.uv, b.xy, 0.4); }
+        case 31: { let b = bump(13, vin.uv * 2.4); let g = tex(13, vin.uv * 2.4); s.base = vec3(0.020, 0.020, 0.022) * clamp(g.r, 0.4, 1.8); s.rough = 1.0; s.refl = 0.1; s.n = relief(N, wp, vin.uv, b.xy, 0.7); }
+        case 32: { // 결이 가로로 난 짙은 알루미늄
+            let f0 = 1.0 - smoothstep(0.0004, 0.0016, uvd.y); let l = vnoise(vec2(vin.uv.x * 9.0, vin.uv.y * 1500.0)) - 0.5; s.base = vec3(0.150, 0.152, 0.158) * (1.0 + 0.5 * l * f0); s.rough = 0.34 + 0.12 * l * f0; s.metal = 1.0; s.n = normalize(N + vec3(0.0, l * 0.06 * f0, 0.0)); }
+        case 33: { s.base = vec3(0.40, 0.405, 0.42); s.rough = 0.30; s.metal = 1.0; }
+        case 34: { // 인쇄: 글자 둘레는 비워 밑의 단추가 보이게 하고 밤에는 글자에 불이 든다
+            let t = textureSample(emissive_texture, emissive_sampler, vin.uv); if t.a < 0.38 { discard; } s.base = mix(vec3(0.022), t.rgb * 0.80, smoothstep(0.3, 0.8, t.a)); s.rough = 0.55; let lamp = step(t.a, 0.999) + step(0.45, max(t.r, max(t.g, t.b))); s.glow = t.rgb * t.a * vec3(1.0, 0.93, 0.82) * 3.4 * w.lamps * select(0.0, 1.0, lamp > 0.5); }
+        case 35: { let g = fract(vin.uv.x / 0.0062); if g < 0.20 && uvd.x < 0.003 { discard; } s.base = vec3(0.42, 0.33, 0.24) * (0.75 + 0.5 * abs(g - 0.6)); s.rough = 0.8; }
+        case 37: { let g = length(fract(vin.uv / 0.0034) - 0.5); let f0 = smoothstep(0.0008, 0.0026, max(uvd.x, uvd.y)); let h = mix(1.0 - smoothstep(0.24, 0.32, g), 0.22, f0); s.base = mix(vec3(0.045, 0.045, 0.047), vec3(0.002), h); s.rough = 0.5; s.metal = 0.5 * (1.0 - h); }
+        case 39: { let g = 0.5 + 0.5 * sin((vin.uv.x + vin.uv.y) * 2600.0); s.base = vec3(0.016, 0.016, 0.018) * mix(0.7 + 0.6 * g, 1.0, smoothstep(0.0006, 0.0014, grain)); s.rough = 0.62; }
         case 15: { s.base = select(vec3(0.72, 0.60, 0.16), vec3(0.78), false); s.rough = 0.4; s.glow = vec3(1.0, 0.78, 0.30) * select(0.0, dim(900.0, 34.0, w.night), sign || low); if vin.uv.x + vin.uv.y > 0.001 { let c = floor(vin.uv * vec2(56.0, 9.0)); let h = step(0.52, hash1(c + f32(tag >> 24u))) * step(1.0, c.y) * step(c.y, 7.0); s.base = vec3(0.02); s.glow = vec3(1.0, 0.62, 0.10) * h * dim(4200.0, 60.0, w.night); } }
         case 17: { s.base = vec3(0.78, 0.79, 0.80); s.rough = 0.35; coat = 0.6; }
         case 18: { s.base = vec3(0.20, 0.20, 0.21); s.rough = 0.35; s.metal = 0.8; }
@@ -113,8 +161,11 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         case 24: { s.base = vec3(0.36, 0.24, 0.13) * (0.8 + 0.4 * grime); s.rough = 0.8; }
         default: {}
     }
-    let up = N.y; s.glow += (s.base + 0.004) * street_glow(w, 2.5) * (0.35 + 0.65 * max(up, 0.0)) * select(1.0, 0.25, m == 6 || m == 7);
-    if m != 6 && m != 7 && m != 14 && m != 20 { let q = weather(s, w, gp, up, -1.0, N); let keep = s.rough; s = q; if coat > 0.0 || m == 5 { s.rough = mix(min(keep, 0.33), 0.75, w.snow * step(0.7, up)); } }
+    let up = N.y; s.glow += (s.base + 0.004) * street_glow(w, 2.5) * (0.35 + 0.65 * max(up, 0.0)) * select(1.0, 0.25, m == 6 || m == 7) * select(1.0, 0.55, inside) * shut; s.occ = shut;
+    if inside { // 창으로 든 빛은 실내에서 여러 번 되비쳐 그늘까지 밝힌다. 밤에는 가로등빛과 은은한 실내등이 든다
+        s.occ = pow(shut, 0.75); let soft = 0.16 + 0.84 * shut; let day = w.sun * vec3(1.0, 0.96, 0.90) * 0.030 + w.amb * 0.55;
+        s.glow += s.base * (1.0 - 0.5 * s.metal) * soft * (day * (1.0 - w.night) * 0.55 + vec3(1.0, 0.85, 0.66) * 6.0 * w.lamps); }
+    if m != 6 && m != 7 && m != 14 && m != 20 && !inside { let q = weather(s, w, gp, up, -1.0, N); let keep = s.rough; s = q; if coat > 0.0 || m == 5 { s.rough = mix(min(keep, 0.33), 0.75, w.snow * step(0.7, up)); } }
     var q = pbr_input_from_standard_material(vin, front);
     q.material.base_color = vec4(max(s.base, vec3(0.0)), 1.0); q.material.perceptual_roughness = clamp(s.rough, 0.045, 1.0); q.material.metallic = s.metal; q.material.reflectance = vec3(s.refl); q.material.emissive = vec4(s.glow, 1.0);
     q.material.clearcoat = coat * (1.0 - w.snow * step(0.7, up)); q.material.clearcoat_perceptual_roughness = 0.06; q.N = s.n; q.clearcoat_N = s.n; 

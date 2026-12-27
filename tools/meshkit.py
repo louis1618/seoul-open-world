@@ -71,9 +71,21 @@ class Part:
         rec = np.column_stack([np.round(V, 4), np.round(N, 3), np.round(U.reshape(-1, 2), 4), np.repeat(M, 3)]); u, iv = np.unique(rec, axis=0, return_inverse=True)
         return u.astype(np.float32), iv.ravel().astype(np.uint32)
 
+def shade(vi, other=(), rays=48, lift=.0025, bounce=.30, back=False):
+    """꼭짓점마다 하늘이 얼마나 트였는지 재어 열째 칸에 0~255로 적는다. other: 함께 가리는 (꼭짓점, 번호)"""
+    import trimesh
+    from trimesh.ray.ray_pyembree import RayMeshIntersector
+    v, i = vi; V = [v[:, :3].astype(float)]; F = [i.reshape(-1, 3).astype(np.int64)]; n = len(v)
+    for a, b in other: V.append(a[:, :3].astype(float)); F.append(b.reshape(-1, 3).astype(np.int64)+n); n += len(a)
+    ray = RayMeshIntersector(trimesh.Trimesh(np.concatenate(V), np.concatenate(F), process=False)); P = v[:, :3].astype(float); N = v[:, 3:6].astype(float); r = np.random.default_rng(4)
+    g = (np.arange(rays)+.5)/rays; ph = np.arange(rays)*2.399963; sn = np.sqrt(g); L = np.c_[sn*np.cos(ph), sn*np.sin(ph), np.sqrt(1-g)]; a = np.where(np.abs(N[:, :1]) < .9, [[1., 0, 0]], [[0, 1., 0]]); t = np.cross(a, N); t /= np.linalg.norm(t, axis=1, keepdims=True)+1e-9; b = np.cross(N, t); rot = r.random(len(v))*6.2832; c_, s_ = np.cos(rot)[:, None], np.sin(rot)[:, None]; t, b = t*c_+b*s_, b*c_-t*s_
+    hit = np.zeros(len(v))
+    for l in L: hit += ray.intersects_any(P+N*lift, t*l[0]+b*l[1]+N*l[2])
+    o = 1-hit/rays; key = np.unique(np.round(np.c_[P*400, N*4]).astype(np.int64), axis=0, return_inverse=True)[1].ravel(); k = np.bincount(key, o)/np.bincount(key); o = k[key]; o = o/(1-bounce*(1-o)); return np.c_[v[:, :9], np.round(o*255)].astype(np.float32), i
+
 def save(path, parts):
     head = {}; blob = b""
     for k, (v, i) in parts.items():
-        head[k] = [len(blob), len(v), len(i)]; blob += v[:, :8].astype("<f4").tobytes()+v[:, 8].astype("u1").tobytes()+b"\0"*((-len(v)) % 4)+i.astype("<u4").tobytes()
+        head[k] = [len(blob), len(v), len(i)]; blob += v[:, :8].astype("<f4").tobytes()+v[:, 8].astype("u1").tobytes()+(v[:, 9] if v.shape[1] > 9 else np.full(len(v), 255)).astype("u1").tobytes()+b"\0"*((-2*len(v)) % 4)+i.astype("<u4").tobytes()
     h = json.dumps(head).encode(); open(path, "wb").write(struct.pack("<I", len(h))+h+blob)
     for k, (v, i) in parts.items(): print(f"{k:18s} 꼭짓점 {len(v):6d} 삼각형 {len(i)//3:6d} 크기 {np.ptp(v[:, :3], 0).round(2)}")

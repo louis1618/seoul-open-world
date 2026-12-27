@@ -145,10 +145,12 @@ pub struct WorldState {
     pub town: f32,
     /// 계기판: 속도, 회전수(0~1), 기어, 방위 / 앞뒤 기울기, 좌우 기울기, 고도, 상승률
     pub dash: [f32; 8],
+    /// 계기판에 더 쓰는 값: 택시 요금, 옆으로 미끄러지는 정도, 시동
+    pub more: [f32; 3],
 }
 impl Default for WorldState {
     fn default() -> Self {
-        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, high: 40.0, drift: Vec4::ZERO, hour: 12.0, town: 0.0, dash: [0.0; 8] }
+        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, high: 40.0, drift: Vec4::ZERO, hour: 12.0, town: 0.0, dash: [0.0; 8], more: [0.0; 3] }
     }
 }
 
@@ -197,7 +199,7 @@ impl Plugin for GfxPlugin {
 
 fn upload(s: Res<WorldState>, shared: Res<Shared>, mut images: ResMut<Assets<Image>>) {
     let Some(mut img) = images.get_mut(&shared.par) else { return };
-    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, s.high, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7], s.town, 0.0, 0.0, 0.0];
+    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, s.high, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7], s.town, s.more[0], s.more[1], s.more[2]];
     img.data = Some(v.iter().flat_map(|f| f.to_le_bytes()).collect());
 }
 

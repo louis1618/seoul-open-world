@@ -369,7 +369,7 @@ fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
                 b.pos = c.pos.as_dvec3();
                 b.rot = Quat::from_rotation_y(-c.yaw) * Quat::from_rotation_x(c.pitch);
                 let foot = if c.v < 0.4 { Vec3::new(0.30, 0.10, 0.05) } else { Vec3::new(0.15, 0.46, -0.12) };
-                b.bones = drive_pose(&folks, who, clim.clock as f32, Vec3::new(0.0, 0.88, 0.14), -0.10, [Vec3::new(-0.31, 1.0, -0.30), Vec3::new(0.31, 1.0, -0.30)], [foot * Vec3::new(-1.0, 1.0, 1.0), Vec3::new(0.15, 0.46, -0.12)]);
+                b.bones = drive_pose(&folks, who, 0.02, Vec3::new(0.0, 0.88, 0.14), -0.10, [-1.0f32, 1.0].map(|s| crate::people::Hold(Vec3::new(0.31 * s, 1.0, -0.36), Vec3::new(-s, 0.05, 0.10), Vec3::new(0.0, -0.85, -0.5))), [foot * Vec3::new(-1.0, 1.0, 1.0), Vec3::new(0.15, 0.46, -0.12)]);
             }
         }
     }
@@ -429,7 +429,7 @@ fn show_folk(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
         let lod = if d < 15.0 && rank < 20 { 0 } else if d < 42.0 { 1 } else { 2 };
         let covered = c.doing == Doing::Sit;
         let wet = (rain || (snow && c.look & 7 == 0)) && !covered;
-        b.wear = Wear { coat: cold && (c.look >> 14) % 8 != 0 && lod < 2 || cold && lod == 2 && (c.look >> 14) % 8 != 0, mask: (dusty && c.look % 10 < 7 || c.look % 23 == 0) && lod < 2, headless: false, tag: f.look, lod };
+        b.wear = Wear { coat: cold && (c.look >> 14) % 8 != 0 && lod < 2 || cold && lod == 2 && (c.look >> 14) % 8 != 0, mask: (dusty && c.look % 10 < 7 || c.look % 23 == 0) && lod < 2, grip: false, headless: false, tag: f.look, lod };
         f.turn = seoul_sim::wrap(f.turn + seoul_sim::wrap(c.yaw - f.turn) * (1.0 - (-dt * 8.0).exp()));
         b.pos = c.pos.as_dvec3();
         b.rot = Quat::from_rotation_y(-f.turn);

@@ -96,7 +96,7 @@ fn weather(s0: Surf, w: World, p: vec2<f32>, up: f32, puddle: f32, geo: vec3<f32
     let wet = w.wet * smoothstep(0.1, 0.6, up);
     let any = max(wet, w.wet * 0.45);
     s.base *= mix(1.0, 0.52, any * (1.0 - s.metal));
-    s.rough = mix(s.rough, min(s.rough, 0.38), any);
+    s.rough = mix(s.rough, min(s.rough, 0.46), any);
     let pool = wet * smoothstep(0.52, 0.66, fbm(p * 0.21) + puddle * 0.25);
     s.rough = mix(s.rough, 0.05, pool);
     s.n = normalize(mix(s.n, geo, pool * 0.92));
@@ -146,7 +146,7 @@ fn dim(day: f32, night: f32, n: f32) -> f32 { return day * pow(night / day, n); 
 fn street_mirror(w: World, p: vec3<f32>, h: f32, N: vec3<f32>, R: vec3<f32>, r: f32) -> vec4<f32> {
     let l = max(length(R.xz), 1e-3); let f = R.xz / l; let flat_ = abs(N.y) < 0.3; let n = normalize(N.xz + vec2(1e-5, 0.0)); let gp = p.xz + w.origin;
     // 벽면은 26 m 앞의 나란한 건물 줄을, 둥근 차체는 둘레 16 m의 건물 줄을 비춘다
-    let t = select(16.0, 26.0 / max(dot(f, n), 0.10), flat_); let hit = gp + f * t; let u = select(atan2(f.x, f.y) * 16.0 + dot(gp, vec2(0.5, 0.5)), dot(hit, vec2(n.y, -n.x)), flat_); let face_ = select(-f, -n, flat_);
+    let t = select(select(16.0, 32.0, N.y > 0.85), 26.0 / max(dot(f, n), 0.10), flat_); let hit = gp + f * t; let u = select(atan2(f.x, f.y) * 16.0 + dot(gp, vec2(0.5, 0.5)), dot(hit, vec2(n.y, -n.x)), flat_); let face_ = select(-f, -n, flat_);
     let v = h + R.y / l * t; let dist = length(p - view.world_position); let fine = (1.0 - smoothstep(60.0, 260.0, dist)) * (1.0 - smoothstep(0.10, 0.26, r)); let soft = 0.4 + r * 14.0 + dist * 0.006;
     let b = u / 21.0 + 0.35 * sin(u * 0.05); let id = floor(b); let q = hash2(vec2(id, floor(dot(gp, n) / 90.0) + 3.0)); let top = 9.0 + 58.0 * q.x * q.x; let k = floor(q.y * 5.0);
     var c = vec3(0.46, 0.43, 0.38); if k == 1.0 { c = vec3(0.30, 0.155, 0.11); } else if k == 2.0 { c = vec3(0.60, 0.59, 0.56); } else if k == 3.0 { c = vec3(0.12, 0.17, 0.20); } else if k == 4.0 { c = vec3(0.33, 0.33, 0.33); }
@@ -175,7 +175,10 @@ fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ: f32, high: f32) -> 
         let nv = max(dot(q.N, q.V), 1e-4); let r = q.material.perceptual_roughness; let ab = F_AB(r, nv);
         let f0 = mix(0.16 * q.material.reflectance * q.material.reflectance, c, m); let f = f0 * ab.x + ab.y;
         let flat_ = f * clamp(dot(f0, vec3(16.5)), 0.0, 1.0) * lights.ambient_color.rgb * q.diffuse_occlusion;
-        let so = min(occ, a); var add = f * sky_at(w, normalize(mix(reflect(-q.V, q.N), q.N, r * r)), r) * so - flat_;
+        let so = min(occ, a); let D = normalize(mix(reflect(-q.V, q.N), q.N, r * r)); var env = sky_at(w, D, r);
+        // 흐린 낮: 젖은 길과 유리에는 하늘보다 맞은편 건물이 먼저 비친다
+        let near0 = 1.0 - smoothstep(30.0, 220.0, view.world_position.y - vin.world_position.y); if near0 > 0.01 && w.night < 0.99 { let g = street_mirror(w, vin.world_position.xyz, high, q.N, D, max(r, 0.12)); env = mix(env, g.rgb, g.w * near0 * max(w.town, 0.7) * (1.0 - w.night)); }
+        var add = f * env * so - flat_;
         if q.material.clearcoat > 0.0 { let cb = F_AB(0.08, max(dot(q.clearcoat_N, q.V), 1e-4)); add += q.material.clearcoat * (0.04 * cb.x + cb.y) * sky_at(w, reflect(-q.V, q.clearcoat_N), 0.34) * so; }
         q.material.emissive = vec4(q.material.emissive.rgb + add * k * q.material.base_color.a, 1.0); q.specular_occlusion *= 1.0 - k;
     }
@@ -184,7 +187,8 @@ fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ: f32, high: f32) -> 
     let form = mix(0.30, 1.0, clamp(0.5 - 0.5 * q.N.y, 0.0, 1.0)); let bounce = w.sun * vec3(1.0, 0.95, 0.86) * 0.052 * form * near_ * (1.0 - w.night);
     q.material.emissive = vec4(q.material.emissive.rgb + c * (1.0 - m) * bounce * q.diffuse_occlusion / 3.1416, 1.0);
     // 가로등이 고르게 비추는 몫도 구석에서는 어두워진다
-    q.material.emissive = vec4(max(q.material.emissive.rgb, vec3(0.0)) * mix(1.0, mix(a, 1.0, 0.15), w.night), 1.0);
+    // (음수는 엔진이 더할 고른 반사를 미리 뺀 몫이라 그대로 둔다)
+    let e_ = q.material.emissive.rgb; q.material.emissive = vec4(max(e_, vec3(0.0)) * mix(1.0, mix(a, 1.0, 0.15), w.night) + min(e_, vec3(0.0)), 1.0);
     var o: FragmentOutput;
     o.color = apply_pbr_lighting(q);
     o.color = main_pass_post_lighting_processing(q, o.color);

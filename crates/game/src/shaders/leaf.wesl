@@ -30,7 +30,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         return shade(vin, front, weather(s, w, gp, up * 0.2, -1.0, N0));
     }
     // 밤: 잎은 등을 마주 본 아래쪽만 은은하게 받는다 (스스로 빛나 보이지 않게)
-    s.glow = c * street_glow(w, 5.0) * (0.10 + 0.22 * (1.0 - up) * clamp(0.5 - 0.5 * N0.y, 0.0, 1.0)) * select(1.0, 0.04, fract(vin.color.r * 4.0) > 0.5);
+    s.glow = c * street_glow(w, 5.0) * (0.055 + 0.15 * (1.0 - up) * clamp(0.5 - 0.5 * N0.y, 0.0, 1.0)) * select(1.0, 0.04, fract(vin.color.r * 4.0) > 0.5);
     s = weather(s, w, gp, up * 0.75, -1.0, N);
     var q = pbr_input_from_standard_material(vin, front);
     q.material.base_color = vec4(s.base, 1.0); q.material.perceptual_roughness = s.rough; q.material.metallic = 0.0; q.material.reflectance = vec3(0.3);

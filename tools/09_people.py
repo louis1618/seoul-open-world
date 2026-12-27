@@ -2,7 +2,7 @@
 사용: python3 -I 09_people.py avatar 이름 | anim | pack"""
 import sys, os, json, struct, glob, numpy as np
 RB = "/home/user/microsoft/microsoft-rocketbox/Assets"; WORK = "/home/user/geo-work/people"; OUT = "/home/user/seoul-open-world/assets/people"
-WHO = "Female_Adult_01 Female_Adult_04 Female_Adult_08 Female_Adult_12 Female_Adult_15 Business_Female_01 Business_Female_03 Male_Adult_01 Male_Adult_05 Male_Adult_08 Male_Adult_12 Male_Adult_16 Business_Male_01 Business_Male_04 Delivery_Male_01".split()
+WHO = "Female_Adult_01 Female_Adult_04 Female_Adult_08 Female_Adult_12 Female_Adult_15 Business_Female_01 Business_Female_03 Male_Adult_01 Male_Adult_05 Male_Adult_08 Male_Adult_12 Male_Adult_16 Business_Male_01 Business_Male_04 Delivery_Male_01 Female_Adult_02 Female_Adult_05 Female_Adult_07 Female_Adult_09 Female_Adult_14 Business_Female_02 Business_Female_04 Male_Adult_02 Male_Adult_06 Male_Adult_09 Male_Adult_10 Male_Adult_14 Business_Male_02 Business_Male_07".split()
 BONES = ["Pelvis", "Spine", "Spine1", "Spine2", "Neck", "Head", "L Clavicle", "L UpperArm", "L Forearm", "L Hand", "R Clavicle", "R UpperArm", "R Forearm", "R Hand", "L Thigh", "L Calf", "L Foot", "L Toe0", "R Thigh", "R Calf", "R Foot", "R Toe0"]
 PAR = [-1, 0, 1, 2, 3, 4, 4, 6, 7, 8, 4, 10, 11, 12, 1, 14, 15, 16, 1, 18, 19, 20]
 CLIPS = [("walk", "xy", "walk_neutral"), ("walk2", "xy", "walk_neutral_02"), ("brisk", "xy", "walk_fast_01"), ("stroll", "xy", "walk_stroll_01"), ("run", "xy", "run_neutral"), ("jog", "xy", "run_slow_01"), ("idle", "static", "idle_neutral_01"), ("idle2", "static", "idle_neutral_04"), ("look", "static", "idle_look_around_01"), ("phone", "static", "cell_phone_textmessage"), ("umbrella", "static", "umbrella_idle_01"), ("sit", "static", "sit_chair_idle_neutral_01"), ("wave", "static", "wave_01")]
@@ -59,6 +59,20 @@ def avatar(name):
                 nm = f"Bip01 {sd} Finger{f}{j}"
                 if nm not in rest: continue
                 B = rest[nm]; o = B[:3, 3]; d = (rest.get(nm+"1", B)[:3, 3]-o) if not j else B[:3, 3]-prev; prev = o; d = d/(np.linalg.norm(d)+1e-9); ax = np.cross(d, np.array([-sgn*(-1.0), -.35, .0])); ax /= np.linalg.norm(ax)+1e-9; K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]]); r = np.eye(3)+np.sin(ang*.6)*K+(1-np.cos(ang*.6))*K@K; T = np.eye(4); T[:3, :3] = r; T[:3, 3] = o-r@o; M = M @ T; curl[nm] = M.copy()
+    # 핸들을 쥔 손: 마디마다 굽혀 지름 3.3cm 테를 감싼다. 쥔 자리(가운데, 엄지 쪽, 손바닥 쪽, 손끝 쪽)를 손뼈 좌표로 적어 둔다
+    hold = {}; grips = []
+    def spin(ax, a, o): K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]]); M = np.eye(4); M[:3, :3] = np.eye(3)+np.sin(a)*K+(1-np.cos(a))*K@K; M[:3, 3] = o-M[:3, :3]@o; return M
+    unit = lambda v: v/(np.linalg.norm(v)+1e-9)
+    for sd in "LR":
+        H = rest[f"Bip01 {sd} Hand"]; at = lambda n: rest[f"Bip01 {sd} Finger{n}"][:3, 3]; fs = [f for f in range(1, 5) if f"Bip01 {sd} Finger{f}" in rest]; base_ = np.mean([at(f) for f in fs], 0); f_ = unit(np.mean([unit(at(f"{f}2")-at(f)) for f in fs], 0)); t_ = at(fs[0])-at(fs[-1]); t_ = unit(t_-f_*(t_@f_)); p_ = np.cross(t_, f_)*(1 if sd == "R" else -1)   # 손바닥 쪽
+        ax = np.cross(f_, p_); ctr = base_+f_*(-.004)+p_*.033
+        for f in fs:
+            M = np.eye(4)
+            for j, a in (("", .92), ("1", 1.20), ("2", .82)):
+                nm = f"Bip01 {sd} Finger{f}{j}"; o = M @ np.r_[rest[nm][:3, 3], 1]; M = spin(ax, a, o[:3]) @ M; hold[nm] = M; hold[nm+"Nub"] = M
+        o = at("0"); tip = at("02")+unit(at("02")-at("01"))*.026; goal = ctr-f_*.034+t_*.040+p_*.006; d0, d1 = unit(tip-o), unit(goal-o); M = spin(unit(np.cross(d0, d1)), np.arccos(np.clip(d0@d1, -1, 1)), o)
+        for j in ("0", "01", "02"): hold[f"Bip01 {sd} Finger{j}"] = M
+        hold[f"Bip01 {sd} Finger0Nub"] = M; Hi = H[:3, :3].T; grips.append([(Hi @ (ctr-H[:3, 3])).tolist(), (Hi @ t_).tolist(), (Hi @ p_).tolist(), (Hi @ f_).tolist()])
     tex = {}
     for p in glob.glob(base+"/Textures/*.tga"):
         k = os.path.basename(p).split("_", 1)[1][:-4]; tex[k] = Image.open(p)
@@ -66,16 +80,19 @@ def avatar(name):
     low = min((C @ W @ np.array(arm.matrix_world.inverted()) @ np.c_[np.array([o.matrix_world @ v.co for v in o.data.vertices]), np.ones(len(o.data.vertices))].T)[1].min() if False else np.array([(o.matrix_world @ v.co)[2] for v in o.data.vertices]).min() for o in obs)
     def grab(o, me):
         """삼각형 꼭짓점 단위로 뽑는다"""
-        me.calc_loop_triangles(); mw = np.array(o.matrix_world); X = C @ mw; V = np.c_[np.array([v.co for v in me.vertices]), np.ones(len(me.vertices))] @ X.T; V = V[:, :3]; J = np.zeros((len(V), len(BONES))); gn = [g.name for g in o.vertex_groups]; Vn = V.copy(); acc = np.zeros(len(V)); D = np.zeros_like(V)
+        me.calc_loop_triangles(); mw = np.array(o.matrix_world); X = C @ mw; V = np.c_[np.array([v.co for v in me.vertices]), np.ones(len(me.vertices))] @ X.T; V = V[:, :3]; J = np.zeros((len(V), len(BONES))); gn = [g.name for g in o.vertex_groups]; Vn = V.copy(); acc = np.zeros(len(V)); D = np.zeros_like(V); G = np.zeros_like(V); TW = np.zeros((len(V), 3, 3)); TW[:] = np.eye(3)
         for i, v in enumerate(me.vertices):
             for g in v.groups:
                 n = gn[g.group]; J[i, bone_index(n)] += g.weight
+                if n in hold: G[i] += g.weight*((hold[n][:3, :3] @ V[i]+hold[n][:3, 3])-V[i]); TW[i] += g.weight*(hold[n][:3, :3]-np.eye(3))
                 if n in curl: D[i] += g.weight*((curl[n][:3, :3] @ V[i]+curl[n][:3, 3])-V[i])
-        V = V+D; J /= J.sum(1, keepdims=True)+1e-9; uv = me.uv_layers[0].data; nrm = X[:3, :3]; cn = np.array([c.vector for c in me.corner_normals]) @ nrm.T; cn /= np.linalg.norm(cn, axis=1, keepdims=True)+1e-9; T = []
+        VG = V+G; V = V+D; J /= J.sum(1, keepdims=True)+1e-9; uv = me.uv_layers[0].data; nrm = X[:3, :3]; cn = np.array([c.vector for c in me.corner_normals]) @ nrm.T; cn /= np.linalg.norm(cn, axis=1, keepdims=True)+1e-9; T = []
         for t in me.loop_triangles:
-            mn = o.material_slots[t.material_index].material.name.split("_", 1)[1].lower(); mn = "head" if "head" in mn else "opacity" if "opacity" in mn else "body"
+            mn = o.material_slots[t.material_index].material.name.split("_", 1)[1].lower()
+            if "glasses" in mn: continue
+            mn = "head" if "head" in mn else "opacity" if "opacity" in mn else "body"
             for l, vi in zip(t.loops, t.vertices): T.append((vi, l, ("body", "head", "opacity").index(mn)))
-        T = np.array(T); U = np.array([uv[l].uv[:] for l in T[:, 1]]); return V[T[:, 0]], cn[T[:, 1]], U, J[T[:, 0]], T[:, 2]
+        T = np.array(T); U = np.array([uv[l].uv[:] for l in T[:, 1]]); ng = np.einsum('nij,nj->ni', TW[T[:, 0]], cn[T[:, 1]]); ng /= np.linalg.norm(ng, axis=1, keepdims=True)+1e-9; return V[T[:, 0]], cn[T[:, 1]], U, J[T[:, 0]], T[:, 2], VG[T[:, 0]], ng
     lods = []
     for ratio in (1.0, .30, .10):
         acc = []
@@ -85,6 +102,12 @@ def avatar(name):
                 if m.type == "ARMATURE": m.show_viewport = False
             ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = ev.to_mesh(preserve_all_data_layers=True, depsgraph=bpy.context.evaluated_depsgraph_get()); acc.append(grab(o, me)); ev.to_mesh_clear()
         lods.append([np.concatenate(x) for x in zip(*acc)])
+    acc = []   # 눈앞에서 보이는 손과 팔은 면을 한 번 더 나눠 둥글게 한다
+    for o in obs:
+        for m in list(o.modifiers):
+            if m.type == "DECIMATE": o.modifiers.remove(m)
+        q = o.modifiers.new("sub", "SUBSURF"); q.levels = q.render_levels = 1; dg = bpy.context.evaluated_depsgraph_get(); ev = o.evaluated_get(dg); me = ev.to_mesh(preserve_all_data_layers=True, depsgraph=dg); acc.append(grab(o, me)); ev.to_mesh_clear(); o.modifiers.remove(q)
+    near = [np.concatenate(x) for x in zip(*acc)]; near[5][:, 1] -= low; lods = [l[:5] for l in lods]
     for l in lods: l[0][:, 1] -= low
     for m in R: m[1, 3] -= low
     V, N, U, J, M = lods[0]; Hd = R[5][:3, 3]
@@ -120,6 +143,7 @@ def avatar(name):
         rec = np.column_stack([np.round(V, 4), np.round(N, 3), np.round(P, 5), cl, lo, np.full(len(V), kind), o, np.round(w, 3)]); u, iv = np.unique(rec, axis=0, return_inverse=True); return u, iv.ravel()
     res = {}
     for i, l in enumerate(lods): res[f"lod{i}"] = pack(*l)
+    res["grip"] = pack(near[5], near[6], near[2], near[3], near[4])
     # ---- 마스크: 코와 입 둘레 얼굴 면을 살짝 띄운다
     T = V.reshape(-1, 3, 3); c = T.mean(1); f = (M.reshape(-1, 3)[:, 0] == 1) & (c[:, 1] < eye[1]-.022) & (c[:, 1] > eye[1]-.118) & (c[:, 2] < eye[2]+.055); nt = N.reshape(-1, 3, 3)[f]; vt = T[f]; q = eye+np.array([0, -.062, .055])-np.array([eye[0], 0, 0]); d = vt-q; d /= np.linalg.norm(d, axis=-1, keepdims=True); vm = vt*.55+(q+d*.088*np.array([.82, .78, 1.02]))*.45+d*.006; jm = np.zeros((len(vm)*3, len(BONES))); jm[:, 5] = 1; res["mask"] = pack(vm.reshape(-1, 3), (d*.8+nt*.2).reshape(-1, 3), None, jm, None, 1)
     # ---- 롱패딩: 몸통을 감싸는 통과 소매
@@ -163,7 +187,7 @@ def avatar(name):
     keep = ~((M == 0) & np.isin(bi, [0, 1, 2, 3, 6, 10, 7, 8, 11, 12, 14, 18]) & (V[:, 1] > knee+.015)) ; kt = keep.reshape(-1, 3).any(1).repeat(3); res["under"] = pack(V[kt], N[kt], U[kt], J[kt], M[kt])
     loc = []
     for i in range(len(BONES)): m = R[i] if PAR[i] < 0 else np.linalg.inv(R[PAR[i]]) @ R[i]; loc.append(m[:3, 3].tolist())
-    head = dict(name=name, female=fem, hip=float(R[0][1, 3]), height=float(V[:, 1].max()), offs=loc, ibm=[np.linalg.inv(m).T.ravel().tolist() for m in R], parts={}); blob = b""
+    head = dict(grip=grips, name=name, female=fem, hip=float(R[0][1, 3]), height=float(V[:, 1].max()), offs=loc, ibm=[np.linalg.inv(m).T.ravel().tolist() for m in R], parts={}); blob = b""
     for k, (v, i) in res.items():
         head["parts"][k] = [len(blob), len(v), len(i)]; blob += v[:, :8].astype("<f4").tobytes()+np.clip(v[:, 8:11]*[255, 255, 1], 0, 255).astype("u1").tobytes()+v[:, 11:15].astype("u1").tobytes()+np.round(v[:, 15:19]*255).astype("u1").tobytes(); blob += b"\0"*((-len(blob)) % 4)+i.astype("<u4").tobytes(); print(name, k, len(v), len(i)//3, v[:, :3].min(0).round(2), v[:, :3].max(0).round(2), flush=True)
     json.dump(head, open(f"{WORK}/{name}.json", "w")); open(f"{WORK}/{name}.bin", "wb").write(blob)
