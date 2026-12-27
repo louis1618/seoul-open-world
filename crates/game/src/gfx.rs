@@ -31,7 +31,7 @@ macro_rules! ext {
         const $h: Handle<Shader> = uuid_handle!($id);
         impl MaterialExtension for $n {
             fn vertex_shader() -> ShaderRef {
-                if $h == H_BEACON { H_BEACON.into() } else { ShaderRef::Default }
+                if $h == H_BEACON || $h == H_WIRE { $h.into() } else { ShaderRef::Default }
             }
             fn fragment_shader() -> ShaderRef {
                 $h.into()
@@ -80,6 +80,7 @@ ext!(Fall, H_FALL, "5b1f4c02-6d0a-4a3e-9a51-00000000000b", "fall.wesl", false);
 ext!(Vehicle, H_VEHICLE, "5b1f4c02-6d0a-4a3e-9a51-00000000000c", "vehicle.wesl", true);
 ext!(Person, H_PERSON, "5b1f4c02-6d0a-4a3e-9a51-00000000000d", "person.wesl", true);
 ext!(Beacon, H_BEACON, "5b1f4c02-6d0a-4a3e-9a51-00000000000f", "beacon.wesl", false);
+ext!(Wire, H_WIRE, "5b1f4c02-6d0a-4a3e-9a51-000000000010", "wire.wesl", false);
 
 pub type Mat<E> = ExtendedMaterial<StandardMaterial, E>;
 pub type M3<E> = MeshMaterial3d<Mat<E>>;
@@ -110,6 +111,9 @@ pub struct Mats {
     /// 멀리서도 점으로 보이는 등불
     pub beacon: M3<Beacon>,
     pub prop: M3<Prop>,
+    pub wire: M3<Wire>,
+    /// 정류장과 난간의 유리
+    pub glass: MeshMaterial3d<StandardMaterial>,
     /// 16 m 자료를 쓰는 중간 거리 지형
     pub ground: M3<Ground>,
     pub far: M3<FarGround>,
@@ -167,7 +171,7 @@ impl Plugin for GfxPlugin {
                 MaterialPlugin::<Mat<Vehicle>>::default(),
                 MaterialPlugin::<Mat<Person>>::default(),
             ))
-            .add_plugins(MaterialPlugin::<Mat<Beacon>>::default())
+            .add_plugins((MaterialPlugin::<Mat<Beacon>>::default(), MaterialPlugin::<Mat<Wire>>::default()))
             .add_systems(PreStartup, setup)
             .add_systems(PostUpdate, (upload, shed));
         let mut sh = app.world_mut().resource_mut::<Assets<Shader>>();
@@ -187,6 +191,7 @@ impl Plugin for GfxPlugin {
         Vehicle::load(&mut sh);
         Person::load(&mut sh);
         Beacon::load(&mut sh);
+        Wire::load(&mut sh);
     }
 }
 
@@ -204,7 +209,7 @@ pub fn assets_dir() -> PathBuf {
     }
 }
 
-pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: Res<crate::stream::Map>, m: (ResMut<Assets<Mat<Facade>>>, ResMut<Assets<Mat<Road>>>, ResMut<Assets<Mat<Water>>>, ResMut<Assets<Mat<Leaf>>>, ResMut<Assets<Mat<Sign>>>, ResMut<Assets<Mat<Glow>>>, ResMut<Assets<Mat<Prop>>>, ResMut<Assets<Mat<Ground>>>, ResMut<Assets<Mat<FarGround>>>, ResMut<Assets<Mat<Beacon>>>)) {
+pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: Res<crate::stream::Map>, m: (ResMut<Assets<Mat<Facade>>>, ResMut<Assets<Mat<Road>>>, ResMut<Assets<Mat<Water>>>, ResMut<Assets<Mat<Leaf>>>, ResMut<Assets<Mat<Sign>>>, ResMut<Assets<Mat<Glow>>>, ResMut<Assets<Mat<Prop>>>, ResMut<Assets<Mat<Ground>>>, ResMut<Assets<Mat<FarGround>>>, ResMut<Assets<Mat<Beacon>>>, ResMut<Assets<Mat<Wire>>>, ResMut<Assets<StandardMaterial>>)) {
     let dir = assets_dir().join("textures");
     let w = &world.0;
     let mut par = Image::new(Extent3d { width: 9, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 144], TextureFormat::Rgba32Float, RenderAssetUsages::all());
@@ -230,7 +235,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
     let looks = images.add(looks(&w.looks));
     let base = || StandardMaterial { perceptual_roughness: 0.9, ..default() };
     let o = Vec2::new(w.meta.tx0 as f32, w.meta.tz0 as f32) * 512.0;
-    let (mut facade, mut road, mut water, mut leaf, mut sign, mut glow, mut prop, mut ground, mut far, mut beacon) = m;
+    let (mut facade, mut road, mut water, mut leaf, mut sign, mut glow, mut prop, mut ground, mut far, mut beacon, mut wire, mut plain) = m;
     let mask = |t: Handle<Image>| StandardMaterial { base_color_texture: Some(t), alpha_mode: AlphaMode::Mask(0.42), ..base() };
     let mut fg = FarGround::new(&sh, Vec4::new(o.x, o.y, 16.0, 1.0));
     fg.gnor = sh.gnor.clone();
@@ -243,6 +248,8 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
         letters: MeshMaterial3d(sign.add(Mat { base: StandardMaterial { base_color_texture: Some(glyphs), alpha_mode: AlphaMode::Blend, ..base() }, extension: Sign { cover: looks, ..Sign::new(&sh, Vec4::X) } })),
         glow: MeshMaterial3d(glow.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, ..base() }, extension: Glow::new(&sh, Vec4::ZERO) })),
         beacon: MeshMaterial3d(beacon.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Add, double_sided: true, cull_mode: None, unlit: true, ..default() }, extension: Beacon::new(&sh, Vec4::ZERO) })),
+        wire: MeshMaterial3d(wire.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, ..base() }, extension: Wire::new(&sh, Vec4::ZERO) })),
+        glass: MeshMaterial3d(plain.add(StandardMaterial { base_color: Color::linear_rgba(0.35, 0.50, 0.47, 0.16), perceptual_roughness: 0.06, reflectance: 0.6, alpha_mode: AlphaMode::Blend, ..default() })),
         prop: MeshMaterial3d(prop.add(Mat { base: base(), extension: Prop::new(&sh, Vec4::ZERO) })),
         ground: MeshMaterial3d(ground.add(Mat { base: base(), extension: Ground::new(&sh, Vec4::new(o.x, o.y, 16.0, 1.0)) })),
         far: MeshMaterial3d(far.add(Mat { base: base(), extension: FarGround { par: sh.par.clone(), gcol: sh.gcol.clone(), gnor: sh.gnor.clone(), cover: sh.loaded.clone(), ext: Vec4::new(o.x, o.y, 512.0, 2.0) } })),

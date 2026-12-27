@@ -13,6 +13,17 @@ pub struct PropMesh {
     pub lamps: Vec<V3>,
     /// 같은 모양을 되풀이해 세우는 것들
     pub inst: Vec<Inst>,
+    /// 전선 (법선=바깥쪽, uv.x=굵기)
+    pub wire: MeshBuf,
+    /// 표지판과 글자 (signs.rs)
+    pub signs: MeshBuf,
+    pub letters: MeshBuf,
+}
+impl PropMesh {
+    pub fn put(&mut self, name: &str, at: V3, dir: V2) {
+        let i = THINGS.iter().position(|t| t.0 == name).unwrap_or_else(|| panic!("모르는 거리 시설: {name}"));
+        self.inst.push(Inst { id: TREES + i as u16, at, dir, scale: 1.0, tag: 0 });
+    }
 }
 /// 되풀이해 세우는 물건 하나. 나무는 id=수종*VARIANTS+모양, 거리 시설은 TREES부터.
 #[derive(Clone, Copy, Debug)]
@@ -25,17 +36,19 @@ pub struct Inst {
     pub tag: u32,
 }
 pub const TREES: u16 = (crate::trees::KINDS * crate::trees::VARIANTS) as u16;
-/// 거리 시설 모형의 이름 (models/street.bin). 차례가 곧 번호다.
-pub const THINGS: [&str; 0] = [];
+/// 거리 시설 모형의 이름 (models/street.bin)과 보이는 거리(m). 차례가 곧 번호다.
+pub const THINGS: &[(&str, f32)] = &[
+    ("lamp_hi", 620.0), ("lamp_lo", 420.0), ("sig3", 380.0), ("sig4", 380.0), ("walksig", 160.0), ("shelter_s", 320.0), ("shelter_l", 340.0), ("shelter_c", 420.0), ("stop_pole", 180.0),
+    ("exit", 260.0), ("exit_r", 320.0), ("exit_sign", 240.0), ("bike", 90.0), ("dock", 90.0), ("bike_sign", 160.0), ("moto0", 130.0), ("moto1", 130.0), ("moto2", 130.0), ("moto3", 130.0), ("moto_plain", 130.0),
+    ("bollard", 110.0), ("bollard_g", 110.0), ("hydrant", 110.0), ("bins", 130.0), ("cabinet", 190.0), ("cabinet_s", 170.0), ("bench_g", 130.0), ("bench_w", 130.0), ("planter", 160.0), ("planter_r", 130.0),
+    ("kiosk", 240.0), ("stall", 240.0), ("shade_o", 260.0), ("fence", 200.0), ("post", 150.0), ("cone", 110.0), ("cctv", 200.0), ("phone", 200.0), ("pole", 330.0), ("pole_t", 330.0),
+];
 thread_local! {
     /// 숲에 빽빽이 심는 나무는 타일 메시에 합친다
     static WILD: Vec<MeshBuf> = (0..crate::trees::KINDS).flat_map(|k| (0..crate::trees::VARIANTS as u32).map(move |v| crate::trees::grow(k, v, 2))).collect();
 }
 
 const GREY: [f32; 4] = [0.42, 0.44, 0.45, 0.6];
-const DARK: [f32; 4] = [0.07, 0.08, 0.09, 0.3];
-const POLE: [f32; 4] = [0.50, 0.49, 0.46, 0.0];
-const GREEN: [f32; 4] = [0.05, 0.30, 0.16, 0.2];
 
 /// 신호 주기(초)와 교차로별 시작 시각. 교통 계산과 화면이 함께 쓴다.
 pub const CYCLE: f32 = 64.0;
@@ -49,30 +62,47 @@ pub fn signal_state(node: u32, axis: u32, time: f64) -> u8 {
     if t < 26.0 { 2 } else if t < 29.5 { 1 } else { 0 }
 }
 
-struct Ctx<'a> {
-    w: &'a World,
-    t: &'a TileData,
-    o: V2,
+pub struct Ctx<'a> {
+    pub w: &'a World,
+    pub t: &'a TileData,
+    pub o: V2,
+    /// 이미 무언가 선 자리 (8 m 칸마다 자리와 반지름)
+    busy: std::cell::RefCell<std::collections::HashMap<(i32, i32), Vec<(V2, f32)>>>,
 }
 impl Ctx<'_> {
-    fn y(&self, p: V2) -> f32 {
+    pub fn y(&self, p: V2) -> f32 {
         self.w.height(self.o[0] + p[0], self.o[1] + p[1])
     }
-    fn inside(&self, p: V2) -> bool {
+    pub fn inside(&self, p: V2) -> bool {
         p[0] >= 0.0 && p[1] >= 0.0 && p[0] < TILE && p[1] < TILE
     }
     fn cover(&self, p: V2) -> u8 {
         if self.inside(p) { self.t.cover_at(p[0], p[1]) } else { 255 }
+    }
+    pub fn free(&self, p: V2, r: f32) -> bool {
+        let b = self.busy.borrow();
+        let (i, j) = ((p[0] / 8.0).floor() as i32, (p[1] / 8.0).floor() as i32);
+        (-1..=1).all(|a| (-1..=1).all(|c| b.get(&(i + a, j + c)).is_none_or(|v| v.iter().all(|(q, s)| len(sub(*q, p)) > r + s))))
+    }
+    pub fn take(&self, p: V2, r: f32) {
+        self.busy.borrow_mut().entry(((p[0] / 8.0).floor() as i32, (p[1] / 8.0).floor() as i32)).or_default().push((p, r));
+    }
+    /// 가까이에 가게가 있는지.
+    pub fn shops(&self, p: V2) -> bool {
+        self.t.buildings.iter().any(|b| !b.shops.is_empty() && len(sub(b.pts[0], p)) < 32.0)
     }
 }
 
 /// detail: 거리 시설까지, 아니면 나무만 성글게.
 pub fn build(w: &World, t: &TileData, detail: bool) -> PropMesh {
     let mut m = PropMesh::default();
-    let c = Ctx { w, t, o: t.origin() };
+    let c = Ctx { w, t, o: t.origin(), busy: Default::default() };
     let mut rng = Rng::new((t.tx as i64 * 7919 + t.tz as i64 * 104_729) as u64);
-    greens(&c, &mut m, &mut rng, detail);
+    if detail {
+        crate::street::fixed(&c, &mut m);
+    }
     streets(&c, &mut m, &mut rng, detail);
+    greens(&c, &mut m, &mut rng, detail);
     for p in &t.points {
         let q = [p.x, p.z];
         if !c.inside(q) {
@@ -81,18 +111,16 @@ pub fn build(w: &World, t: &TileData, detail: bool) -> PropMesh {
         match p.t {
             5 if c.cover(q) & (128 | 32) == 0 => tree(&c, &mut m, q, rng.range(6.0, 10.0), [0, 0, 1, 2, 0, 3][rng.below(6) as usize], &mut rng, detail),
             6 => pylon(&c, &mut m, q, p.ang),
-            1 if detail => bus_stop(&c, &mut m, p, &mut rng),
-            4 if detail && c.cover(q) & 160 == 0 => bikes(&c, &mut m, p),
-            7 if detail && c.cover(q) & 160 == 0 => {
-                let d = [p.ang.cos(), p.ang.sin()];
-                let y = c.y(q) + 0.15;
-                m.solid.block([q[0], y + 0.34, q[1]], d, 0.8, 0.22, 0.07, [0.36, 0.22, 0.12, 0.0]);
-                for s in [-0.6, 0.6] {
-                    m.solid.block([q[0] + d[0] * s, y - 0.2, q[1] + d[1] * s], d, 0.05, 0.2, 0.56, DARK);
-                }
+            4 if detail => crate::street::bikes(&c, &mut m, p),
+            7 if detail && c.cover(q) & 160 == 0 && c.free(q, 0.8) => {
+                c.take(q, 0.9);
+                m.put("bench_w", [q[0], c.y(q) + 0.12, q[1]], [p.ang.cos(), p.ang.sin()]);
             }
             _ => {}
         }
+    }
+    if detail {
+        crate::street::loose(&c, &mut m, &mut rng);
     }
     m
 }
@@ -140,6 +168,12 @@ fn clear(c: &Ctx, p: V2, r: f32) -> bool {
 /// kind 0 느티나무 1 벚나무 2 은행나무 3 소나무
 fn tree(c: &Ctx, m: &mut PropMesh, p: V2, h: f32, kind: u8, rng: &mut Rng, detail: bool) {
     let wood = c.cover(p) & 31 == 2;
+    if !wood {
+        if !c.free(p, 0.9) {
+            return;
+        }
+        c.take(p, 0.7);
+    }
     let y = c.y(p);
     let scale = h / crate::trees::HEIGHT;
     let v = rng.below(crate::trees::VARIANTS as u32) as usize;
@@ -226,7 +260,8 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
                 let q = add(p, mul(right(d), side * (half + if ground { 0.7 } else { -0.15 })));
                 let v = c.cover(q);
                 if c.inside(q) && vf & 2 == 0 && (!ground || (v & (128 | 32) == 0) || half > 5.0 && v & 128 == 0) {
-                    lamp(m, [q[0], if ground { c.y(q) } else { y }, q[1]], mul(right(d), -side), if e.k <= 3 { 9.5 } else { 7.0 });
+                    c.take(q, 0.8);
+                    lamp(m, [q[0], if ground { c.y(q) + 0.05 } else { y }, q[1]], mul(right(d), -side), if e.k <= 3 { 9.5 } else { 7.0 });
                 }
                 alt = -alt;
                 s += step;
@@ -260,7 +295,7 @@ pub fn taxi_points(w: &World, t: &TileData, step: f32) -> Vec<V3> {
     v
 }
 fn along(w: &World, t: &TileData, step: f32, first: f32, pick: impl Fn(&Edge) -> bool, side: impl Fn(&Edge, usize) -> (f32, f32)) -> Vec<V3> {
-    let c = Ctx { w, t, o: t.origin() };
+    let c = Ctx { w, t, o: t.origin(), busy: Default::default() };
     let mut out = vec![];
     for e in t.edges.iter().filter(|e| pick(e)) {
         let rb = ribbon(w, c.o, e, 12.0);
@@ -284,16 +319,9 @@ fn along(w: &World, t: &TileData, step: f32, first: f32, pick: impl Fn(&Edge) ->
     out
 }
 fn lamp(m: &mut PropMesh, p: V3, inward: V2, h: f32) {
-    let t = [p[0], p[1] + h, p[2]];
-    m.solid.tube([p[0], p[1] - 0.4, p[2]], t, 0.09, 0.055, 6, GREY, false);
-    let e = [t[0] + inward[0] * 2.0, t[1] + 0.35, t[2] + inward[1] * 2.0];
-    m.solid.tube(t, e, 0.05, 0.04, 5, GREY, false);
-    let d = inward;
-    m.solid.block([e[0], e[1] + 0.03, e[2]], d, 0.42, 0.14, 0.09, GREY);
-    let r = right(d);
-    let q = |a: f32, b: f32| [e[0] + d[0] * a + r[0] * b, e[1] + 0.02, e[2] + d[1] * a + r[1] * b];
-    m.glow.quad([q(-0.36, -0.1), q(0.36, -0.1), q(0.36, 0.1), q(-0.36, 0.1)], [[0.0; 2]; 4], [0.0, 0.0, 0.0, 1.0]);
-    m.lamps.push([e[0], e[1] - 0.1, e[2]]);
+    let (id, y, reach) = if h > 8.0 { ("lamp_hi", 9.5, 2.44) } else { ("lamp_lo", 6.6, 1.54) };
+    m.put(id, p, [-inward[1], inward[0]]);
+    m.lamps.push([p[0] + inward[0] * reach, p[1] + y, p[2] + inward[1] * reach]);
 }
 
 type At<'a> = dyn Fn(f32) -> (V2, V2, f32, bool, u8) + 'a;
@@ -306,31 +334,14 @@ fn signal_post(c: &Ctx, m: &mut PropMesh, e: &Edge, end: usize, at: &At, total: 
         return;
     }
     let d = if end == 1 { d } else { mul(d, -1.0) };
-    let half = e.width * 0.5;
-    let r = right(d);
-    let q = add(p, mul(r, half + 0.6));
+    let q = add(p, mul(right(d), e.width * 0.5 + 0.6));
     if !c.inside(q) || c.cover(q) & 128 != 0 {
         return;
     }
     let y = if ground { c.y(q) } else { y };
-    let top = [q[0], y + 6.0, q[1]];
-    m.solid.tube([q[0], y - 0.4, q[1]], top, 0.13, 0.1, 7, GREY, false);
-    let reach = (if e.oneway() { half * 1.1 } else { half * 0.62 }).clamp(2.0, 8.5);
-    let tip = [q[0] - r[0] * reach, y + 6.25, q[1] - r[1] * reach];
-    m.solid.tube(top, tip, 0.08, 0.05, 6, GREY, false);
-    let node = if end == 1 { e.b } else { e.a };
-    let ph = signal_phase(node);
-    let ax = e.axis(end) as f32;
-    let hx = 0.62;
-    let hc = [tip[0], tip[1] - 0.2, tip[2]];
-    m.solid.block2(hc, r, hx, 0.12, 0.42, DARK, DARK, true);
-    // 운전자를 마주 보는 면: 왼쪽부터 빨강, 노랑, 초록
-    for (i, u) in [(0, -0.4), (1, 0.0), (2, 0.4)] {
-        let k = [hc[0] + r[0] * u - d[0] * 0.13, hc[1] + 0.21, hc[2] + r[1] * u - d[1] * 0.13];
-        disc(&mut m.glow, k, r, 0.145, [0.25 + 0.25 * i as f32, ph, ax, 1.0]);
-    }
+    crate::street::signal_post(c, m, e, end, q, d, y);
 }
-fn disc(m: &mut MeshBuf, c: V3, r: V2, rad: f32, col: [f32; 4]) {
+pub fn disc(m: &mut MeshBuf, c: V3, r: V2, rad: f32, col: [f32; 4]) {
     // r=보는 사람의 오른쪽
     let n = [-r[1], 0.0, r[0]];
     let b = m.v(c, n, [0.0; 2], col);
@@ -351,6 +362,10 @@ fn poles(c: &Ctx, m: &mut PropMesh, e: &Edge, at: &At, total: f32, rng: &mut Rng
     for i in 0..=n {
         let s = (total / n as f32 * i as f32).clamp(4.0, total - 4.0);
         let (p, d, _, ground, _) = at(s);
+        if near_major(c, p) {
+            prev = None;
+            continue;
+        }
         let r = right(d);
         let mut q = add(p, mul(r, side * (e.width * 0.5 - 0.25)));
         if !ground || !c.inside(q) || c.cover(q) & 128 != 0 {
@@ -362,13 +377,8 @@ fn poles(c: &Ctx, m: &mut PropMesh, e: &Edge, at: &At, total: f32, rng: &mut Rng
         }
         let y = c.y(q);
         let top = [q[0], y + 10.5, q[1]];
-        m.solid.tube([q[0], y - 0.4, q[1]], top, 0.17, 0.11, 7, POLE, true);
-        for (h, w) in [(9.9, 0.85), (9.1, 0.65)] {
-            m.solid.block([q[0], y + h, q[1]], r, w, 0.05, 0.09, GREY);
-        }
-        if rng.chance(0.4) {
-            m.solid.tube([q[0] + r[0] * 0.38, y + 7.6, q[1] + r[1] * 0.38], [q[0] + r[0] * 0.38, y + 8.6, q[1] + r[1] * 0.38], 0.24, 0.24, 9, [0.55, 0.56, 0.55, 0.3], true);
-        }
+        m.put(if rng.chance(0.4) { "pole_t" } else { "pole" }, [q[0], y, q[1]], r);
+        c.take(q, 0.7);
         if i % 2 == 0 {
             let inw = mul(r, -side);
             let h = [q[0] + inw[0] * 0.9, y + 5.6, q[1] + inw[1] * 0.9];
@@ -380,20 +390,38 @@ fn poles(c: &Ctx, m: &mut PropMesh, e: &Edge, at: &At, total: f32, rng: &mut Rng
             m.lamps.push([h[0], h[1] - 0.1, h[2]]);
         }
         if let Some((pt, pr)) = prev {
-            for (off, h, sag) in [(-0.75, -0.5, 0.7), (0.0, -0.5, 0.8), (0.75, -0.5, 0.75), (-0.5, -1.3, 0.9), (0.4, -1.35, 1.1), (0.1, -3.2, 0.9)] {
+            for (off, h, sag, k) in [(-0.87, -0.18, 0.55, 0.008), (0.0, -0.18, 0.6, 0.008), (0.87, -0.18, 0.55, 0.008), (-0.70, -0.93, 0.7, 0.009), (0.70, -0.93, 0.75, 0.009), (0.12, -3.6, 0.8, 0.022), (0.16, -3.9, 0.95, 0.030), (-0.14, -4.15, 1.1, 0.016), (0.18, -4.3, 0.85, 0.012)] {
                 let a = [pt[0] + pr[0] * off, pt[1] + h, pt[2] + pr[1] * off];
                 let b = [top[0] + r[0] * off, top[1] + h, top[2] + r[1] * off];
-                wire(&mut m.solid, a, b, sag, if h < -3.0 { 0.035 } else { 0.014 });
+                wire(&mut m.wire, a, b, sag, k);
+            }
+        }
+        // 집으로 들어가는 인입선
+        for _ in 0..rng.below(3) {
+            let at = add(q, add(mul(r, side * rng.range(3.0, 6.0)), mul(d, rng.range(-7.0, 7.0))));
+            if let Some(b) = c.t.buildings.iter().find(|b| b.kind < 4 && inside(&b.pts, at)) {
+                let h = (b.base + b.lift + b.height * 0.8).min(y + 8.0);
+                wire(&mut m.wire, [q[0], y + 9.2 - rng.f(), q[1]], [at[0], h, at[1]], 0.5, 0.010);
             }
         }
         prev = Some((top, r));
     }
 }
+/// 늘어진 전선. 멀어도 끊겨 보이지 않게 셰이더가 화소 폭만큼 넓히고 그만큼 옅게 한다 (wire.wesl).
 fn wire(m: &mut MeshBuf, a: V3, b: V3, sag: f32, r: f32) {
-    let k = 5;
+    let k = 8;
     let at = |t: f32| [lerp(a[0], b[0], t), lerp(a[1], b[1], t) - sag * 4.0 * t * (1.0 - t), lerp(a[2], b[2], t)];
-    for i in 0..k {
-        m.tube(at(i as f32 / k as f32), at((i + 1) as f32 / k as f32), r, r, 3, [0.03, 0.03, 0.03, 0.0], false);
+    let base = m.pos.len() as u32;
+    for i in 0..=k {
+        let t = i as f32 / k as f32;
+        let d = norm3(sub3(at(t + 0.01), at(t - 0.01)));
+        for s in [-1.0f32, 1.0] {
+            m.v(at(t), d, [r, s], [0.02, 0.02, 0.022, 1.0]);
+        }
+    }
+    for i in 0..k as u32 {
+        let q = base + i * 2;
+        m.idx.extend([q, q + 1, q + 3, q, q + 3, q + 2]);
     }
 }
 
@@ -419,69 +447,7 @@ fn pylon(c: &Ctx, m: &mut PropMesh, p: V2, ang: f32) {
     }
 }
 
-fn bus_stop(c: &Ctx, m: &mut PropMesh, p: &Point, rng: &mut Rng) {
-    let d = [p.ang.cos(), p.ang.sin()];
-    // 도로 바깥쪽을 찾는다
-    let mut q = [p.x, p.z];
-    let r = right(d);
-    let mut out = r;
-    for s in [1.0f32, -1.0] {
-        if c.cover(add(q, mul(r, s * 5.0))) & 32 != 0 {
-            out = mul(r, -s);
-        }
-    }
-    for _ in 0..6 {
-        if c.cover(q) & 32 != 0 {
-            q = add(q, mul(out, 1.0));
-        }
-    }
-    if !c.inside(q) || c.cover(q) & 160 != 0 {
-        return;
-    }
-    let y = c.y(q) + 0.15;
-    let a = add(q, mul(d, -2.2));
-    m.solid.tube([a[0], y - 0.3, a[1]], [a[0], y + 2.7, a[1]], 0.04, 0.04, 6, GREY, true);
-    m.solid.block2([a[0], y + 2.1, a[1]], d, 0.28, 0.03, 0.55, [0.02, 0.16, 0.5, 0.0], GREY, true);
-    if rng.chance(0.75) {
-        for s in [-1.6f32, 1.6] {
-            let b = add(add(q, mul(d, s)), mul(out, 0.7));
-            m.solid.tube([b[0], y - 0.3, b[1]], [b[0], y + 2.5, b[1]], 0.05, 0.05, 6, GREY, false);
-        }
-        let b = add(q, mul(out, 0.25));
-        m.solid.block2([b[0], y + 2.5, b[1]], d, 2.0, 0.75, 0.09, GREY, [0.2, 0.22, 0.25, 0.3], true);
-        let k = add(q, mul(out, 0.78));
-        m.solid.block([k[0], y + 0.5, k[1]], d, 1.6, 0.015, 1.6, [0.30, 0.38, 0.42, 0.9]);
-        let s = add(q, mul(out, 0.45));
-        m.solid.block([s[0], y + 0.38, s[1]], d, 1.2, 0.18, 0.06, [0.42, 0.28, 0.16, 0.0]);
-    }
-}
-
-/// 공공자전거 거치대 (가상 브랜드, 흰색·초록).
-fn bikes(c: &Ctx, m: &mut PropMesh, p: &Point) {
-    let d = [p.ang.cos(), p.ang.sin()];
-    let r = right(d);
-    for i in 0..6 {
-        let q = add([p.x, p.z], mul(d, (i as f32 - 2.5) * 0.75));
-        if !c.inside(q) || c.cover(q) & 160 != 0 {
-            continue;
-        }
-        let y = c.y(q) + 0.16;
-        let at = |a: f32, h: f32| [q[0] + r[0] * a, y + h, q[1] + r[1] * a];
-        for a in [-0.52, 0.52] {
-            for k in 0..10 {
-                let f = |k: i32| (k as f32 / 10.0 * std::f32::consts::TAU).sin_cos();
-                let (s0, c0) = f(k);
-                let (s1, c1) = f(k + 1);
-                m.solid.tube(at(a + c0 * 0.31, 0.33 + s0 * 0.31), at(a + c1 * 0.31, 0.33 + s1 * 0.31), 0.022, 0.022, 3, DARK, false);
-            }
-        }
-        let w = [0.8, 0.82, 0.8, 0.1];
-        m.solid.tube(at(-0.52, 0.33), at(-0.12, 0.35), 0.022, 0.022, 4, w, false);
-        m.solid.tube(at(-0.12, 0.35), at(0.4, 0.75), 0.03, 0.03, 4, GREEN, false);
-        m.solid.tube(at(-0.12, 0.35), at(-0.25, 0.92), 0.022, 0.022, 4, w, false);
-        m.solid.tube(at(0.52, 0.33), at(0.38, 1.02), 0.022, 0.022, 4, w, false);
-        m.solid.block(at(-0.26, 0.92), r, 0.13, 0.07, 0.05, DARK);
-        m.solid.block(at(0.5, 0.78), r, 0.14, 0.14, 0.2, GREEN);
-        m.solid.block(at(0.95, 0.0), r, 0.06, 0.12, 0.75, GREEN);
-    }
+/// 큰길과 그 보도 위인지.
+fn near_major(c: &Ctx, p: V2) -> bool {
+    c.t.edges.iter().any(|e| (1..=4).contains(&e.k) && !e.tunnel() && e.pts.windows(2).any(|s| len(sub(closest([s[0][0], s[0][2]], [s[1][0], s[1][2]], p).0, p)) < e.width * 0.5 + 6.0))
 }

@@ -114,6 +114,9 @@ pub fn build(w: &World, t: &TileData, lod: u8) -> RoadMesh {
         for p in &t.sidewalks {
             sidewalk(w, t, o, p, &mut r.road);
         }
+        for e in t.exits.iter().filter(|e| e.hole) {
+            r.road.cut(e.p, e.d, crate::street::HOLE[0], crate::street::HOLE[1]);
+        }
     }
     for rw in &w.meta.runways {
         runway(w, o, rw, &mut r.road, extra);

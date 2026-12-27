@@ -82,6 +82,7 @@ impl Glyphs {
 }
 
 pub struct World {
+    pub places: std::collections::HashMap<(i32, i32), Vec<crate::street::Place>>,
     pub meta: Meta,
     pub looks: Looks,
     pub glyphs: Glyphs,
@@ -211,6 +212,8 @@ pub struct TileData {
     pub sidewalks: Vec<Poly>,
     pub waters: Vec<Water>,
     pub points: Vec<Point>,
+    pub exits: Vec<crate::street::Exit>,
+    pub stops: Vec<crate::street::Stop>,
 }
 impl TileData {
     pub fn origin(&self) -> V2 {
@@ -304,7 +307,15 @@ impl World {
         let glyphs = Glyphs { at: g.chars.chars().enumerate().map(|(i, c)| (c, i as u32)).collect(), adv: g.adv };
         let sb = rd("signs.bin")?;
         let at = sb.get(..n * 8).ok_or("간판 자료의 크기가 맞지 않습니다.")?.chunks_exact(8).map(|c| (u32::from_le_bytes([c[0], c[1], c[2], c[3]]), u32::from_le_bytes([c[4], c[5], c[6], c[7]]))).collect();
-        Ok(World { meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, far, cover16, bridges, index, blob: rd("tiles.bin")? })
+        // 지하철 출입구와 버스 정류장 (이름, 번호)
+        let mut places: std::collections::HashMap<(i32, i32), Vec<_>> = Default::default();
+        for l in String::from_utf8_lossy(&inflate(&rd("stops.tsv.z")?)?).lines() {
+            let v: Vec<&str> = l.split('\t').collect();
+            let [k, x, z, name, no, lines] = v[..] else { continue };
+            let (Ok(x), Ok(z)) = (x.parse::<f32>(), z.parse::<f32>()) else { continue };
+            places.entry(((x / TILE).floor() as i32, (z / TILE).floor() as i32)).or_default().push(crate::street::Place { exit: k == "E", at: [x, z], name: name.into(), no: no.into(), lines: lines.into() });
+        }
+        Ok(World { places, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, far, cover16, bridges, index, blob: rd("tiles.bin")? })
     }
     pub fn has_tile(&self, tx: i32, tz: i32) -> bool {
         let m = &self.meta;
@@ -363,7 +374,9 @@ impl World {
         if r.1 != raw.len() {
             return None;
         }
-        Some(TileData { tx, tz, cover, buildings, edges, sidewalks, waters, points })
+        let mut t = TileData { tx, tz, cover, buildings, edges, sidewalks, waters, points, exits: vec![], stops: vec![] };
+        crate::street::locate(self, &mut t);
+        Some(t)
     }
     /// 이름난 건물의 양식과 큰 글자, 건물마다 든 상호를 붙인다.
     fn dress(&self, tx: i32, tz: i32, b: &mut [Building]) -> Option<()> {

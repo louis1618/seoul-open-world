@@ -60,6 +60,7 @@ struct Built {
     water: Option<Mesh>,
     solid: Option<Mesh>,
     leaf: Option<Mesh>,
+    wire: Option<Mesh>,
     glow: Option<Mesh>,
     beacon: Option<Mesh>,
     cover: Option<Vec<u8>>,
@@ -74,21 +75,53 @@ struct Built {
 pub struct Kit {
     /// 가까이서 보는 나무와 조금 떨어져 보는 나무
     trees: Vec<[Handle<Mesh>; 2]>,
+    /// 거리 시설: 몸체, 유리, 빛나는 면, 보이는 거리
+    things: Vec<([Option<Handle<Mesh>>; 3], f32)>,
 }
 /// 이 거리(m)까지 잎이 촘촘한 나무를 쓴다.
 const NEAR_TREE: f32 = 70.0;
 fn kit(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     use seoul_world::trees::*;
     let trees = (0..KINDS).flat_map(|k| (0..VARIANTS as u32).map(move |v| (k, v))).map(|(k, v)| [0, 1].map(|l| meshes.add(to_mesh(grow(k, v, l)).unwrap()))).collect();
-    commands.insert_resource(Kit { trees });
+    commands.insert_resource(Kit { trees, things: things(&mut meshes) });
 }
-fn plant(c: &mut ChildSpawnerCommands, list: &[props::Inst], kit: &Kit, mats: &Mats, near: f32) {
+/// models/street.bin: 꼭짓점마다 색표 번호가 붙어 있다.
+fn things(meshes: &mut Assets<Mesh>) -> Vec<([Option<Handle<Mesh>>; 3], f32)> {
+    let (h, b) = crate::models::pack("models/street.bin");
+    let colors: Vec<[f32; 4]> = h["colors"].as_array().unwrap().iter().map(|c| std::array::from_fn(|i| c[i].as_f64().unwrap() as f32)).collect();
+    let mut part = |name: String| {
+        let q: Vec<usize> = h["parts"].get(&name)?.as_array()?.iter().map(|x| x.as_u64().unwrap() as usize).collect();
+        let (o, nv, ni) = (q[0], q[1], q[2]);
+        let v = crate::models::f32s(&b[o..o + nv * 24]);
+        let ids = &b[o + nv * 24..o + nv * 25];
+        let i = o + (nv * 25).next_multiple_of(4);
+        let mut m = MeshBuf { idx: b[i..i + ni * 4].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect(), ..default() };
+        for (p, c) in v.chunks_exact(6).zip(ids) {
+            m.v([p[0], p[1], p[2]], [p[3], p[4], p[5]], [0.0; 2], colors[*c as usize]);
+        }
+        Some(meshes.add(to_mesh(m)?))
+    };
+    props::THINGS.iter().map(|(n, far)| (["", "_g", "_l"].map(|s| part(format!("{n}{s}"))), *far)).collect()
+}
+fn plant(c: &mut ChildSpawnerCommands, list: &[props::Inst], kit: &Kit, mats: &Mats, near: f32, reach: f32) {
     for i in list {
         let t = Transform::from_xyz(i.at[0], i.at[1], i.at[2]).with_rotation(Quat::from_rotation_y((-i.dir[1]).atan2(i.dir[0]))).with_scale(Vec3::splat(i.scale));
         if let Some([a, b]) = kit.trees.get(i.id as usize) {
             let range = |a: f32, b: f32| VisibilityRange { start_margin: a..a, end_margin: b..b, use_aabb: false };
             c.spawn((Mesh3d(a.clone()), mats.leaf.clone(), t, MeshTag::new(i.tag), range(0.0, near)));
             c.spawn((Mesh3d(b.clone()), mats.leaf.clone(), t, MeshTag::new(i.tag), range(near, 1e6)));
+        } else if let Some(([a, g, l], far)) = kit.things.get((i.id - props::TREES) as usize) {
+            let far = *far * reach;
+            let range = VisibilityRange { start_margin: 0.0..0.0, end_margin: far..far, use_aabb: false };
+            if let Some(m) = a {
+                c.spawn((Mesh3d(m.clone()), mats.prop.clone(), t, range.clone()));
+            }
+            if let Some(m) = g {
+                c.spawn((Mesh3d(m.clone()), mats.glass.clone(), t, range.clone(), NotShadowCaster));
+            }
+            if let Some(m) = l {
+                c.spawn((Mesh3d(m.clone()), mats.glow.clone(), t, range, NotShadowCaster));
+            }
         }
     }
 }
@@ -185,8 +218,14 @@ fn ground_mesh(w: &World, tx: i32, tz: i32, n: usize) -> MeshBuf {
 
 fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
     let t = w.tile(tx, tz).unwrap();
-    let ground = to_mesh(ground_mesh(w, tx, tz, [32, 32, 16, 8][lod as usize]));
-    let mut b = Built { ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, leaf: None, glow: None, beacon: None, cover: None, inst: vec![], lamps: vec![], tile: None, collider: None, edges: vec![] };
+    let mut ground = ground_mesh(w, tx, tz, [32, 32, 16, 8][lod as usize]);
+    if lod == 0 {
+        for e in t.exits.iter().filter(|e| e.hole) {
+            ground.cut(e.p, e.d, seoul_world::street::HOLE[0], seoul_world::street::HOLE[1]);
+        }
+    }
+    let ground = to_mesh(ground);
+    let mut b = Built { ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, leaf: None, wire: None, glow: None, beacon: None, cover: None, inst: vec![], lamps: vec![], tile: None, collider: None, edges: vec![] };
     if lod == 3 {
         b.walls = to_mesh(city::build_far(&t, 24.0));
         let r = roads::build(w, &t, 2);
@@ -194,10 +233,8 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         b.beacon = to_mesh(crate::beacon::tile(w, &t, lod, &[]));
         return b;
     }
-    let c = city::build(w, &t, lod == 0);
+    let mut c = city::build(w, &t, lod == 0);
     b.walls = to_mesh(c.walls);
-    b.signs = to_mesh(c.signs);
-    b.letters = to_mesh(c.letters);
     let r = roads::build(w, &t, lod);
     b.road = to_mesh(r.road);
     b.water = to_mesh(r.water);
@@ -205,11 +242,16 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         let p = props::build(w, &t, lod == 0);
         b.solid = to_mesh(p.solid);
         b.leaf = to_mesh(p.leaf);
+        b.wire = to_mesh(p.wire);
+        c.signs.append(&p.signs);
+        c.letters.append(&p.letters);
         b.glow = to_mesh(p.glow);
         b.lamps = p.lamps;
         b.inst = p.inst;
         b.cover = Some(t.cover.clone());
     }
+    b.signs = to_mesh(c.signs);
+    b.letters = to_mesh(c.letters);
     b.beacon = to_mesh(crate::beacon::tile(w, &t, lod, &b.lamps));
     if lod == 0 {
         b.collider = Some(Arc::new(TileCollider::new(w, &t)));
@@ -344,13 +386,16 @@ fn stream(
                     e.insert(NotShadowReceiver);
                 }
             }
+            if let Some(m) = b.wire {
+                c.spawn((Mesh3d(meshes.add(m)), mats.wire.clone(), NotShadowCaster));
+            }
             if let Some(m) = b.glow {
                 c.spawn((Mesh3d(meshes.add(m)), mats.glow.clone(), NotShadowCaster));
             }
             if let Some(m) = b.beacon {
                 c.spawn((Mesh3d(meshes.add(m)), mats.beacon.clone(), NotShadowCaster));
             }
-            plant(c, &b.inst, &kit, &mats, NEAR_TREE * (0.4 + 0.6 * q));
+            plant(c, &b.inst, &kit, &mats, NEAR_TREE * (0.4 + 0.6 * q), 0.5 + 0.5 * q);
         });
         if let Some(old) = s.entity.replace(root) {
             commands.entity(old).despawn();

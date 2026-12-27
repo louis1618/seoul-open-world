@@ -11,6 +11,7 @@ pub mod net;
 pub mod props;
 pub mod roads;
 pub mod signs;
+pub mod street;
 pub mod terrain;
 pub mod trees;
 pub mod util;

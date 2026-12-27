@@ -5,6 +5,7 @@ PAINT, GLOSS, PLASTIC, RUBBER, ALLOY, DGLASS, DARK, LIGHTIN, HEAD, TAIL, BRAKE, 
 
 class Part:
     round = True
+    fine = True   # 거리 시설처럼 많이 놓는 것은 모서리를 성기게 깎는다
     def __init__(s): s.t = []; s.m = []; s.uv = []; s.sm = []
     def tris(s, T, mat, uv=None, smooth=40):
         T = np.asarray(T, float).reshape(-1, 3, 3)
@@ -29,7 +30,7 @@ class Part:
         return s
     def box(s, c, h, mat, r=0.0, M=None):
         """둥근 모서리 상자: 중심, 반크기, 모서리 반지름"""
-        h = np.asarray(h, float); n = 4 if r > 0 else 1; p = Part(); r = r if s.round else 0.0
+        h = np.asarray(h, float); r, n = (r, 4) if s.fine or r <= 0 else ((0, 1) if r < .008 else (r, 2 if r < .03 else 3)); n = n if r > 0 else 1; p = Part(); r = r if s.round else 0.0
         for ax in range(3):
             for sg in (-1, 1):
                 u, v = (ax+1) % 3, (ax+2) % 3

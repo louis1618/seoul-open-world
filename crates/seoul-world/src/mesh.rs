@@ -94,6 +94,75 @@ impl MeshBuf {
             self.idx.extend([b, b + 1, b + 2]);
         }
     }
+    /// 위에서 본 네모(가운데 c, 방향 d, 반크기 hx·hz) 안을 도려낸다.
+    pub fn cut(&mut self, c: V2, d: V2, hx: f32, hz: f32) {
+        #[derive(Clone, Copy)]
+        struct P {
+            f: [f32; 14],
+            id: Option<u32>,
+        }
+        let r = right(d);
+        let two = !self.uv1.is_empty();
+        let side = |f: &[f32; 14], k: usize| {
+            let q = [f[0] - c[0], f[2] - c[1]];
+            match k {
+                0 => dot(q, d) - hx,
+                1 => -dot(q, d) - hx,
+                2 => dot(q, r) - hz,
+                _ => -dot(q, r) - hz,
+            }
+        };
+        let idx = std::mem::take(&mut self.idx);
+        let mut out = Vec::with_capacity(idx.len());
+        for t in idx.chunks_exact(3) {
+            let get = |i: u32| {
+                let j = i as usize;
+                let (p, n, u, c) = (self.pos[j], self.nor[j], self.uv[j], self.col[j]);
+                let v = if two { self.uv1[j] } else { [0.0; 2] };
+                P { f: [p[0], p[1], p[2], n[0], n[1], n[2], u[0], u[1], v[0], v[1], c[0], c[1], c[2], c[3]], id: Some(i) }
+            };
+            let mut poly: Vec<P> = t.iter().map(|i| get(*i)).collect();
+            if (0..4).any(|k| poly.iter().all(|v| side(&v.f, k) >= -1e-4)) {
+                out.extend_from_slice(t);
+                continue;
+            }
+            for k in 0..4 {
+                let (mut far, mut near) = (vec![], vec![]);
+                for i in 0..poly.len() {
+                    let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+                    let (sa, sb) = (side(&a.f, k), side(&b.f, k));
+                    if sa >= 0.0 { far.push(a) } else { near.push(a) }
+                    if (sa > 0.0 && sb < 0.0) || (sa < 0.0 && sb > 0.0) {
+                        let u = sa / (sa - sb);
+                        let m = P { f: std::array::from_fn(|i| lerp(a.f[i], b.f[i], u)), id: None };
+                        far.push(m);
+                        near.push(m);
+                    }
+                }
+                if far.len() > 2 {
+                    let ids: Vec<u32> = far
+                        .iter()
+                        .map(|v| v.id.unwrap_or_else(|| {
+                            let f = v.f;
+                            let i = self.v([f[0], f[1], f[2]], [f[3], f[4], f[5]], [f[6], f[7]], [f[10], f[11], f[12], f[13]]);
+                            if two {
+                                self.uv1.push([f[8], f[9]]);
+                            }
+                            i
+                        }))
+                        .collect();
+                    for i in 1..ids.len() - 1 {
+                        out.extend([ids[0], ids[i], ids[i + 1]]);
+                    }
+                }
+                poly = near;
+                if poly.len() < 3 {
+                    break;
+                }
+            }
+        }
+        self.idx = out;
+    }
     pub fn append(&mut self, o: &MeshBuf) {
         let b = self.pos.len() as u32;
         self.pos.extend_from_slice(&o.pos);

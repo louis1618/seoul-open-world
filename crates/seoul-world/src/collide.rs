@@ -73,6 +73,16 @@ impl TileCollider {
             }
             c.blocks.push(Block { pts: b.pts.clone(), y0: if b.lift > 0.1 { b.base + b.lift } else { b.low - 3.0 }, y1: b.base + b.height, min, max });
         }
+        // 지하철 계단은 난간 둘레로 막는다
+        for e in t.exits.iter().filter(|e| e.hole) {
+            let pts: Vec<V2> = [(-3.3, -1.6), (3.4, -1.6), (3.4, 1.6), (-3.3, 1.6)].iter().map(|(x, z)| crate::street::local(e.p, e.d, *x, *z)).collect();
+            let (min, max) = bounds(&pts);
+            for k in cells(min, max) {
+                c.gb[k].push(c.blocks.len() as u16);
+            }
+            let y = w.height(o[0] + e.p[0], o[1] + e.p[1]);
+            c.blocks.push(Block { pts, y0: y - 3.0, y1: y + if e.roof { 3.3 } else { 1.6 }, min, max });
+        }
         for l in &w.meta.landmarks {
             for (pts, y0, y1) in crate::landmarks::blocks(l) {
                 let pts: Vec<V2> = pts.iter().map(|p| sub(*p, o)).collect();
