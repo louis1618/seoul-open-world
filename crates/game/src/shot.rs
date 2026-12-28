@@ -92,7 +92,7 @@ fn screen(s: &str) -> Screen {
         "settings" => Screen::Settings,
         "places" => Screen::Places,
         "switch" => Screen::Switch,
-        "map" => Screen::Map,
+        "map" | "metro" => Screen::Map,
         "photo" => Screen::Photo,
         _ => Screen::Play,
     }
@@ -201,6 +201,7 @@ pub fn run(mut commands: Commands, mut rail: ResMut<crate::metro::Rail>, mut s: 
         3 => {
             hide = s.f < 1;
             s.f += 1;
+            ctl.enter = q.screen == "metro" && s.f == 3;
             (ctl.stick, ctl.throttle, ctl.run) = (Vec2::from(q.stick), q.throttle, q.run);
             if s.f == q.frames {
                 println!("{}: 프레임당 {:.2}초 {:?} {:.0} km/h", q.name, s.clock.elapsed().as_secs_f32() / q.frames as f32, p.pos().round(), p.vel().length() * 3.6);

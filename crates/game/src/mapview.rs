@@ -51,7 +51,11 @@ pub struct MapView {
     labels: Vec<Entity>,
     /// 어느 픽셀을 키운 채로 확대할지
     grip: Option<Vec2>,
+    /// 지하철 노선도를 펼쳤으면 (가운데에서 밀린 정도, 배율)
+    metro: Option<(Vec2, f32)>,
 }
+/// 노선도 그림의 크기
+const METRO: Vec2 = Vec2::new(1440.0, 1720.0);
 #[derive(Component)]
 struct MapRoot;
 #[derive(Component)]
@@ -71,13 +75,16 @@ enum Mark {
     PanelName,
     Row(usize),
     Foot,
+    /// 노선도의 바탕과 그림
+    Sheet,
+    Metro,
 }
 
 pub struct MapPlugin;
 impl Plugin for MapPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Nav>()
-            .insert_resource(MapView { x: 0.0, z: 0.0, scale: 6.0, goal: 6.0, base: (0.0, 0.0), pin: None, pin_name: String::new(), sel: 0, open: false, drag: None, tiles: default(), jobs: vec![], drawn: (0.0, 0), labels: vec![], grip: None })
+            .insert_resource(MapView { x: 0.0, z: 0.0, scale: 6.0, goal: 6.0, base: (0.0, 0.0), pin: None, pin_name: String::new(), sel: 0, open: false, drag: None, tiles: default(), jobs: vec![], drawn: (0.0, 0), labels: vec![], grip: None, metro: None })
             .add_systems(Startup, setup.after(Skinned))
             .add_systems(Update, (guide.in_set(Playing).after(Drive), (sheets, lines, marks, labels).chain().after(Steering).after(Drive)));
     }
@@ -109,8 +116,9 @@ fn setup(mut commands: Commands, map: Res<Map>, mut nav: ResMut<Nav>, assets: Re
                 c.spawn((Mark::Row(i), RowUi(100 + i), Node { height: Val::Px(46.0), align_items: AlignItems::Center, ..default() }, txt(s, 1, 25.0, "", WHITE)));
             }
         });
+        c.spawn((Mark::Sheet, ZIndex(7), full.clone(), BackgroundColor(Color::srgb_u8(236, 238, 240)), Visibility::Hidden)).with_child((Mark::Metro, mid(METRO.x, METRO.y, abs.clone()), UiTransform::default(), ImageNode::new(assets.load("textures/metro_map.jpg"))));
         c.spawn((ZIndex(6), Node { right: Val::Px(24.0), bottom: Val::Px(14.0), ..abs.clone() }, txt(s, 0, 14.0, "© OpenStreetMap 기여자", Color::srgba(1.0, 1.0, 1.0, 0.6))));
-        c.spawn((ZIndex(6), Node { left: Val::Px(0.0), bottom: Val::Px(30.0), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..abs.clone() })).with_child((Mark::Foot, txt(s, 0, 20.0, "", Color::srgba(1.0, 1.0, 1.0, 0.85))));
+        c.spawn((ZIndex(8), Node { left: Val::Px(0.0), bottom: Val::Px(30.0), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..abs.clone() })).with_child((Mark::Foot, txt(s, 0, 20.0, "", Color::srgba(1.0, 1.0, 1.0, 0.85))));
     });
     v.labels = labels;
 }
@@ -145,7 +153,7 @@ pub fn control(time: Res<Time<Real>>, mut c: ResMut<Ctl>, mut ui: ResMut<Ui>, mu
         v.scale = v.goal * 1.25;
         v.pin = nav.dest;
         v.pin_name = nav.name.clone();
-        (v.sel, v.drag) = (0, None);
+        (v.sel, v.drag, v.metro) = (0, None, None);
         if v.pin.is_some() {
             v.pin = None;
         }
@@ -158,6 +166,41 @@ pub fn control(time: Res<Time<Real>>, mut c: ResMut<Ctl>, mut ui: ResMut<Ui>, mu
         let d = (at - size * 0.5).as_dvec2() / unit * v.scale;
         [(v.x + d.x) as f32, (v.z + d.y) as f32]
     };
+    // 지하철 노선도: 끌어서 옮기고 휠로 키운다
+    if c.enter {
+        let fit = size.y / unit as f32 / METRO.y;
+        v.metro = if v.metro.is_some() { None } else { Some((Vec2::ZERO, fit)) };
+        (v.drag, v.pin) = (None, None);
+        p.cues.push(Cue::Click);
+        return;
+    }
+    if let Some((mut off, mut k)) = v.metro {
+        if c.back || c.menu || c.map {
+            v.metro = None;
+            p.cues.push(Cue::Click);
+            return;
+        }
+        let u = unit as f32;
+        let fit = size.y / u / METRO.y;
+        let zoom = c.zoom * if c.pad { 0.35 } else { 0.22 };
+        let to = (k * zoom.exp()).clamp(fit * 0.9, fit.max(1.0) * 1.8);
+        let hold = mouse.map_or(Vec2::ZERO, |m| (m - size * 0.5) / u);
+        off = hold - (hold - off) * (to / k);
+        k = to;
+        off -= Vec2::new(c.stick.x, -c.stick.y) * 900.0 * dt as f32;
+        if let Some(at) = mouse {
+            if c.click {
+                v.drag = Some((at, 0.0));
+            }
+            if let Some((was, _)) = v.drag {
+                off += (at - was) / u;
+                v.drag = m.pressed(MouseButton::Left).then_some((at, 0.0));
+            }
+        }
+        let room = (METRO * k * 0.5).max(size / u * 0.5) - size / u * 0.5 + 40.0;
+        v.metro = Some((off.clamp(-room, room), k));
+        return;
+    }
     let list = options(&p, nav.dest.is_some());
     let mut act = false;
     if (c.back || c.menu) && v.pin.is_some() {
@@ -477,6 +520,8 @@ fn marks(ui: Res<Ui>, v: Res<MapView>, p: Res<Player>, nav: Res<Nav>, ctl: Res<C
                 if let Some(mut s) = s { s.set_if_neq(vis(g.is_some())); }
             }
             Mark::Cross => if let Some(mut s) = s { s.set_if_neq(vis(ctl.pad && v.pin.is_none())); },
+            Mark::Sheet => if let Some(mut s) = s { s.set_if_neq(vis(v.metro.is_some())); },
+            Mark::Metro => if let (Some((o, k)), Some(mut t)) = (v.metro, t) { t.set_if_neq(UiTransform { translation: Val2::px(o.x, o.y), scale: Vec2::splat(k), ..default() }); },
             Mark::Panel => if let Some(mut s) = s { s.set_if_neq(vis(v.pin.is_some())); },
             Mark::PanelName | Mark::Foot | Mark::Row(_) => {
                 let n = match m {
@@ -485,10 +530,13 @@ fn marks(ui: Res<Ui>, v: Res<MapView>, p: Res<Player>, nav: Res<Nav>, ctl: Res<C
                         format!("{}  {}", v.pin_name, far(d as f32))
                     }
                     Mark::Row(i) => list.get(*i).map_or(String::new(), |s| s.to_string()),
-                    _ if ctl.pad => "왼쪽 스틱 이동 · LT RT 확대와 축소 · Ⓐ 고르기 · Ⓑ 닫기".into(),
-                    _ => "끌어서 이동 · 휠로 확대와 축소 · 눌러서 목적지 고르기 · Esc 닫기".into(),
+                    _ if v.metro.is_some() && ctl.pad => "왼쪽 스틱 이동 · LT RT 확대와 축소 · Ⓨ 지도로".into(),
+                    _ if v.metro.is_some() => "끌어서 이동 · 휠로 확대와 축소 · F 지도로".into(),
+                    _ if ctl.pad => "왼쪽 스틱 이동 · LT RT 확대와 축소 · Ⓐ 고르기 · Ⓨ 지하철 노선도 · Ⓑ 닫기".into(),
+                    _ => "끌어서 이동 · 휠로 확대와 축소 · 눌러서 목적지 고르기 · F 지하철 노선도 · Esc 닫기".into(),
                 };
                 if let Some(mut x) = x && x.0 != n { x.0 = n; }
+                let c = match (m, c) { (Mark::Foot, Some(mut c)) => { c.set_if_neq(TextColor(if v.metro.is_some() { Color::srgba(0.10, 0.12, 0.16, 0.9) } else { Color::srgba(1.0, 1.0, 1.0, 0.85) })); None } (_, c) => c };
                 if let (Mark::Row(i), Some(mut c)) = (m, c) { c.set_if_neq(TextColor(if *i == v.sel { AMBER } else { Color::srgba(1.0, 1.0, 1.0, 0.82) })); }
             }
         }
