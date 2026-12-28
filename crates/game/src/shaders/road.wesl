@@ -33,6 +33,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             c = pal[clamp(i32(lanes), 0, 3)] * (0.80 + 0.30 * fbm(vec2(x * 0.12, y * 0.6 + 3.0))) * (1.0 + 0.16 * rib) * (1.0 - 0.30 * shd) * (1.0 - 0.4 * seam); let run = smoothstep(0.58, 0.82, fbm(vec2(x * 1.7, wp.y * 0.16))) * smoothstep(2.3, 0.4, y); c = mix(c, vec3(0.20, 0.125, 0.075), run * 0.45); c *= 1.0 - 0.35 * smoothstep(1.7, 2.15, y); rgh = 0.52;
         }
         if id == 9 { c = vec3(0.46, 0.47, 0.475) * (0.85 + 0.25 * vnoise(vec2(x, wp.y) * 3.0)); rgh = 0.42; mtl = 0.55; }
+        if id == 12 { // 비바람에 바랜 나무 데크
+            c = mix(vec3(0.150, 0.098, 0.062), vec3(0.235, 0.205, 0.172), smoothstep(0.35, 0.70, fbm(gp * 0.35))) * (0.70 + 0.55 * vnoise(vec2(x * 2.0, wp.y * 38.0))); rgh = 0.80; }
         if id == 10 { // 물에 선 교각: 거푸집 줄, 물때 띠
             let form = band(y / 1.2, 0.0, 0.012, fy / 1.2); c = vec3(0.47, 0.455, 0.42) * mix(vec3(1.0), tex(5, vec2(x, y) * 0.22), 0.6) * (0.78 + 0.34 * fbm(vec2(x * 0.5, y * 0.22))) * (1.0 - 0.3 * form); let tide = smoothstep(1.5, 0.2, y + 0.7 * (vnoise(vec2(x * 1.3, 2.0)) - 0.5)); c = mix(c, vec3(0.105, 0.110, 0.080), tide * 0.72); rgh = mix(0.88, 0.55, tide); let strk = smoothstep(0.55, 0.8, fbm(vec2(x * 1.9, y * 0.10 + 5.0))); c *= 1.0 - 0.32 * strk; }
         var s = surf(c, rgh, N); s.metal = mtl;

@@ -194,6 +194,9 @@ fn structure(w: &World, o: V2, e: &Edge, rb: &[Rib], t: &TileData, ribs: &[Optio
     let g = |p: V2| w.height(o[0] + p[0], o[1] + p[1]);
     let mut next_pier = 14.0;
     let river = span(w, o, e, rb);
+    // 사람만 다니는 다리: 땅에서 낮게 뜬 숲길은 나무 데크, 길 위로 높이 건너는 육교는 쇠 난간이다
+    let walk = e.k == 9;
+    let wood = walk && !rb.iter().any(|r| r.vf & 1 != 0 && r.y - g(r.p) > 4.4);
     for i in 0..rb.len() - 1 {
         let (a, b) = (rb[i], rb[i + 1]);
         if a.vf & 2 != 0 && b.vf & 2 != 0 {
@@ -218,21 +221,46 @@ fn structure(w: &World, o: V2, e: &Edge, rb: &[Rib], t: &TileData, ribs: &[Optio
             let (pa, pb) = (add(a.p, mul(a.n, side * half)), add(b.p, mul(b.n, side * half)));
             let (ga, gb) = (g(pa), g(pb));
             let clear = (a.y - ga).min(b.y - gb);
-            let deep = if e.k == 9 { 0.5 } else { 1.5 };
-            let (la, lb) = if bridge && clear > deep + 0.4 { (a.y - deep, b.y - deep) } else { (ga.min(a.y) - 0.5, gb.min(b.y) - 0.5) };
+            let deep = if wood { 0.24 } else if walk { 0.5 } else { 1.5 };
+            let conc = |l: f32| conc(if wood { 12.0 } else { l });
+            let (la, lb) = if bridge && clear > deep + if wood { 0.05 } else { 0.4 } { (a.y - deep, b.y - deep) } else { (ga.min(a.y) - 0.5, gb.min(b.y) - 0.5) };
             let mut q = [[pa[0], la, pa[1]], [pb[0], lb, pb[1]], [pb[0], b.y, pb[1]], [pa[0], a.y, pa[1]]];
             if side < 0.0 {
                 q = [q[1], q[0], q[3], q[2]];
             }
             let uv = [[a.s, 0.0], [b.s, 0.0], [b.s, 2.0], [a.s, 2.0]];
             quad1(m, q, uv, conc(1.0));
-            if side > 0.0 && bridge && clear > deep + 0.4 {
+            if side > 0.0 && bridge && clear > deep + if wood { 0.05 } else { 0.4 } {
                 let (qa, qb) = (add(a.p, mul(a.n, -half)), add(b.p, mul(b.n, -half)));
                 quad1(m, [[qa[0], la, qa[1]], [qb[0], lb, qb[1]], [pb[0], lb, pb[1]], [pa[0], la, pa[1]]], uv, conc(2.0));
             }
             // 난간: 다른 길과 합쳐지는 곳은 비운다
             if clear > 0.7 && lod == 0 && half > 1.0 && !overlapped(t, ribs, me, mul(add(pa, pb), 0.5), (a.y + b.y) * 0.5) {
-                let h = if e.k == 9 { 1.1 } else { 0.95 };
+                if walk {
+                    let x = side * (half - 0.07);
+                    let at = |r: &Rib, y: f32| [r.p[0] + r.n[0] * x, r.y + y, r.p[1] + r.n[1] * x];
+                    let c = conc(9.0);
+                    for (h, r) in if wood { [(0.42, 0.030), (0.74, 0.030), (1.08, 0.055)] } else { [(0.30, 0.022), (0.72, 0.022), (1.15, 0.040)] } {
+                        m.tube(at(&a, h), at(&b, h), r, r, 4, c, false);
+                    }
+                    let n = ((b.s - a.s) / if wood { 1.8 } else { 1.2 }).round().max(1.0);
+                    for k in 0..n as u32 {
+                        let f = k as f32 / n;
+                        let q = [lerp(a.p[0], b.p[0], f) + a.n[0] * x, lerp(a.y, b.y, f), lerp(a.p[1], b.p[1], f) + a.n[1] * x];
+                        let r = if wood { 0.060 } else { 0.028 };
+                        m.tube([q[0], q[1] - 0.2, q[2]], [q[0], q[1] + if wood { 1.12 } else { 1.14 }, q[2]], r, r, 4, c, false);
+                        // 데크를 받치는 다리
+                        if wood && k % 2 == 0 {
+                            let y = g([q[0], q[2]]);
+                            if q[1] - y > 0.5 {
+                                m.tube([q[0], y - 0.4, q[2]], [q[0], q[1] - 0.2, q[2]], 0.075, 0.075, 4, c, false);
+                            }
+                        }
+                    }
+                    sync(m);
+                    continue;
+                }
+                let h = 0.95;
                 let th = 0.28;
                 let (ia, ib) = (add(a.p, mul(a.n, side * (half - th))), add(b.p, mul(b.n, side * (half - th))));
                 let up = |p: V2, y: f32| [p[0], y, p[1]];
@@ -249,7 +277,7 @@ fn structure(w: &World, o: V2, e: &Edge, rb: &[Rib], t: &TileData, ribs: &[Optio
         if bridge && a.s >= next_pier {
             let gy = g(a.p);
             // 한강 위의 보행로는 큰 다리에 붙어 있어 기둥이 따로 없다
-            if a.y - gy > 4.0 && !(e.k == 9 && gy < 1.0) && !covered(t, a.p, e) {
+            if !wood && a.y - gy > 4.0 && !(e.k == 9 && gy < 1.0) && !covered(t, a.p, e) {
                 let big = half > 6.0;
                 let r = if e.k == 9 { 0.3 } else if big { 1.25 } else if half < 1.0 { 0.45 } else { 0.8 };
                 let n = norm(a.n);

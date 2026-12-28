@@ -12,12 +12,13 @@ col("plaster", .335, .315, .280, .55, 3); col("ashlar", .405, .385, .345, .55, 1
 col("patina", .285, .425, .375, .25, 4); col("dark", .030, .032, .034, .35); col("iron", .10, .105, .11, .5); col("white", .74, .74, .72, .2); col("red", .42, .030, .020, .2); col("navy", .012, .030, .085, .3); col("roofc", .235, .235, .225, 0, 3)
 col("tri", .020, .046, .044, .95, 6); col("trid", .010, .026, .025, .12, 6); col("wavegl", .010, .025, .025, 0, 7); col("wavetop", .235, .275, .300, .55, 4); col("backgl", .030, .060, .058, 0, 5); col("teal", .008, .075, .060, .4); col("lamp", 1, .93, .80, .8, 14); col("lampw", .85, .92, 1.0, .8, 14); col("banner", .80, .80, .785, .05, 15); col("ink", .012, .030, .085, .1); col("inkg", .03, .26, .07, .1)
 col("granite", .470, .452, .415, .75, 17); col("gwall", .425, .408, .372, .60, 17); col("soffit", .52, .50, .46, 0, 3); col("gdark", .022, .030, .032, 0, 5); col("dome", .315, .465, .405, .22, 4); col("stair", .43, .415, .385, 0, 17); col("steel", .50, .51, .52, .8)
-col("gold", .500, .330, .238, 0, 10); col("copperd", .050, .032, .028, 0, 5); col("skyg", .050, .110, .160, 0, 5); col("sign_o", .55, .30, .16, .98, 15); col("gran63", .345, .285, .245, 0, 17)
+col("gold", .575, .395, .222, 0, 10); col("copperd", .050, .032, .028, 0, 5); col("skyg", .050, .110, .160, 0, 5); col("sign_o", .55, .30, .16, .98, 15); col("gran63", .345, .285, .245, 0, 17)
 col("shaft", .72, .72, .70, .62, 15); col("deckw", .56, .565, .56, .2); col("obsg", .022, .034, .040, 0, 5); col("roofg", .070, .250, .175, .2); col("plasterw", .52, .51, .48, 0, 3); col("brickd", .235, .135, .095, 0, 1); col("pavb", .290, .225, .190, 0, 17); col("orange", .62, .155, .020, .2)
 col("lotteg", .300, .345, .375, 0, 11); col("fin", .50, .52, .53, .75); col("seamg", .060, .085, .095, 0, 11); col("tradeg", .230, .300, .345, 0, 12); col("panel", .46, .47, .47, .3, 17); col("coexg", .060, .090, .100, 0, 5); col("roofm", .42, .44, .45, .5, 4); col("led", .02, .02, .02, 0, 13); col("signl", .82, .84, .85, .98, 15)
 col("alu", .520, .530, .540, 0, 9); col("aluu", .500, .505, .510, .9, 9); col("grass", .075, .120, .040, 0, 19); col("concw", .40, .395, .38, 0, 3); col("pavw", .36, .355, .345, 0, 17); col("deck", .30, .20, .12, .1); col("glow0", .32, .40, .43, .0, 18); col("glow1", .36, .40, .42, .35, 18); col("glow2", .38, .40, .40, .7, 18)
 col("pier", .43, .45, .475, .2); col("asph", .085, .085, .087, 0, 3); col("redway", .27, .085, .065, 0, 3); col("yel", .70, .42, .03, .1); [col("jet%d" % i, i/12, 0, 0) for i in range(12)]
 col("castle", .60, .555, .480, .55, 3); col("castleb", .46, .40, .33, .45, 1); col("cone", .040, .105, .250, .35, 4); col("gildc", .62, .42, .10, .8); col("rides", .70, .70, .69, .3); col("rider", .50, .045, .035, .3); col("rockm", .245, .205, .170, 0, 2); col("domeg", .30, .34, .33, .4, 4); col("bluer", .125, .330, .470, .35, 4); col("purpr", .300, .210, .400, .35, 4); col("greenr", .110, .270, .200, .35, 4); col("coast", .200, .470, .600, .3); col("water_", .30, .52, .62, .7); col("whitep", .620, .600, .570, .60, 17); col("redgl", .160, .022, .024, 0, 5); col("tealr", .170, .330, .300, .3); col("roofl", .200, .330, .290, .3, 4); col("vault", .060, .085, .085, 0, 5); col("stoneb", .430, .365, .285, .60, 1); col("redl", .72, .035, .035, .98, 15)
+col("awall", .545, .530, .495, .45, 17); col("adome", .385, .560, .490, .16, 4)
 CAT = {n: i for n, i in C.items()}; M = {}
 def make(f): M[f.__name__] = f; return f
 def pitched(f, L, n): return [(-L/2+L*(i+.5)/n) for i in range(n)]
@@ -103,14 +104,14 @@ def cityhall():
 
 @make
 def assembly():
-    """국회의사당: 지붕 122 x 81, 기둥 24개(높이 32.5, 여덟모), 벽 104 x 63, 창 여섯 층, 지붕 두께 5, 북통 지름 54, 돔 지름 47 높이 17"""
+    """국회의사당: 지붕 122 x 81, 기둥 24개(높이 32.5, 여덟모), 벽 104 x 63, 창 여섯 층, 지붕 두께 5, 북통 지름 54, 돔 지름 50 높이 15"""
     O = np.array([-910.64, -704.74]); f = Frame((0, 0), (.788, -.616)); p, d = Part(), Part(); c = C; hx, hz, bx, bz = 61., 40.5, 51., 31.0; yf, yc, yr = 3.2, 32.5, 37.4
     # 기단과 계단
     prism(p, rect(f, -hx-1.5, hx+1.5, -hz-1.5, hz+1.5), -6, 1.6, c["stair"], c["stair"], None, f); prism(p, rect(f, -hx+2, hx-2, -hz+2, hz-2), 1.6, yf, c["stair"], c["stair"], None, f)
     for sg in (1, -1):
         g = Frame((0, 0), f.a*sg)
         for i in range(18): box(p, g, 0, hz-2+.38*(17-i)/2+.1, -3, yf-.178*(17-i)-.0, 17.5, .38*(17-i)/2+.3, c["stair"], c["stair"])
-        for s in (-1, 1): box(p, g, s*20.2, hz+2.6, -4, yf+1.0, 2.6, 5.2, c["gwall"], c["stair"]); box(p, g, s*20.2, hz+2.6, yf+1.0, yf+1.5, 2.9, 5.5, c["granite"], c["granite"], c["granite"])
+        for s in (-1, 1): box(p, g, s*20.2, hz+2.6, -4, yf+1.0, 2.6, 5.2, c["awall"], c["stair"]); box(p, g, s*20.2, hz+2.6, yf+1.0, yf+1.5, 2.9, 5.5, c["granite"], c["granite"], c["granite"])
     # 벽: 한 칸 3.4, 두 짝 창 2.1 x 2.5, 층 높이 4.75
     lev = [yf+1.5+4.75*i for i in range(6)]
     def win(L, w0=None):
@@ -119,7 +120,7 @@ def assembly():
     cor = [f(-bx, bz), f(bx, bz), f(bx, -bz), f(-bx, -bz)]; P = ccw(np.array(cor)); u = 0
     for i in range(4):
         a, b = P[i], P[(i+1) % 4]; L = np.hypot(*(b-a)); front = L > 80; mid = (L/2-7.4, L/2+7.4) if front else None
-        H = win(L, (mid[0]-.4, mid[1]+.4) if mid else None)+([(mid[0], mid[1], yf, yf+8.4, 3.0, c["gdark"]), (mid[0], mid[1], yf+9.6, yc-1.2, .9, c["bronze"])] if front else []); punched(p, a, b, -2, yc, H, c["gwall"], c["ashlar"], u); u += L
+        H = win(L, (mid[0]-.4, mid[1]+.4) if mid else None)+([(mid[0], mid[1], yf, yf+8.4, 3.0, c["gdark"]), (mid[0], mid[1], yf+9.6, yc-1.2, .9, c["bronze"])] if front else []); punched(p, a, b, -2, yc, H, c["awall"], c["ashlar"], u); u += L
         t = (b-a)/L; o = np.array([t[1], -t[0]])
         if front:   # 청동 창살과 유리문의 살
             for x in np.arange(mid[0]+.6, mid[1], 1.02): q = a+t*x-o*.55; box(d, Frame(q, t), 0, 0, yf+9.6, yc-1.2, .10, .30, c["bronze"])
@@ -147,15 +148,20 @@ def assembly():
         oc = lambda r: np.array([f(x+r*np.cos(t), z+r*np.sin(t)) for t in np.arange(8)*np.pi/4+np.pi/8]); a, b = oc(1.85), oc(1.42); L = 0
         for i in range(8): j = (i+1) % 8; m = (a[i]+a[j])/2-f(x, z); w = np.hypot(*(a[i]-a[j])); v = np.hypot(*(b[i]-b[j])); quad(p, [a[i][0], yf-1.7, a[i][1]], [a[j][0], yf-1.7, a[j][1]], [b[j][0], yc+.4, b[j][1]], [b[i][0], yc+.4, b[i][1]], c["granite"], [(-w/2+.75+i*1.5, 0), (w/2+.75+i*1.5, 0), (v/2+.75+i*1.5, yc-1.5), (-v/2+.75+i*1.5, yc-1.5)], [m[0], 0, m[1]])
     # 북통과 돔: 살 32개
-    lathe(p, (0, 0), [(28.2, yr-1.1), (28.2, yr+.6), (27.2, yr+.6), (27.2, yr+4.2), (28.0, yr+4.4), (28.0, yr+5.2), (24.2, yr+5.4)], c["gwall"], 96, 20); R = 23.6; h = 17.2; rr = (R*R+h*h)/(2*h); y0 = yr+5.3
-    prof = [(rr*np.sin(t), y0+h-rr+rr*np.cos(t)) for t in np.linspace(np.arcsin(R/rr), 0.012, 22)]; lathe(p, (0, 0), prof, c["dome"], 96, 30)
+    lathe(p, (0, 0), [(28.2, yr-1.1), (28.2, yr+.6), (27.2, yr+.6), (27.2, yr+4.2), (28.0, yr+4.4), (28.0, yr+5.2), (25.8, yr+5.4)], c["awall"], 96, 20); R = 25.2; h = 14.8; rr = (R*R+h*h)/(2*h); y0 = yr+5.3
+    prof = [(rr*np.sin(t), y0+h-rr+rr*np.cos(t)) for t in np.linspace(np.arcsin(R/rr), 0.012, 22)]; lathe(p, (0, 0), prof, c["adome"], 96, 30)
     for i in range(48): t = i*np.pi/24; e = np.array([np.cos(t), np.sin(t)]); box(d, Frame(e*27.3, (-e[1], e[0])), 0, 0, yr+1.7, yr+3.2, .62, .12, c["dark"])
     for i in range(32):
-        t = i*np.pi/16; tube(p, [[r*np.cos(t), y+.06, r*np.sin(t)] for r, y in prof[::3]], .17, c["dome"], 5)
+        t = i*np.pi/16; tube(p, [[r*np.cos(t), y+.06, r*np.sin(t)] for r, y in prof[::3]], .17, c["adome"], 5)
     lathe(p, (0, 0), [(1.6, y0+h-.3), (1.6, y0+h+.5), (.7, y0+h+.9), (.05, y0+h+1.2)], c["patina"], 16)
     ring = lambda a, b: [tuple(q+O) for q in [f(-a, b), f(a, b), f(a, -b), f(-a, -b)]]; circ = [tuple(O+27*np.array([np.cos(t), np.sin(t)])) for t in np.arange(16)*np.pi/8]
     return dict(at=O, parts={"": p, "_d": d}, id=2, y=18.0, blocks=[(ring(hx+1.5, hz+1.5), -6, 1.6), (ring(hx-2, hz-2), -6, yf), (ring(bx, bz), 0, yc), (ring(hx, hz), yc, yr), (circ, yr, yr+18)], gone=[])
 
+def land(x, z, H=[]):
+    if not H:
+        import zlib; from common import X0, Z0, CELL
+        m = json.load(open(OUT+"world/world.json")); H += [np.cumsum(np.frombuffer(zlib.decompress(open(OUT+"world/terrain.bin", "rb").read()), "<i2").reshape(-1, m["nx"]).astype(float), 1)/32, X0, Z0, CELL]
+    u, v = (x-H[1])/H[3], (z-H[2])/H[3]; i, j = int(u), int(v); a, b = u-i, v-j; h = H[0]; return (h[j, i]*(1-a)+h[j, i+1]*a)*(1-b)+(h[j+1, i]*(1-a)+h[j+1, i+1]*a)*b
 def outline(name, la, lo, table="building"):
     import duckdb; from common import ll
     for n, g in duckdb.connect().sql(f"select names.primary, geometry from '/home/user/geo-raw/{table}.parquet' where bbox.xmin<{lo+.004} and bbox.xmax>{lo-.004} and bbox.ymin<{la+.003} and bbox.ymax>{la-.003}").fetchall():
@@ -249,6 +255,13 @@ def ntower():
         if L < 1: continue
         fr = Frame((a+b)/2, (b-a)/L); box(p, fr, 0, 0, 1.30, 1.40, L/2, .05, c["steel"], c["steel"], c["steel"]); box(p, fr, 0, 0, .35, .60, L/2, .12, c["stair"], c["stair"])
         for x in np.arange(-L/2, L/2, 1.6): box(d, fr, x, 0, .35, 1.35, .03, .03, c["steel"])
+    # 탑에서 팔각정으로 오르는 계단 광장: 넓은 화강석 단과 갈색 난간
+    a = np.array([-.752, -.659]); fr = Frame((0, 0), (-a[1], a[0])); top = -9.0
+    for i in range(16):
+        s = 17.5+2.9*i; q = np.array([a*(s+u)+np.array([-a[1], a[0]])*v for u in (0, 1.5, 3.0) for v in (-11, -5, 0, 5, 11)]); y = max(max(land(*(O+k)) for k in q)-258.92+.12, top); top = y
+        P = shapely.Polygon([a*(s+u)+np.array([-a[1], a[0]])*v for u, v in ((0, -11.5), (3.0, -11.5), (3.0, 11.5), (0, 11.5))]); prism(p, P.difference(g), y-5, y, c["stair"], c["pavb"] if i % 4 == 3 else c["stair"])
+        for v in (-11.4, 11.4, -3.6, 3.6):
+            m = a*(s+1.5)+np.array([-a[1], a[0]])*v; F = Frame(m, a); box(p, F, 0, 0, y+.92, y+.98, 1.5, .03, c["steel"], c["steel"], c["steel"]); box(p, F, 0, 0, y+.50, y+.53, 1.5, .015, c["steel"], c["steel"], c["steel"]); [box(d, F, x, 0, y, y+.95, .022, .022, c["steel"]) for x in (-1.4, 0)]
     K = lambda r: [tuple(O+r*np.array([np.cos(t), np.sin(t)])) for t in np.arange(16)*np.pi/8]
     return dict(at=O, parts={"": p, "_d": d}, id=6, y=258.92, blocks=[(K(13.4), -4, 9.5), (K(5.2), 0, 101), (K(11.8), 101, 128), (K(4), 128, 150), (K(1.8), 150, 236)]+[([tuple(q+O) for q in np.array(e.exterior.coords)[:-1]], -7, .35)], gone=[])
 

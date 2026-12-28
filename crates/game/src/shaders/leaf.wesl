@@ -14,13 +14,13 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 0 느티나무 1 벚나무 2 은행나무 3 소나무
     var spring = vec3(0.128, 0.162, 0.066); var summer = mix(vec3(0.070, 0.092, 0.044), vec3(0.082, 0.094, 0.044), seed); var fall = mix(vec3(0.235, 0.122, 0.052), vec3(0.315, 0.215, 0.064), seed);
     if kind == 1 { spring = mix(vec3(0.80, 0.56, 0.60), vec3(0.90, 0.74, 0.76), t.b); fall = mix(vec3(0.265, 0.078, 0.042), vec3(0.300, 0.165, 0.055), seed); }
-    if kind == 2 { summer = vec3(0.092, 0.122, 0.048); fall = mix(mix(vec3(0.49, 0.325, 0.030), vec3(0.40, 0.310, 0.045), seed), vec3(0.27, 0.27, 0.035), smoothstep(0.55, 0.95, t.b) * 0.45); }
+    if kind == 2 { summer = vec3(0.092, 0.122, 0.048); let turn = fract(seed * 5.7 + 0.21); fall = mix(mix(vec3(0.41, 0.285, 0.045), vec3(0.345, 0.275, 0.060), seed), vec3(0.185, 0.200, 0.048), clamp(smoothstep(0.55, 0.95, t.b) * 0.45 + 0.75 * smoothstep(0.62, 1.0, turn) * (1.15 - up), 0.0, 1.0)) * (0.84 + 0.26 * fract(seed * 13.0)); }
     // 산의 참나무는 황토색과 갈색으로 물들고, 아직 푸른 나무도 섞여 있다
     if wild && kind == 0 { fall = mix(mix(vec3(0.175, 0.112, 0.050), vec3(0.245, 0.190, 0.066), fract(seed * 7.0)), vec3(0.120, 0.135, 0.045), step(0.72, seed)); }
     let k = w.season + (seed - 0.5) * 0.35;
     var c = mix(mix(spring, summer, clamp(k * 1.25, 0.0, 1.0)), fall, smoothstep(1.35, 1.95, k));
     if pine { c = mix(vec3(0.056, 0.070, 0.042), vec3(0.068, 0.076, 0.044), t.b) * (0.85 + 0.4 * seed); }
-    c *= select(1.45, 2.45, wild) * (0.30 + 1.25 * t.r) * vin.color.g * mix(0.70, 1.10, up) * (0.82 + 0.36 * t.b);
+    c *= (1.0 - 0.30 * w.rain) * select(1.62, 2.45, wild) * (0.30 + 1.25 * t.r) * vin.color.g * mix(0.70, 1.10, up) * (0.82 + 0.36 * t.b);
     // 먼 숲은 판 두 장이라 제 그늘이 없다: 가까운 숲이 스스로 드리우는 그늘만큼 어둡게
     if fract(vin.color.r * 4.0) > 0.60 { c *= mix(0.30, 0.66, up); }
     if bark { c = select(vec3(0.17, 0.145, 0.120), vec3(0.165, 0.112, 0.084), pine) * (0.7 + 0.6 * t.r); }
@@ -37,12 +37,12 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         var c2 = tone * mix(vec3(1.0), g, 0.92); c2 = mix(c2, vec3(0.062, 0.075, 0.034) * (0.6 + 0.6 * g.g), moss * select(1.0, 0.4, pine)) * mix(0.80, 1.0, foot) * (1.0 - 0.42 * w.wet);
         let T = normalize(vec3(-N0.z, 0.0, N0.x) + vec3(1e-4, 0.0, 0.0)); s = surf(c2, mix(0.80, 1.0, b.z) - 0.25 * w.wet, normalize(N0 + T * b.x * 1.25 + vec3(0.0, b.y * 1.25, 0.0))); s.refl = 0.30; s.occ = 0.92 * mix(0.55, 1.0, smoothstep(0.25, 0.9, g.g));
         s.glow = vec3(0.0); s.base *= mix(1.0, 0.50, w.night * step(0.5, w.lamps));
-        return shade(vin, front, weather(s, w, gp, up * 0.2, -1.0, N0));
+        return shade(vin, front, weather(s, w, gp, max(up * 0.2, clamp(N0.y * 1.5 + 0.30, 0.0, 1.0) * step(0.02, w.snow)), -1.0, N0));
     }
     // 밤: 잎은 등을 마주 본 아래쪽만 은은하게 받는다 (스스로 빛나 보이지 않게)
     s.glow = c * street_glow(w, 5.0) * (0.055 + 0.15 * (1.0 - up) * clamp(0.5 - 0.5 * N0.y, 0.0, 1.0)) * select(1.0, 0.04, wild);
     // 낮: 잎 사이로 스며 여러 번 튄 하늘빛. 그늘진 잎이 새까매지지 않는다
-    s.glow += c * vec3(0.92, 1.05, 0.80) * w.amb * (1.0 - w.night) * mix(0.34, 0.22, up);
+    s.glow += c * vec3(0.92, 1.05, 0.80) * w.amb * (1.0 - w.night) * mix(0.50, 0.42, up) * mix(1.0, 0.20, smoothstep(0.4, 0.9, w.cloud));
     s.base *= mix(1.0, 0.42, w.night * step(0.5, w.lamps));
     s = weather(s, w, gp, up * 0.75, -1.0, N); s.rough = max(s.rough, 0.68);
     var q = pbr_input_from_standard_material(vin, front);

@@ -18,18 +18,20 @@ fn puff(p: vec3<f32>, w: World, fine: bool) -> Puff {
 }
 // 맑은 날의 뭉게구름: 바닥은 평평하고, 넓은 구름일수록 위로 솟고, 가장자리와 작은 조각은 실처럼 풀어져 하늘이 비친다
 fn heap(p: vec3<f32>, w: World, fine: bool, s: vec2<f32>, h: f32) -> Puff {
-    var o = Puff(0.0, h, 0.0); let m = clamp((s.r - (1.0 - w.deck.z)) / (0.12 + w.deck.z * 0.70) + 0.10, 0.0, 1.0); if m <= 0.0 { return o; } o.c = m;
+    var o = Puff(0.0, h, 0.0); let m0 = (s.r - (1.0 - w.deck.z)) / (0.12 + w.deck.z * 0.70) + 0.10; if m0 <= -0.45 { return o; }
+    let turn = vec3(0.0, w.time, 0.0); let wv = vol3(p / vec3(1500.0, 900.0, 1500.0) + vec3(0.2, 0.0, 0.7) + turn * 0.0004); let q = p + (wv.gbr - 0.5) * vec3(230.0, 80.0, 230.0); let n2 = vol3(q / vec3(980.0, 560.0, 980.0) + vec3(0.31, 0.0, 0.67) + turn * 0.0006);
+    // 자리 지도의 매끈한 윤곽을 크고 작은 결로 흔들어, 어디서 보아도 둥근 덩이로 끊기지 않는다
+    let m = clamp(m0 + (wv.r - 0.5) * 0.90 + (n2.a - 0.5) * 0.50, 0.0, 1.0); if m <= 0.0 { return o; } o.c = m;
     let body = smoothstep(0.10, 0.48, m); let top = 0.03 + 0.97 * pow(m, 0.80) * (0.06 + 0.94 * s.g * s.g);
     let k = smoothstep(-0.01, 0.07, h) * (1.0 - smoothstep(top * 0.40, top, h)) * mix(0.34, 1.0, body); if k <= 0.01 { return o; }
-    let turn = vec3(0.0, w.time, 0.0); let wv = vol3(p / vec3(1500.0, 900.0, 1500.0) + vec3(0.2, 0.0, 0.7) + turn * 0.0004); let q = p + (wv.gbr - 0.5) * vec3(230.0, 80.0, 230.0);
-    let n = vol3(q / vec3(2900.0, 1500.0, 2900.0)).r * 0.40 + dot(vol3(q / vec3(980.0, 560.0, 980.0) + vec3(0.31, 0.0, 0.67) + turn * 0.0006).rg, vec2(0.16, 0.44));
-    var d = clamp((n - (1.0 - k) * 0.94) / max(k * 1.10, 0.16), 0.0, 1.0); if d <= 0.0 { return o; } let up = smoothstep(0.08, 0.30, h) * smoothstep(0.2, 0.6, m);
+    let n = vol3(q / vec3(2900.0, 1500.0, 2900.0)).r * 0.40 + dot(n2.rg, vec2(0.16, 0.44)) + (0.115 * (1.0 - smoothstep(0.04, 0.34, h)) - 0.035) * smoothstep(0.12, 0.45, m);
+    var d = clamp((n - (1.0 - k) * 0.94) / max(k * 1.10, 0.16), 0.0, 1.0); if d <= 0.0 { return o; } let up = smoothstep(0.08, 0.30, h) * smoothstep(0.2, 0.6, m); var veil_ = 0.0;
     if fine {
         let e = vol3(q / vec3(400.0, 290.0, 400.0) + turn * vec3(0.0, -0.0014, 0.0)); let e2 = vol3(q / vec3(112.0, 88.0, 112.0) + vec3(0.4, 0.0, 0.0));
         // 아래와 가장자리는 실처럼 찢기고, 위는 뭉글뭉글 피어오른다
-        let b = mix(1.0 - (e.a * 0.6 + e2.a * 0.4), 1.0 - (e.g * 0.60 + e2.g * 0.40), up * 0.80); let cut = mix(1.0, 0.84, up) * (1.0 - smoothstep(0.0, mix(1.0, 0.92, up), d)) * b; d = clamp((d - cut) / (1.0 - cut), 0.0, 1.0);
+        let b = mix(1.0 - (e.a * 0.6 + e2.a * 0.4), 1.0 - (e.g * 0.60 + e2.g * 0.40), up * 0.80); let cut = min(max(mix(1.0, 0.84, up) * (1.0 - smoothstep(0.0, mix(1.0, 0.92, up), d)) * b, (1.0 - smoothstep(0.04, 0.70, m)) * 1.215 * b), 0.97); veil_ = smoothstep(0.02, 0.30, d) * smoothstep(0.40, 0.74, e.a * 0.55 + e2.a * 0.45) * mix(0.060, 0.022, up); d = clamp((d - cut) / (1.0 - cut), 0.0, 1.0);
     } else { d *= 0.8; }
-    o.d = mix(min(d * d * (1.2 + 1.8 * d), 1.0), smoothstep(0.0, 0.70, d), up * 0.38) * mix(0.05, 1.0, body); return o;
+    o.d = mix(min(d * d * (1.2 + 1.8 * d), 1.0), smoothstep(0.0, 0.70, d), up * 0.38) * mix(0.05, 1.0, body); let thin = smoothstep(0.0, 0.62, m); o.d = max(o.d * mix(0.10, 1.0, thin * thin), veil_); return o;
 }
 // 하늘을 덮은 비구름: 바닥이 늘어져 고르지 않다
 fn pall(p: vec3<f32>, w: World, fine: bool, s: vec2<f32>, h: f32) -> Puff {
@@ -48,7 +50,7 @@ fn pall(p: vec3<f32>, w: World, fine: bool, s: vec2<f32>, h: f32) -> Puff {
 fn hg(c: f32, g: f32) -> f32 { let g2 = g * g; return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5); } // 고르게 퍼질 때 1
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
-    let w = world(); let eye = view.world_position; let V = normalize(vin.world_position.xyz - eye); var o: FragmentOutput; let over = smoothstep(0.45, 0.90, w.cloud) * (1.0 - w.above);
+    let w = world(); let eye = view.world_position; let V = normalize(vin.world_position.xyz - eye); var o: FragmentOutput; let sea = smoothstep(0.45, 0.90, w.cloud); let over = sea * (1.0 - w.above); // sea: 구름층이 이어진 정도 (위에서 보아도 같다)
     if ext.x > 0.5 { // 거울 속 하늘 바탕
         let e = exp(-max(V.y, 0.0) * 5.0); let l = dot(w.amb, vec3(0.33)); let up = dot(w.sun, vec3(0.33)) * 0.03 * (1.0 - w.cloud);
         o.color = vec4(mix(mix(w.amb * vec3(0.55, 0.80, 1.20), vec3(l) * vec3(1.0, 1.02, 1.04) + up, e), night_sky(w, V.y), w.night) * view.exposure * (1.0 - dusk_part(w)) + dusk(w, V) * dusk_part(w), 1.0); return o;
@@ -81,7 +83,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     var T = 1.0; var S = vec3(0.0); var dist = 0.0; var seen = 0.0;
     let lo = w.deck.x; let hi = lo + w.deck.y; let iy = select(1.0 / V.y, 1e5, abs(V.y) < 1e-5); let ta = (lo - eye.y) * iy; let tb = (hi - eye.y) * iy; let t0 = max(min(ta, tb), 0.0); let t1 = min(min(max(ta, tb), far), t0 + 26000.0);
     if t1 > t0 && t0 < 70000.0 && w.deck.z > 0.0 {
-        var G = mix(0.034, 0.075, over); var M = 72; @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { G = mix(0.020, 0.050, over); M = 128; } let cut_ = 0.34;
+        var G = mix(0.034, 0.075, sea); var M = 72; @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { G = mix(0.020, 0.050, sea); M = 128; } let cut_ = 0.34;
         // 한 걸음은 거리에 비례한다: 멀수록 구름이 작게 보이므로 성기게 걸어도 된다
         var ds = clamp(t0 * G, 24.0, 700.0); let j = fract(52.9829189 * fract(dot(vin.position.xy + fract(w.time * 61.0) * 37.0, vec2(0.06711056, 0.00583715))));
         let sun = w.sun * (1.0 - 0.85 * smoothstep(0.32, 1.0, w.cloud) * (1.0 - w.above)) * mix(0.34, 1.0, smoothstep(1.0, 16.0, w.high)); let snowy = step(0.55, w.snow) * over; let heavy = w.rain * over; let sig = w.deck.w;
@@ -91,10 +93,10 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let warm = mix(night_sky(w, 0.05) * mix(1.15, 0.75, over), dusk(w, vec3(V.x, 0.18, V.z)) * vec3(0.62, 0.62, 0.66) / view.exposure, dp);
         var t = t0 + ds * j; var fine = false; var miss = 0; var tone = vec3(0.0);
         for (var i = 0; i < M; i++) {
-            if t > t1 || T < 0.02 { break; } let late = f32(i) / f32(M); ds = clamp(t * G * (1.0 + 1.5 * late * over), 24.0, 900.0);
+            if t > t1 || T < 0.02 { break; } let late = f32(i) / f32(M); ds = clamp(t * G * (1.0 + 1.5 * late * sea), mix(24.0, 24.0 + 90.0 * late, sea), 900.0);
             let p = eye + V * t; let q = vec3(p.x + at.x, p.y, p.z + at.y); let u = puff(q, w, fine);
             if !fine { if u.d > 0.0 { fine = true; miss = 0; t = max(t - ds, t0 + ds * cut_ * j); } else { t += ds; } continue; }
-            let step_ = ds * mix(cut_, 0.7, late * over);
+            let step_ = ds * mix(cut_, 0.7, late * sea);
             if u.d > 0.004 {
                 miss = 0; let k = u.d * sig; var tau = 0.0; var sd = 26.0; var sl = 0.0;
                 for (var n = 0; n < 4; n++) { let g = q + L * (sl + sd * 0.5); tau += puff(g, w, n < 2).d * sd; sl += sd; sd *= 2.3; }
@@ -109,7 +111,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             t += step_;
         }
         // 구름 속이나 구름바다 위에서 걸음이 다하면 그 너머도 같은 구름으로 덮여 있다고 본다
-        if t < t1 && T > 0.02 && over > 0.0 && seen > 0.05 { let a = over * smoothstep(0.05, 0.5, seen); S += T * a * tone; dist += T * a * t; seen += T * a; T *= 1.0 - a; }
+        if t < t1 && T > 0.02 && sea > 0.0 && seen > 0.05 { let a = sea * smoothstep(0.05, 0.5, seen); S += T * a * tone; dist += T * a * t; seen += T * a; T *= 1.0 - a; }
         // 멀리 있는 구름은 공기에 묻혀 옅어진다
         let f = exp(-pow(dist / max(seen, 1e-4) / clear, 1.25)); S *= f; T = 1.0 - (1.0 - T) * f;
     }

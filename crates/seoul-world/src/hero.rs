@@ -76,6 +76,35 @@ pub fn patch(w: &World, t: &mut TileData) {
             }
         }
     }
+    // 남산 꼭대기: 탑과 팔각정을 잇는 계단 광장에는 나무가 없고, 둘레의 시설은 숲에 묻힐 만큼 낮다
+    let (tower, pavilion) = ([5630.6f32, -2862.1], [5581.0f32, -2905.7]);
+    if o[0] < tower[0] + 200.0 && o[0] + TILE > tower[0] - 200.0 && o[1] < tower[1] + 200.0 && o[1] + TILE > tower[1] - 200.0 {
+        let (tower, pavilion) = (sub(tower, o), sub(pavilion, o));
+        let d = norm(sub(pavilion, tower));
+        for (k, v) in t.cover.iter_mut().enumerate() {
+            let q = sub([(k % 256) as f32 * 2.0 + 1.0, (k / 256) as f32 * 2.0 + 1.0], tower);
+            let (s, u) = (dot(q, d), dot(q, right(d)));
+            if *v & 160 == 0 && (len(q) < 24.0 || (s > 0.0 && s < 66.0 && u.abs() < 14.0) || len(sub(add(q, tower), pavilion)) < 13.0) {
+                *v = 6;
+            }
+        }
+        for b in t.buildings.iter_mut() {
+            let (c, a) = (obb(&b.pts).0, crate::util::area(&b.pts).abs());
+            if len(sub(c, pavilion)) < 7.0 {
+                b.kind = 9;
+                b.height = 6.4;
+                b.floors = 1;
+                b.pts = (0..8).map(|i| { let (s, k) = (i as f32 * std::f32::consts::FRAC_PI_4 + 0.39).sin_cos(); add(c, [k * 5.6, s * 5.6]) }).collect();
+                b.shops.clear();
+                b.hero = true;
+            } else if len(sub(c, tower)) < 170.0 && len(sub(c, tower)) > 16.0 {
+                b.floors = if a > 120.0 { 2 } else { 1 };
+                b.height = 0.9 + 3.6 * b.floors as f32;
+                b.kind = 7;
+                b.shops.clear();
+            }
+        }
+    }
     // 63빌딩의 낮은 별관은 본관과 같은 금빛 유리다
     if let Some(p) = here(t, 1348.0, 655.0) {
         let gold = w.looks.names.get("gold63").copied().unwrap_or(0);
@@ -236,7 +265,7 @@ pub fn scene(c: &Ctx, m: &mut PropMesh) {
         let ink = |bg: [u8; 3], i: u8| signs::Ink { bg, ink: i, font: 3, glow: signs::DARK, seed: 0.3 };
         let board = |m: &mut PropMesh, w: f32, t: f32| {
             signs::plate(&mut m.signs, g, f(0.0, 0.0, 0.0), w, t, 0.10, 0.1, "", ink([62, 24, 20], 0));
-            signs::plate(&mut m.signs, g, f(0.0, 0.0, 0.08), w - 0.30, t - 0.30, 0.05, 0.1, "", ink([16, 17, 20], 0));
+            signs::plate(&mut m.signs, g, f(0.0, 0.0, 0.08), w - 0.30, t - 0.30, 0.05, 0.1, "", ink([15, 11, 9], 0));
         };
         if l.id == 10 {
             board(m, 4.3, 1.5);

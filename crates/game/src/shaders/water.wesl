@@ -15,21 +15,23 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     } else {
     // 바람 쪽으로 몰린 여러 갈래의 물결을 포갠다. 물결마다 센 곳과 잔 곳이 따로 떠다녀 같은 무늬가 이어지지 않는다
     let warp = (vec2(vnoise(p * 0.021 + t * 0.02), vnoise(p * 0.021 + 40.0 - t * 0.015)) - 0.5) * 7.0 + (vec2(vnoise(p * 0.13), vnoise(p * 0.13 + 71.0)) - 0.5) * 2.2; let q = p + warp;
-    var l = 9.0; for (var i = 0; i < 8; i++) {
+    var l = 6.2; for (var i = 0; i < 10; i++) {
         let fi = f32(i); let ang = 0.62 + (fract(fi * 0.618 + 0.35) - 0.5) * (2.3 + 0.35 * fi); let packet = smoothstep(0.25, 0.80, vnoise(p / (l * 2.4) + fi * 17.3 + vec2(t * 0.03, -t * 0.02))); let dir = vec2(cos(ang), sin(ang)); let keep = smoothstep(0.34, 0.09, (abs(dot(px, dir)) + abs(dot(py, dir))) / l);
-        if keep > 0.0 { n += wave(q, t + fi * 9.0, dir, l, l * 0.0024 * (0.45 + 0.34 * fi)) * keep * (0.15 + 1.25 * packet); } l *= 0.66; }
+        if keep > 0.0 { n += wave(q, t + fi * 9.0, dir, l, l * 0.0025 * (0.30 + 0.52 * fi)) * keep * (0.15 + 1.25 * packet); } l *= 0.66; }
     }
     let e = 0.09; let d1 = p * 1.9 + vec2(t * 0.55, t * 0.3); let d2 = p * 3.7 - vec2(t * 0.6, -t * 0.4);
     let micro = smoothstep(0.5, 0.12, fw);
     if micro > 0.0 {
         n += (vec2(vnoise(d1 + vec2(e, 0.0)), vnoise(d1 + vec2(0.0, e))) - vnoise(d1)) / e * 0.055 * micro;
         n += (vec2(vnoise(d2 + vec2(e, 0.0)), vnoise(d2 + vec2(0.0, e))) - vnoise(d2)) / e * 0.044 * micro;
+        // 바람에 쓸린 잔물결: 센 바람 자국 안에서만 까끌하게 인다
+        if !brook { let fine = smoothstep(0.11, 0.03, fw) * (0.35 + 1.1 * smoothstep(0.35, 0.7, vnoise(p * 0.06 + t * 0.05))); if fine > 0.0 { let d3 = mat2x2(0.81, 0.58, -0.58, 0.81) * p * vec2(5.2, 9.0) + vec2(t * 1.3, -t * 0.9); n += (vec2(vnoise(d3 + vec2(e, 0.0)), vnoise(d3 + vec2(0.0, e))) - vnoise(d3)) / e * 0.075 * fine; } }
     }
     if w.rain > 0.0 && micro > 0.0 { let c = floor(p * 3.0); let f = fract(p * 3.0) - 0.5; let h = hash2(c); let tt = fract(w.time * 1.6 + h.x * 9.0); let d = length(f - (h - 0.5) * 0.5); n += f * sin((d - tt * 0.5) * 40.0) * smoothstep(0.12, 0.0, abs(d - tt * 0.5)) * (1.0 - tt) * 2.0 * w.rain * micro; }
     let gust = select(0.55 + 0.9 * fbm(p * 0.009 + t * 0.01), 1.0 / g, brook); var N = normalize(vec3(-n.x * g * gust, 1.0, -n.y * g * gust));
     // 멀리서는 이쪽으로 기운 물결면이 더 많이 보인다: 물가의 하늘이 아니라 조금 높은 하늘이 비친다
     if !brook { let tilt = 0.230 * g * gust * smoothstep(0.01, 0.35, fw) * (1.0 - smoothstep(0.10, 0.45, V.y / dist)); N = normalize(N + vec3(V.x, 0.0, V.z) / dist * tilt); }
-    let murk = fbm(p * 0.004); var c = mix(vec3(0.030, 0.058, 0.054), vec3(0.050, 0.079, 0.066), murk);
+    let murk = fbm(p * 0.004); var c = mix(vec3(0.034, 0.053, 0.044), vec3(0.058, 0.074, 0.053), murk);
     if brook { let bed = fbm(p * vec2(0.55, 1.1) + n * 0.5); c = mix(vec3(0.012, 0.016, 0.011), vec3(0.040, 0.040, 0.026), smoothstep(0.30, 0.70, bed)) * (0.7 + 0.6 * vnoise(p * 3.0 + n)); }
     // 보이지 않게 된 잔물결은 거칠기로 옮긴다
     var s = surf(c, mix(0.075, 0.24, smoothstep(0.1, 5.0, fw)) * mix(0.85, 1.25, gust - 0.55) + 0.10 * w.rain, N); s.refl = select(mix(0.36, 0.62, max(smoothstep(0.3, 4.0, fw), smoothstep(14.0, 3.0, w.high))), 0.75, brook); s.h = select(-7.0, 1.2, brook);
@@ -55,7 +57,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 다리와 건물, 강가의 숲이 비친다
     var got = vec4(0.0); var F = 0.0;
     if !brook && dist > 3.0 {
-        let V1 = V / dist; let k = g * gust * mix(1.0, 0.30, smoothstep(0.04, 0.9, fw)) * (1.0 + 1.6 * w.rain); let Nr = normalize(vec3(-n.x * k, 1.0, -n.y * k)); var R = reflect(-V1, Nr); R = normalize(vec3(R.x, max(R.y, 0.012), R.z));
+        let V1 = V / dist; let k = g * gust * mix(1.0, 0.30, smoothstep(0.04, 0.9, fw)) * (1.0 + 1.6 * w.rain); let rnd = fract(52.9829189 * fract(dot(vin.position.yx + fract(w.time * 43.0) * 53.0, vec2(0.06711056, 0.00583715)))) - 0.5; let smear = rnd * 0.085 * g * gust * smoothstep(0.03, 0.40, fw); let Nr = normalize(vec3(-n.x * k + V1.x * smear, 1.0, -n.y * k + V1.z * smear)); var R = reflect(-V1, Nr); R = normalize(vec3(R.x, max(R.y, 0.012), R.z));
         got = mirror(wp, R, 1.4, fract(52.9829189 * fract(dot(vin.position.xy + fract(w.time * 61.0) * 37.0, vec2(0.06711056, 0.00583715))))); F = min(0.02 + 0.98 * pow(1.0 - max(dot(N, V1), 0.0), 5.0), 0.70);
         F *= 1.0 - 0.85 * smoothstep(0.1, 0.8, foam); s.refl *= 1.0 - got.a;
     }

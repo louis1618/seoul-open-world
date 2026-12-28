@@ -11,7 +11,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         var y = vin.uv.y + w.time * sp + h.y * 40.0; let row = floor(y / k.y); let r = hash2(vec2(row, col));
         var f = vec2(fract(arc / k.x + f32(i) * 0.37), fract(y / k.y));
         if snow {
-            f.x += sin(w.time * 1.6 + r.x * 30.0) * 0.16; let c = vec2(0.3 + 0.4 * r.x, 0.3 + 0.4 * r.y); let sz = (0.012 + 0.012 * r.y) / k.x;
+            f.x += sin(w.time * 1.6 + r.x * 30.0) * 0.16; let c = vec2(0.3 + 0.4 * r.x, 0.3 + 0.4 * r.y); let sz = (0.0045 + 0.0085 * r.y * r.y + 0.0012 * rad) / k.x;
             a += (1.0 - smoothstep(sz * 0.4, sz, length(f - c))) * step(r.x, 0.75);
         } else {
             let thin = 1.0 - smoothstep(0.0, 0.055, abs(f.x - 0.2 - 0.6 * r.x)); a += thin * smoothstep(0.0, 0.5, f.y) * smoothstep(1.0, 0.75, f.y) * step(r.y, 0.46) * 0.30;

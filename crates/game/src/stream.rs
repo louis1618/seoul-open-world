@@ -414,9 +414,67 @@ fn ground_mesh(w: &World, tx: i32, tz: i32, n: usize) -> MeshBuf {
     m
 }
 
+/// 나무를 한 그루씩 세우지 않는 먼 타일의 숲: 나무 갓이 겹친 울퉁불퉁한 윗면을 땅 위에 덮는다. 산등성이가 매끈한 언덕으로 보이지 않는다.
+fn thicket(w: &World, t: &seoul_world::data::TileData, m: &mut MeshBuf) {
+    const N: usize = 72;
+    let (o, s) = (t.origin(), TILE / N as f32);
+    let hash = |i: i32, j: i32| {
+        let a = (i.wrapping_mul(374_761_393) ^ j.wrapping_mul(668_265_263)) as u32;
+        let a = (a ^ (a >> 13)).wrapping_mul(1_274_126_177);
+        ((a ^ (a >> 16)) & 0xFFFF) as f32 / 65535.0
+    };
+    let noise = |x: f32, z: f32| {
+        let (i, j) = (x.floor(), z.floor());
+        let f = |a: f32| a * a * (3.0 - 2.0 * a);
+        let (u, v, i, j) = (f(x - i), f(z - j), i as i32, j as i32);
+        let l = |a: f32, b: f32, k: f32| a + (b - a) * k;
+        l(l(hash(i, j), hash(i + 1, j), u), l(hash(i, j + 1), hash(i + 1, j + 1), u), v)
+    };
+    let c = seoul_world::props::Ctx::new(w, t, false);
+    let k = N + 3;
+    // 둘레로 한 칸 넓게 셈해 이웃 타일과 이음매 없이 이어진다
+    let wood = |x: f32, z: f32| {
+        let p = [x.clamp(0.5, TILE - 0.5), z.clamp(0.5, TILE - 0.5)];
+        let v = c.cover(p);
+        v & 31 == 2 && v & (128 | 32) == 0
+    };
+    let mut y = vec![0.0; k * k];
+    let mut on = vec![false; k * k];
+    for j in 0..k {
+        for i in 0..k {
+            let (x, z) = ((i as f32 - 1.0) * s, (j as f32 - 1.0) * s);
+            let (gx, gz) = (o[0] + x, o[1] + z);
+            let tall = 6.0 + 4.5 * noise(gx / 27.0, gz / 27.0) + 4.0 * hash((gx / s).round() as i32, (gz / s).round() as i32);
+            on[j * k + i] = wood(x, z);
+            y[j * k + i] = w.height(gx, gz) + if on[j * k + i] { tall } else { -1.2 };
+        }
+    }
+    let mut id = vec![u32::MAX; k * k];
+    for j in 1..k - 2 {
+        for i in 1..k - 2 {
+            let q = [j * k + i, (j + 1) * k + i, j * k + i + 1, (j + 1) * k + i + 1];
+            if q.iter().filter(|q| on[**q]).count() < 2 {
+                continue;
+            }
+            for a in q {
+                if id[a] == u32::MAX {
+                    let (x, z) = ((a % k) as f32 - 1.0, (a / k) as f32 - 1.0);
+                    let nr = seoul_world::util::norm3([y[a - 1] - y[a + 1], 2.0 * s, y[a - k] - y[a + k]]);
+                    id[a] = m.v([x * s, y[a], z * s], nr, [x * s / TILE, z * s / TILE], [1.0; 4]);
+                }
+            }
+            let q = q.map(|a| id[a]);
+            m.idx.extend([q[0], q[1], q[2], q[2], q[1], q[3]]);
+        }
+    }
+}
+
 fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
     let t = w.tile(tx, tz).unwrap();
     let mut ground = ground_mesh(w, tx, tz, [32, 32, 16, 8][lod as usize]);
+    if lod == 2 {
+        thicket(w, &t, &mut ground);
+    }
     if lod == 0 {
         for e in t.exits.iter().filter(|e| e.hole) {
             ground.cut(e.p, e.d, seoul_world::street::HOLE[0], seoul_world::street::HOLE[1]);

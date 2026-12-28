@@ -471,7 +471,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     s.n = normalize(mix(s.n, normalize(pn + T * tilt.x + vec3(0.0, tilt.y, 0.0)), seen * (1.0 - bar)));
     s.occ = mix(s.occ, s.occ * mix(1.0, 0.80, clamp(dep * 2.0, 0.0, 1.0)) * select(1.0, 0.45, mode == 3), seen);
     // 가까이에서는 방 안이 보이도록 눈부심을 줄이고, 멀리서는 불빛 한 점으로 또렷하게
-    let lum = select(select(mix(10.0, 21.0, far), mix(10.0, 23.0, far), office), select(mix(17.0, 42.0, far), 15.0, mode >= 2), mode > 0) * mix(0.45, 1.2, r.y) * mix(1.0, 2.3, smoothstep(350.0, 1300.0, dist));
+    let lum = select(select(mix(10.0, 21.0, far), mix(10.0, 23.0, far), office), select(mix(17.0, 42.0, far), 15.0, mode >= 2), mode > 0) * select(mix(0.16, 1.30, pow(fract(r.y * 0.62 + r3 * 0.71), 1.7)) * mix(0.62, 1.18, clamp(q.y / size.y, 0.0, 1.0)), mix(0.45, 1.2, r.y), mode > 0) * mix(1.0, 2.3, smoothstep(350.0, 1300.0, dist)); // 창마다 밝기가 크게 다르고, 천장 등에 가까운 위쪽이 밝다
     let dayin = select(0.0, select(0.20, 1.45, store), store || mode >= 2) * (0.35 + 0.65 * il) * (1.0 - w.night) * dot(w.amb, vec3(0.33)) * (1.0 - shutter); // 낮에도 가게 안은 조명과 하늘빛으로 어렴풋이 보인다
     s.glow = see * (tone * il * lum * on + dayin) * seen * (1.0 - bar) * (1.0 - clear) + s.base * street_glow(w, v) * (1.0 - seen) * (0.72 + 9.0 * far_pool(wp.xz + w.origin, w, dist));
     // 멀어서 따로 세우지 않는 간판의 불빛: 상가 아래쪽에 색색으로 흩어진다

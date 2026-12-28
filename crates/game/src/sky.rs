@@ -98,6 +98,7 @@ pub struct Sun;
 struct Air {
     medium: Handle<ScatteringMedium>,
     haze: f32,
+    shut: f32,
 }
 /// 낮(1)~밤(0) 사이를 셰이더와 게임이 함께 쓴다.
 /// 사진기의 자동 흰색 맞춤: 해가 높을 때는 흰 벽이 희게 보이고, 해가 낮아질수록 노란빛을 그대로 둔다.
@@ -186,22 +187,23 @@ impl Plugin for SkyPlugin {
     }
 }
 
-fn medium(haze: f32) -> ScatteringMedium {
-    // 아주 짙은 연무까지 대기 계산에 맡기면 지평선에 색 띠가 생긴다. 그 몫은 셰이더의 murk가 맡는다
-    let k = haze.min(8.0);
+fn medium(haze: f32, shut: f32) -> ScatteringMedium {
+    // 아주 짙은 연무까지 대기 계산에 맡기면 지평선에 색 띠가 생긴다. 그 몫은 셰이더의 murk가 맡는다.
+    // 구름에 덮인 날에는 공기를 비추는 햇빛이 없어, 대기 계산을 그대로 두면 먼 산이 누렇게 어두워지기만 한다 (shut)
+    let k = haze.min(8.0) * (1.0 - 0.88 * shut);
     // 황사·미세먼지는 푸른빛을 더 흡수해 누렇게 보인다
     let warm = ((haze - 4.0) / 30.0).clamp(0.0, 1.0);
     ScatteringMedium::new(256, 256, [
-        ScatteringTerm { absorption: Vec3::ZERO, scattering: Vec3::new(5.802e-6, 13.558e-6, 33.1e-6), falloff: Falloff::Exponential { scale: 8.0 / 60.0 }, phase: PhaseFunction::Rayleigh },
+        ScatteringTerm { absorption: Vec3::ZERO, scattering: Vec3::new(5.802e-6, 13.558e-6, 33.1e-6) * (1.0 - 0.88 * shut), falloff: Falloff::Exponential { scale: 8.0 / 60.0 }, phase: PhaseFunction::Rayleigh },
         ScatteringTerm { absorption: Vec3::new(0.5e-6, 0.55e-6, 0.55e-6 + 0.35e-6 * warm) * k, scattering: Vec3::new(4.0e-6, 3.95e-6, 3.8e-6 - 0.5e-6 * warm) * k, falloff: Falloff::Exponential { scale: 1.5 / 60.0 }, phase: PhaseFunction::Mie { asymmetry: 0.76 } },
         ScatteringTerm { absorption: Vec3::new(0.65e-6, 1.881e-6, 0.085e-6), scattering: Vec3::ZERO, falloff: Falloff::Tent { center: 0.75, width: 0.3 }, phase: PhaseFunction::Isotropic },
     ])
 }
 
 fn setup(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>) {
-    let h = media.add(medium(1.6));
+    let h = media.add(medium(1.6, 0.0));
     commands.spawn(Atmosphere::earth(h.clone()));
-    commands.insert_resource(Air { medium: h, haze: 1.6 });
+    commands.insert_resource(Air { medium: h, haze: 1.6, shut: 0.0 });
     commands.spawn((
         Sun,
         DirectionalLight { shadow_maps_enabled: true, contact_shadows_enabled: true, illuminance: light_consts::lux::RAW_SUNLIGHT, shadow_depth_bias: 0.04, shadow_normal_bias: 1.6, ..default() },
@@ -354,7 +356,7 @@ fn adapt(time: Res<Time>, c: Res<Climate>, map: Res<crate::stream::Map>, col: Re
         }
         let mean = if n > 0.0 { (sum / n).exp() } else { 4.0 };
         // 젖은 바닥은 검어서 그만큼 다시 연다
-        let want = ((mean / 6.0).log2() * 0.6 - 0.45 * c.wet).clamp(-1.0, 1.8) * smooth(160.0, 50.0, agl) - 0.95 * smooth(70.0, 260.0, agl);
+        let want = ((mean / 6.0).log2() * 0.6 - 0.38 - 0.45 * c.wet).clamp(-1.4, 1.05) * smooth(160.0, 50.0, agl) - 0.95 * smooth(70.0, 260.0, agl);
         if shots.is_some() && (want - p.lamp).abs() > 0.02 {
             info!("밤거리 조도 {mean:.1} 노출 {want:+.2}");
         }
@@ -364,12 +366,6 @@ fn adapt(time: Res<Time>, c: Res<Climate>, map: Res<crate::stream::Map>, col: Re
 
 #[allow(clippy::type_complexity)]
 fn light(c: Res<Climate>, pupil: Res<Pupil>, at: Res<crate::player::CamState>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut media: ResMut<Assets<ScatteringMedium>>, mut sun: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Sun>>, mut cam: Query<(&mut Exposure, &mut AmbientLight, Option<&mut Bloom>, Option<&mut ColorGrading>)>) {
-    if (air.haze / c.now[0]).ln().abs() > 0.06 {
-        air.haze = c.now[0];
-        if let Some(mut m) = media.get_mut(&air.medium) {
-            *m = medium(air.haze);
-        }
-    }
     let d = c.sun_dir();
     // 구름층 위로 올라가면 흐린 날에도 해와 푸른 하늘이 나온다
     st.deck = crate::clouds::deck(c.now);
@@ -377,6 +373,13 @@ fn light(c: Res<Climate>, pupil: Res<Pupil>, at: Res<crate::player::CamState>, m
     st.deck[2] *= 1.0 - 0.55 * night_of(c.gloom()) * (1.0 - smooth(0.45, 0.9, c.now[1]));
     st.haze = c.now[0];
     st.above = smooth(st.deck[0] + st.deck[1] * 0.55, st.deck[0] + st.deck[1] + 60.0, at.pos.y as f32);
+    let shut = smooth(0.5, 0.86, c.now[1]) * (1.0 - st.above);
+    if (air.haze / c.now[0]).ln().abs() > 0.06 || (air.shut - shut).abs() > 0.04 {
+        (air.haze, air.shut) = (c.now[0], shut);
+        if let Some(mut m) = media.get_mut(&air.medium) {
+            *m = medium(air.haze, shut);
+        }
+    }
     let cloud = ((c.now[1] - 0.35) / 0.65).clamp(0.0, 1.0) * (1.0 - st.above);
     let night = night_of(c.gloom());
     for (mut l, mut t, mut disk) in &mut sun {
@@ -404,8 +407,9 @@ fn light(c: Res<Climate>, pupil: Res<Pupil>, at: Res<crate::player::CamState>, m
     let ev = ev - pupil.now * (1.0 - night) * (1.0 - cloud) + pupil.lamp * night;
     // 구름이 받는 빛
     let el = (d.y + 0.03).max(0.0);
-    let mass = 1.0 * air_mass(el);
-    let tau = Vec3::new(0.055, 0.115, 0.25) + Vec3::splat(0.004 * c.now[0]);
+    // 먼지가 흩은 빛이 섞여, 지평선에 걸린 해도 끝없이 붉어지지는 않는다
+    let mass = 11.0 * (1.0 - (-air_mass(el) / 11.0).exp());
+    let tau = Vec3::new(0.055, 0.098, 0.178) + Vec3::splat(0.004 * c.now[0]);
     let vis = smooth(-0.035, 0.02, d.y);
     st.sun = Vec3::new((-tau.x * mass).exp(), (-tau.y * mass).exp(), (-tau.z * mass).exp()) * 115_000.0 * vis + Vec3::new(0.34, 0.5, 1.0) * 1.2 * night;
     // 새털구름은 8 km 위에 있어 땅의 해넘이보다 3도쯤 늦게까지 볕을 받는다
@@ -513,7 +517,7 @@ fn curtains(mut commands: Commands, shared: Res<Shared>, seats: Res<Seats>, mut 
         hs.push(h);
     }
     let film = films.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Premultiplied, ..base() }, extension: Film::new(&shared, Vec4::ZERO) });
-    let sheet = meshes.add(Rectangle::new(2.0, 2.0));
+    let sheet = meshes.add(Mesh::from(Rectangle::new(2.0, 2.0)).with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; 4]));
     commands.spawn((Around::Film, Mesh3d(sheet.clone()), MeshMaterial3d(film.clone()), Transform::default(), Visibility::Hidden, NoFrustumCulling, NotShadowCaster, NotShadowReceiver)).with_children(|c| {
         c.spawn((Mesh3d(sheet), mats.water.clone(), Transform::from_scale(Vec3::splat(1e-6)), NoFrustumCulling, NotShadowCaster, NotShadowReceiver));
     });

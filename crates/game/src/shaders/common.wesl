@@ -171,7 +171,7 @@ fn slush(dry: Surf, snowy: Surf, w: World, p: vec2<f32>, bare: f32) -> Surf {
 // [하늘
 // 도시 불빛이 번진 밤하늘
 fn night_sky(w: World, y: f32) -> vec3<f32> {
-    return mix(vec3(0.19, 0.25, 0.41), vec3(1.12, 0.93, 0.80), exp(-max(y, 0.0) * 6.0)) * mix(1.0, 1.7, w.cloud) * mix(1.0, 0.50, smoothstep(90.0, 320.0, view.world_position.y));
+    return mix(mix(vec3(0.120, 0.155, 0.285), vec3(0.19, 0.21, 0.31), w.cloud), mix(vec3(0.80, 0.70, 0.68), vec3(0.98, 0.80, 0.70), w.cloud), exp(-max(y, 0.0) * 5.4)) * mix(vec3(1.0), vec3(1.10, 1.14, 1.24), w.cloud) * mix(1.0, 0.50, smoothstep(90.0, 320.0, view.world_position.y));
 }
 // 해가 진 뒤의 하늘: 위는 푸르고 해가 진 쪽 지평선만 붉다. 노출을 곱한 뒤의 밝기로 준다
 fn dusk(w: World, d: vec3<f32>) -> vec3<f32> {
@@ -184,7 +184,7 @@ fn dusk_part(w: World) -> f32 { return smoothstep(0.5, -3.0, w.high) * smoothste
 // 뿌연 공기의 빛깔과 짙기(1/m): 흐린 날, 비, 눈, 미세먼지
 fn murk(w: World) -> vec4<f32> {
     let over = smoothstep(0.5, 0.86, w.cloud); let snowy = step(0.55, w.snow) * over; let dust = smoothstep(9.0, 30.0, w.haze) * (1.0 - smoothstep(0.25, 0.6, w.cloud));
-    let c = mix(mix(vec3(0.42, 0.445, 0.48), vec3(0.36, 0.385, 0.415), w.rain), vec3(0.66, 0.675, 0.70), snowy) * w.amb * over + w.amb.b * vec3(2.72, 2.60, 2.26) * dust;
+    let c = mix(mix(vec3(0.70, 0.718, 0.740), vec3(0.36, 0.385, 0.415), w.rain), vec3(0.66, 0.675, 0.70), snowy) * w.amb * over + w.amb.b * vec3(2.72, 2.60, 2.26) * dust;
     return vec4(c / max(over + dust, 1e-3), over / mix(mix(11500.0, 3800.0, w.rain), 2100.0, snowy) + dust / 1500.0);
 }
 // 하늘]
@@ -192,7 +192,7 @@ fn murk(w: World) -> vec4<f32> {
 fn veil(w: World, wp: vec3<f32>, c: vec3<f32>) -> vec3<f32> {
     let to = wp - view.world_position; let d = length(to); let a = view.world_position.y; let b = wp.y; let dy = b - a;
     let col = select((exp(-a / vec2(8000.0, 1500.0)) - exp(-b / vec2(8000.0, 1500.0))) * vec2(8000.0, 1500.0) / dy, exp(-a / vec2(8000.0, 1500.0)), abs(dy) < 1.0) * d;
-    let br = vec3(5.802e-6, 13.558e-6, 33.1e-6); let bm = vec3(4.0e-6, 3.95e-6, 3.8e-6) * min(w.haze, 8.0); let tr = br * col.x; let tm = bm * col.y; let T = exp(-(tr + tm * 1.13));
+    let shut = 1.0 - 0.88 * smoothstep(0.5, 0.86, w.cloud) * (1.0 - w.above); let br = vec3(5.802e-6, 13.558e-6, 33.1e-6) * shut; let bm = vec3(4.0e-6, 3.95e-6, 3.8e-6) * min(w.haze, 8.0) * shut; let tr = br * col.x; let tm = bm * col.y; let T = exp(-(tr + tm * 1.13));
     let el = radians(w.high); let L = normalize(vec3(w.drift.z * cos(el), sin(el), w.drift.w * cos(el)) + vec3(1e-5, 0.0, 0.0)); let m = dot(to / max(d, 1e-3), L); let g = 0.76;
     let mie = 0.0796 * (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * m, 1e-3), 1.5); let ray = 0.0597 * (1.0 + m * m);
     let src = (w.sun * (tr * ray + tm * mie) + w.amb * 0.85 * (tr + tm)) / max(tr + tm, vec3(1e-6));
@@ -326,8 +326,8 @@ fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ_: f32, high: f32) ->
     // 밤거리의 간접광: 간판과 가게 불빛이 맞은편 벽과 길에 되비친다. 자리마다 빛깔이 조금씩 다르고 위로 갈수록 옅다
     if w.lamps > 0.01 && !room {
         let gp = vin.world_position.xz + w.origin; let hue = vnoise(gp * 0.055 + 7.0); let tint = mix(vec3(1.0, 0.80, 0.58), mix(vec3(0.80, 0.90, 1.0), vec3(1.0, 0.66, 0.66), step(0.72, vnoise(gp * 0.031))), smoothstep(0.35, 0.75, hue) * 0.8);
-        let lift = (0.26 + 0.74 * exp(-max(high, 0.0) / 11.0)) * (0.45 + 1.1 * vnoise(gp * 0.10 + vin.world_position.y * 0.13)); let side = 0.62 + 0.38 * (1.0 - abs(q.N.y)) + 0.18 * max(-q.N.y, 0.0);
-        let l = town_light(vin.world_position.xz, q.N, high); let far_ = tint * (0.10 + 3.6 * near_ * mix(1.0, 0.42, smoothstep(50.0, 220.0, view.world_position.y - vin.world_position.y))) * lift * side; let close = l.rgb * 20.0 + tint * (0.10 + 1.55 * near_) * lift * side;
+        let lift = (0.17 + 0.25 * exp(-max(high, 0.0) / 60.0) + 0.60 * exp(-max(high, 0.0) / 12.0)) * (0.45 + 1.1 * vnoise(gp * 0.10 + vin.world_position.y * 0.13)); let side = 0.62 + 0.38 * (1.0 - abs(q.N.y)) + 0.18 * max(-q.N.y, 0.0);
+        let l = town_light(vin.world_position.xz, q.N, high); let far_ = tint * (0.12 + 4.6 * near_ * mix(1.0, 0.42, smoothstep(50.0, 220.0, view.world_position.y - vin.world_position.y))) * lift * side; let close = l.rgb * 20.0 + tint * (0.12 + 2.1 * near_) * lift * side;
         q.material.emissive = vec4(q.material.emissive.rgb + c * (1.0 - m) * w.lamps * mix(far_, close, l.w) * min(vec3(occ), q.diffuse_occlusion) * q.material.base_color.a, 1.0);
     }
     // 가로등이 고르게 비추는 몫도 구석에서는 어두워진다

@@ -853,14 +853,23 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
         for q in fronts.iter().filter(|q| q.len > 4.5) {
             for f in 0..floors.min(6) {
                 let used = slot > f && std::ptr::eq(q, &fronts[0]);
-                if !used && rng.chance(0.40 * busy) {
+                // 번화한 거리의 넓은 앞면은 한 층에 가게가 둘셋이다
+                let cols = (q.len / 7.6).round().clamp(1.0, 4.0) as i32;
+                let mut bare = true;
+                for c in 0..if used { 0 } else { cols } {
+                    if !rng.chance(0.16 + 0.52 * busy) {
+                        continue;
+                    }
                     let x = generic(UPPER[rng.below(UPPER.len() as u32) as usize]);
                     let bd = signs::board(w, &x, f as u8 + 2, rng.next_u32() & 255);
-                    let wide = (g.width(&x.name, bd.k.font as usize) * h * rng.range(0.9, 2.4) + h).clamp(1.6, q.len * 0.92);
-                    let u = rng.range(-1.0, 1.0) * (q.len - wide) * 0.45;
+                    let room = q.len / cols as f32;
+                    let wide = (g.width(&x.name, bd.k.font as usize) * h * rng.range(0.9, 2.4) + h).clamp(1.6, room * 0.94);
+                    let u = (c as f32 + 0.5 - cols as f32 * 0.5) * room + rng.range(-1.0, 1.0) * (room - wide) * 0.45;
                     pen.fascia(g, q.face(u, row(f, h), 0.0), wide, h, &bd);
                     pool.push(x);
-                } else if rng.chance(0.34 * busy) {
+                    bare = false;
+                }
+                if rng.chance(if bare { 0.62 } else { 0.30 } * busy) {
                     panes(pen, w, b, lay, q, f, rng);
                 }
             }
@@ -869,11 +878,13 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
     // 돌출 간판: 모서리마다 층층이 쌓는다
     let top = b.base + b.height;
     if b.height > 6.0 && (low || !b.shops.is_empty()) {
+        // 한 건물에 같은 간판이 두 번 걸리지 않는다
+        let mut seen: Vec<String> = vec![];
         for (j, q) in fronts.iter().enumerate().filter(|(_, q)| q.len > 4.2) {
             let first = if rng.chance(0.5) { 1.0f32 } else { -1.0 };
             let both = busy > 0.35 && q.len > 9.0 && rng.chance(0.75);
             for (n, e) in [first, -first].into_iter().take(if both { 2 } else { 1 }).enumerate() {
-                let mut seen: Vec<String> = vec![];
+                let mut count = 0;
                 let mut list: Vec<Shop> = upper.iter().chain(ground.iter()).skip(j * 3 + n * 4).map(|s| (*s).clone()).chain(pool.iter().cloned()).collect();
                 if list.is_empty() && busy < 0.15 && !rng.chance(0.25) {
                     continue;
@@ -888,10 +899,9 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
                 // 한 기둥의 간판은 폭이 비슷하고, 가끔 하나가 크게 튀어나온다
                 let wide = rng.range(0.66, 0.92);
                 for (i, x) in list.iter().enumerate() {
-                    if seen.len() >= most || seen.contains(&x.name) {
+                    if count >= most || seen.contains(&x.name) {
                         continue;
                     }
-                    seen.push(x.name.clone());
                     let n = x.name.chars().filter(|c| *c != ' ').count() as f32;
                     let latin = x.name.chars().any(|c| c.is_ascii_alphabetic()) && n > 5.0;
                     let mut bd = signs::board(w, x, (((yb - b.base - gf) / lay.fh.max(2.8)) as i32 + 2).clamp(2, 12) as u8, 31 + i as u32);
@@ -905,6 +915,8 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
                     if yb + bh > top - 0.2 {
                         break;
                     }
+                    seen.push(x.name.clone());
+                    count += 1;
                     pen.tower(g, q.face(e * (q.len * 0.5 - 0.35), yb + bh * 0.5, 0.0), bw, bh, rng.range(0.16, 0.34), &bd);
                     yb += bh + if rng.chance(0.7) { 0.05 } else { rng.range(0.2, 1.4) };
                 }
