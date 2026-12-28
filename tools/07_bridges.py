@@ -16,6 +16,10 @@ B = [
  ("동호대교", 8484, -1447, "동호로|동호대교|논현로", 800, "midtruss", [0.70, 0.30, 0.08], 8),
  ("성수대교", 9766, -1449, "고산자로|언주로|성수대교", 800, "truss", [0.62, 0.14, 0.08], 8),
  ("올림픽대교", 15957, -864, "강동대로|올림픽대교", 900, "cable4", [0.70, 0.70, 0.68], 88),
+ ("양화대교", -1942, -1975, "양화로|선유로|양화대교|노들로", 800, "archpair", [0.80, 0.81, 0.82], 21),
+ ("원효대교", 1846, -155, "여의대방로|^-$", 700, "haunch", [0.58, 0.57, 0.54], 5),
+ ("행주대교", -10109, -7877, "행주로|개화동로|행주대교|신행주대교", 900, "cable3", [0.60, 0.59, 0.56], 24),
+ ("고덕토평대교", 20349, -5991, "세종포천고속도로|서울세종고속도로|고덕토평대교|구리포천고속도로", 1200, "cable5", [0.74, 0.74, 0.72], 165),
  ("구리암사대교", 18479, -4678, "양재대로|구리암사대교", 900, "nielsen", [0.72, 0.74, 0.75], 26),
 ]
 wa, wg = load("water", "class in ('river','lagoon','bay','strait','sea','ocean') or subtype in ('river','ocean')", "class")
@@ -29,7 +33,7 @@ for name, cx, cz, road, rad, kind, col, h in B:
         d = np.hypot(e["x"]-cx, e["z"]-cz).min()
         if d > rad: continue
         near.add((e["nm"], e["k"]))
-        if e["link"] or not e["nm"] or not re.search(road, e["nm"]) or (e["k"] == 8) != ("rail" in kind): continue
+        if e["link"] or not re.search(road, e["nm"] or "-") or (not e["nm"] and e["k"] > 3) or (e["k"] == 8) != ("rail" in kind): continue
         s = np.r_[0, np.cumsum(np.hypot(np.diff(e["x"]), np.diff(e["z"])))]; q = np.arange(0, s[-1], 4.)
         br = np.interp(q, s, e["br"].astype(float)) > .5
         p = np.column_stack([np.interp(q, s, e[k]) for k in "xzy"] + [np.full(len(q), e["w"])])[br]; P.append(p)

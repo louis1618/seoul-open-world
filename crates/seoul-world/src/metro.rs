@@ -614,6 +614,7 @@ impl Metro {
         let mut t = String::new();
         flate2::read::ZlibDecoder::new(&b[..]).read_to_string(&mut t).map_err(|e| e.to_string())?;
         let raw: Raw = serde_json::from_str(&t).map_err(|e| e.to_string())?;
+        let links = crate::mall::load(dir)?.into_iter().flat_map(|m| m.links).collect::<Vec<_>>();
         let v2 = |a: &[f32]| -> Vec<V2> { a.chunks_exact(2).map(|c| [c[0], c[1]]).collect() };
         let stations: Vec<Station> = raw.stations.into_iter().map(|s| {
             let mut st = Station {
@@ -634,6 +635,11 @@ impl Metro {
                 let m: Vec<V2> = q.m.iter().zip(&q.u).filter(|(_, u)| u.abs() < e).map(|(m, _)| *m).collect();
                 q.min = [m.iter().map(|p| p[0]).fold(f32::MAX, f32::min), m.iter().map(|p| p[1]).fold(f32::MAX, f32::min)];
                 q.max = [m.iter().map(|p| p[0]).fold(f32::MIN, f32::max), m.iter().map(|p| p[1]).fold(f32::MIN, f32::max)];
+            }
+            for l in &links {
+                if l.station == st.name {
+                    st.part(l);
+                }
             }
             st.fence_in();
             st
@@ -671,6 +677,21 @@ fn cell(p: V2) -> (i32, i32) {
 }
 
 impl Station {
+    /// 대합실 벽에서 가까운 건물로 가는 통로만큼을 튼다
+    fn part(&mut self, l: &crate::mall::Link) {
+        let Some(r) = self.rings.first_mut() else { return };
+        let n = r.p.len();
+        let near = |i: usize| len(sub(closest(r.p[i], r.p[(i + 1) % n], l.p).0, l.p));
+        let i = (0..n).min_by(|a, b| near(*a).total_cmp(&near(*b))).unwrap();
+        let (a, b) = (r.p[i], r.p[(i + 1) % n]);
+        let d = norm(sub(b, a));
+        let m = closest(a, b, l.p).0;
+        // 비스듬히 만나면 그만큼 넓게 튼다
+        let half = l.w * 0.5 / dot(right(d), l.d).abs().max(0.3);
+        let was = r.open[i];
+        r.p.splice(i + 1..i + 1, [sub(m, mul(d, half)), add(m, mul(d, half))]);
+        r.open.splice(i..i + 1, [was, true, was]);
+    }
     /// 몸을 막는 벽을 모은다
     fn fence_in(&mut self) {
         let mut w = vec![];

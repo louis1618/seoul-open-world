@@ -177,6 +177,48 @@ pub fn open(
     }
 }
 
+/// 큰 건물 안의 가게들도 가까이 가면 같은 방을 놓는다.
+pub fn stalls(mut commands: Commands, eye: Res<Eye>, st: Res<Stream>, map: Res<Map>, rooms: Res<Rooms>, mats: Res<Mats>, mut up: Local<HashMap<(usize, usize), Entity>>, mut last: Local<DVec3>) {
+    if last.distance_squared(eye.pos) < 0.5 {
+        return;
+    }
+    *last = eye.pos;
+    let e = eye.pos;
+    let q = st.quality.clamp(0.4, 1.0);
+    let mut want: Vec<(f32, (usize, usize))> = vec![];
+    for (i, m) in map.0.malls.iter().enumerate().filter(|(_, m)| m.near(e.x as f32, e.z as f32, 30.0)) {
+        for (j, s) in m.stalls.iter().enumerate() {
+            let d = (e - DVec3::from(s.at.map(f64::from))).as_vec3();
+            // 다른 층의 가게는 뚫린 자리 너머로만 보인다
+            let r = d.x.hypot(d.z) + (d.y - 1.6).abs() * 1.6;
+            if r < 62.0 * q.sqrt() && d.x * s.out[0] + d.z * s.out[1] > 0.1 {
+                want.push((r, (i, j)));
+            }
+        }
+    }
+    want.sort_by(|a, b| a.0.total_cmp(&b.0));
+    want.truncate((MOST as f32 * 2.0 * q) as usize);
+    let keep: HashSet<(usize, usize)> = want.iter().map(|w| w.1).collect();
+    up.retain(|k, e| {
+        let stay = keep.contains(k);
+        if !stay {
+            commands.entity(*e).despawn();
+        }
+        stay
+    });
+    for (_, k) in want {
+        if up.contains_key(&k) {
+            continue;
+        }
+        let s = &map.0.malls[k.0].stalls[k.1];
+        let w = (0..3).min_by(|a, c| (WIDTHS[*a] / s.wide).ln().abs().total_cmp(&(WIDTHS[*c] / s.wide).ln().abs())).unwrap();
+        let Some(list) = rooms.0.get(&(s.trade, w)).filter(|l| !l.is_empty()) else { continue };
+        let turn = Transform::from_rotation(Quat::from_rotation_y(s.out[0].atan2(s.out[1]))).with_scale(Vec3::new(s.wide / WIDTHS[w], 1.0, 1.0));
+        let at = DVec3::new((s.at[0] - s.out[0] * 0.03) as f64, s.at[1] as f64 + 0.004, (s.at[2] - s.out[1] * 0.03) as f64);
+        up.insert(k, commands.spawn((Mesh3d(list[s.seed as usize % list.len()].clone()), mats.stall.clone(), turn, MeshTag::new(s.seed as u32 | (s.trade as u32) << 16), WorldPos(at), NotShadowCaster)).id());
+    }
+}
+
 /// 한 번에 세우는 거리 물건의 수
 const HEAP: usize = 560;
 /// 가까운 거리 물건을 세우고 멀어진 것을 거둔다.

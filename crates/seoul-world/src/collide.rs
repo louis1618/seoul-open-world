@@ -359,7 +359,10 @@ impl Colliders {
             (base, water) = (b.y, b.water);
             surface = if b.water { Surface::Water } else { Surface::Walk };
         }
-        let water = water || bed.is_some();
+        let mut water = water || bed.is_some();
+        if let Some(y) = w.monuments.iter().filter_map(|m| m.valley.as_ref()).find_map(|v| v.bed(x, z)) {
+            (base, surface, water) = (y, Surface::Walk, true);
+        }
         let mut best = Ground { y: base, normal: if water { [0.0, 1.0, 0.0] } else { w.normal(x, z) }, surface, deck: false };
         let mut have = base <= step;
         // 구간 끝의 둥근 자리: 이어지는 면이 없을 때만 쓴다 (넓은 비탈에서 옆 구간 높이가 섞이지 않게)

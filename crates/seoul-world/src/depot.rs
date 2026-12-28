@@ -62,7 +62,7 @@ impl Pen {
     pub fn new(o: V2, d: V2) -> Pen {
         Pen { m: MeshBuf { exact: true, ..Default::default() }, o, ang: d[1].atan2(d[0]), top: 0.0 }
     }
-    fn mark(&mut self) {
+    pub fn mark(&mut self) {
         while self.m.uv1.len() < self.m.pos.len() {
             let y = self.m.pos[self.m.uv1.len()][1];
             self.m.uv1.push([self.ang, self.top - y]);
@@ -176,16 +176,16 @@ pub fn write(words: &[Word], g: &crate::data::Glyphs) -> MeshBuf {
 }
 
 /// 계단 한 줄: a가 y0, b가 y1. 디딤판, 미끄럼막이, 양옆 벽, 손잡이, 비스듬한 천장
-struct Flat {
+pub(crate) struct Flat {
     /// 계단 위 천장까지의 높이 (a, b)
-    head: (f32, f32),
+    pub head: (f32, f32),
     /// 바깥 면도 보인다
-    out: bool,
-    wall: [f32; 4],
+    pub out: bool,
+    pub wall: [f32; 4],
     /// 천장을 어디까지 덮는가 (0~1, y가 낮은 쪽에서)
-    lid: f32,
+    pub lid: f32,
 }
-fn stairs(p: &mut Pen, r: &Ramp, f: &Flat) {
+pub(crate) fn stairs(p: &mut Pen, r: &Ramp, f: &Flat) {
     let dy = r.y1 - r.y0;
     if r.run < 0.25 {
         return;
@@ -255,7 +255,7 @@ fn stairs(p: &mut Pen, r: &Ramp, f: &Flat) {
     p.top = was;
 }
 /// 에스컬레이터: 쇠 디딤판과 검은 손잡이띠, 유리 난간
-fn mover(p: &mut Pen, g: &mut Pen, r: &Ramp) {
+pub(crate) fn mover(p: &mut Pen, g: &mut Pen, r: &Ramp) {
     let rt = right(r.d);
     let at = |t: f32, s: f32| add(add(r.a, mul(r.d, t)), mul(rt, s));
     let y = |t: f32| lerp(r.y0, r.y1, (t / r.run).clamp(0.0, 1.0));
@@ -452,7 +452,7 @@ fn pillar(p: &mut Pen, q: V2, r: f32, y: f32, top: f32, col: [u8; 3], look: &cra
     p.drum(q, r, y + 2.27, top, y, tint(WALL, look.post));
 }
 /// 유리 난간
-fn rail(p: &mut Pen, g: &mut Pen, a: V2, b: V2, y: f32, h: f32) {
+pub(crate) fn rail(p: &mut Pen, g: &mut Pen, a: V2, b: V2, y: f32, h: f32) {
     let l = len(sub(b, a));
     if l < 0.05 {
         return;

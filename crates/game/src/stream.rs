@@ -313,7 +313,7 @@ impl Plugin for StreamPlugin {
             .insert_resource(Origin(DVec3::ZERO))
             .add_systems(PreStartup, (kit, crate::shops::load))
             .add_systems(Startup, (far_ground, monuments))
-            .add_systems(PostUpdate, (rebase, stream, grove, garage, crate::shops::open, crate::shops::strew, place).chain().in_set(Placing).before(TransformSystems::Propagate));
+            .add_systems(PostUpdate, (rebase, stream, grove, garage, crate::shops::open, crate::shops::stalls, crate::shops::strew, halls, place).chain().in_set(Placing).before(TransformSystems::Propagate));
     }
 }
 
@@ -479,6 +479,10 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         for e in t.exits.iter().filter(|e| e.hole) {
             ground.cut(e.p, e.d, seoul_world::street::HOLE[0], seoul_world::street::HOLE[1]);
         }
+        seoul_world::mall::carve(w, t.origin(), &mut ground);
+    }
+    for v in w.monuments.iter().filter_map(|m| m.valley.as_ref()) {
+        v.carve(t.origin(), &mut ground);
     }
     if lod < 3 && seoul_world::brook::near(&t) && let Some(b) = &w.brook {
         b.carve(t.origin(), &mut ground);
@@ -793,12 +797,78 @@ fn monuments(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, plain: Opti
             }
         });
     }
-    for l in map.0.meta.landmarks.iter().filter(|l| !map.0.monuments.iter().any(|m| m.id == l.id as u32)) {
+    // 전각: 멀리서 볼 얼개는 늘 세워 두고, 정밀한 모형은 다가갈 때 짓는다 (halls)
+    for l in &map.0.meta.landmarks {
+        let Some(j) = &l.hall else { continue };
+        let mut s = seoul_world::palace::jeon(j, false);
+        s.solid.uv1.resize(s.solid.pos.len(), [0.0; 2]);
+        commands.spawn((WorldPos(DVec3::new(l.x as f64, l.y as f64, l.z as f64)), Transform::default(), Visibility::Visible, Jeon { id: l.id, near: false, job: None })).with_children(|c| {
+            for (m, mat) in [(s.solid, None), (s.mono, Some(()))] {
+                let Some(m) = to_mesh(m) else { continue };
+                let mut e = c.spawn((Mesh3d(meshes.add(m)), Rough));
+                if mat.is_some() { e.insert(mats.mono.clone()) } else { e.insert(mats.facade.clone()) };
+            }
+        });
+    }
+    for l in map.0.meta.landmarks.iter().filter(|l| l.hall.is_none() && !map.0.monuments.iter().any(|m| m.id == l.id as u32)) {
         let s = landmarks::build(l);
         put(&mut commands, &mut meshes, DVec3::new(l.x as f64, l.y as f64, l.z as f64), s.solid, s.prop, s.mono);
     }
     for b in &map.0.bridges {
         put(&mut commands, &mut meshes, DVec3::new(b.pts[0][0] as f64, 0.0, b.pts[0][2] as f64), default(), landmarks::bridge(b), default());
+    }
+}
+
+/// 궁궐과 절의 전각 한 채
+#[derive(Component)]
+pub struct Jeon {
+    id: u32,
+    near: bool,
+    job: Option<bevy::tasks::Task<(Option<Mesh>, Option<Mesh>)>>,
+}
+#[derive(Component)]
+struct Rough;
+#[derive(Component)]
+struct Fine;
+/// 다가가면 공포와 서까래까지 다 있는 모형으로 갈아 세우고, 멀어지면 치운다
+fn halls(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, mut meshes: ResMut<Assets<Mesh>>, eye: Res<Eye>, mut q: Query<(Entity, &WorldPos, &mut Jeon, &Children)>, mut rough: Query<&mut Visibility, With<Rough>>, fine: Query<Entity, With<Fine>>) {
+    for (e, p, mut h, kids) in &mut q {
+        let d = (p.0 - eye.pos).length();
+        if h.near && d > 760.0 {
+            for k in kids.iter() {
+                if fine.contains(k) {
+                    commands.entity(k).despawn();
+                } else if let Ok(mut v) = rough.get_mut(k) {
+                    *v = Visibility::Inherited;
+                }
+            }
+            h.near = false;
+        } else if !h.near && h.job.is_none() && d < 620.0 {
+            let (w, id) = (map.0.clone(), h.id);
+            h.job = Some(bevy::tasks::AsyncComputeTaskPool::get().spawn(async move {
+                let Some(j) = w.meta.landmarks.iter().find(|l| l.id == id).and_then(|l| l.hall.as_ref()) else { return (None, None) };
+                let mut s = seoul_world::palace::jeon(j, true);
+                s.solid.uv1.resize(s.solid.pos.len(), [0.0; 2]);
+                (to_mesh(s.solid), to_mesh(s.mono))
+            }));
+        }
+        let Some(job) = &mut h.job else { continue };
+        let Some((solid, mono)) = bevy::tasks::block_on(bevy::tasks::poll_once(job)) else { continue };
+        h.job = None;
+        h.near = true;
+        for k in kids.iter() {
+            if let Ok(mut v) = rough.get_mut(k) {
+                *v = Visibility::Hidden;
+            }
+        }
+        commands.entity(e).with_children(|c| {
+            if let Some(m) = solid {
+                c.spawn((Mesh3d(meshes.add(m)), mats.facade.clone(), Fine));
+            }
+            if let Some(m) = mono {
+                c.spawn((Mesh3d(meshes.add(m)), mats.mono.clone(), Fine));
+            }
+        });
     }
 }
 

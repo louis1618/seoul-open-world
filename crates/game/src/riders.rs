@@ -1,6 +1,6 @@
 //! 지하철 승객: 계단을 내려와 문 앞에 서서 기다리다가 타고, 앉거나 서서 가다가 내려 개찰구로 나간다.
 //! 모두 시각표에서 바로 셈하므로 어디서 보든 같은 사람이 같은 자리에 있다.
-use crate::{gfx::*, metro::{Kit, Rail}, models::rgb, people::{self, *}, player::CamState, sky::Climate, stream::{Origin, Placing}};
+use crate::{gfx::*, metro::{Kit, Rail}, models::rgb, people::{self, *}, player::CamState, sky::Climate, stream::{Map, Origin, Placing}};
 use bevy::{math::DVec3, mesh::MeshTag, prelude::*};
 use seoul_world::{depot, metro::*, train, util::*};
 use std::collections::HashMap;
@@ -124,7 +124,7 @@ impl Door<'_> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn travel(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<CamState>, clim: Res<Climate>, all: Option<Res<People>>, rail: Res<Rail>, kit: Option<Res<Kit>>, phone: Res<Phone>, mut town: ResMut<Riders>, mut body: Query<&mut Body>, mut tf: Query<&mut Transform, Without<Body>>) {
+fn travel(mut commands: Commands, map: Res<Map>, time: Res<Time>, o: Res<Origin>, cam: Res<CamState>, clim: Res<Climate>, all: Option<Res<People>>, rail: Res<Rail>, kit: Option<Res<Kit>>, phone: Res<Phone>, mut town: ResMut<Riders>, mut body: Query<&mut Body>, mut tf: Query<&mut Transform, Without<Body>>) {
     let (Some(all), Some(kit)) = (all, kit) else { return };
     let net = rail.sub.net.clone();
     let (now, dt, eye) = (clim.clock, time.delta_secs(), cam.pos);
@@ -289,8 +289,48 @@ fn travel(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<CamS
             }
         }
     }
+    // 큰 건물 안을 거니는 사람들: 길을 따라 돌며 가끔 가게 앞에 선다
+    let shut = if (10.2..21.8).contains(&hour) { 1.0 } else { 0.22 };
+    let floor_y = eye.y as f32;
+    for (mi, m) in map.0.malls.iter().enumerate().filter(|(_, m)| m.near(eye.x as f32, eye.z as f32, 30.0)) {
+        for (pi, (y, p)) in m.paths.iter().enumerate().filter(|(_, p)| (p.0 - floor_y).abs() < 14.0) {
+            let l: Vec<f32> = (0..p.len()).scan(0.0, |a, i| { *a += len(sub(p[(i + 1) % p.len()], p[i])); Some(*a) }).collect();
+            let total = l[l.len() - 1];
+            let n = (total / 4.2 * (0.45 + busy) * shut) as u32;
+            for j in 0..n.min(250) {
+                let k: Key = (60_000 + mi as u16, pi as u8, j, 0, 0, 0);
+                let (h, h2) = (mix(&k, 21), mix(&k, 22));
+                let back = h % 2 == 0;
+                // 걷다가 쉬는 되풀이: 한 바퀴를 몇 토막으로 나눠 토막 끝에서 선다
+                let (go, rest) = (14.0 + 26.0 * unit(h), if h2 % 3 == 0 { 9.0 + 22.0 * unit(h2) } else { 0.0 });
+                let pace = 0.85 + 0.35 * unit(mix(&k, 23));
+                let t = now as f32 + unit(mix(&k, 24)) * 900.0;
+                let turns = (t / (go + rest)).floor();
+                let part = t - turns * (go + rest);
+                let s = (turns * go + part.min(go)) * pace + unit(mix(&k, 25)) * total;
+                let s = if back { total - s.rem_euclid(total) } else { s.rem_euclid(total) };
+                let i = l.partition_point(|v| *v <= s).min(p.len() - 1);
+                let (a, b) = (p[i], p[(i + 1) % p.len()]);
+                let f = norm(sub(b, a));
+                let f = if back { mul(f, -1.0) } else { f };
+                let from = if i == 0 { 0.0 } else { l[i - 1] };
+                // 난간 쪽으로 조금 붙거나 떨어져 걷는다
+                let lane = if back { 0.55 } else { -0.45 } + 0.35 * (unit(mix(&k, 26)) - 0.5);
+                let r = right(norm(sub(b, a)));
+                let q = add(add(a, mul(norm(sub(b, a)), s - from)), mul(r, lane));
+                let pos = DVec3::new(q[0] as f64, *y as f64, q[1] as f64);
+                let d = (pos - eye).length() as f32;
+                if d > 52.0 {
+                    continue;
+                }
+                let stand = part > go;
+                let face = if stand { mul(r, if h2 % 5 < 3 { 1.0 } else { -1.0 }) } else { f };
+                seen.push((d, k, Seen { pos, rot: facing(Vec3::new(face[0], 0.0, face[1])), act: if stand { Act::Stand } else { Act::Walk }, deep: true }));
+            }
+        }
+    }
     seen.sort_by(|a, b| a.0.total_cmp(&b.0));
-    seen.truncate(72);
+    seen.truncate(if rail.mall.is_some() { 96 } else { 72 });
     let keep: std::collections::HashSet<Key> = seen.iter().map(|s| s.1).collect();
     town.0.retain(|k, r| {
         let ok = keep.contains(k);

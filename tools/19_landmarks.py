@@ -19,6 +19,7 @@ col("alu", .520, .530, .540, 0, 9); col("aluu", .500, .505, .510, .9, 9); col("g
 col("pier", .43, .45, .475, .2); col("asph", .085, .085, .087, 0, 3); col("redway", .27, .085, .065, 0, 3); col("yel", .70, .42, .03, .1); [col("jet%d" % i, i/12, 0, 0) for i in range(12)]
 col("castle", .60, .555, .480, .55, 3); col("castleb", .46, .40, .33, .45, 1); col("cone", .040, .105, .250, .35, 4); col("gildc", .62, .42, .10, .8); col("rides", .70, .70, .69, .3); col("rider", .50, .045, .035, .3); col("rockm", .245, .205, .170, 0, 2); col("domeg", .30, .34, .33, .4, 4); col("bluer", .125, .330, .470, .35, 4); col("purpr", .300, .210, .400, .35, 4); col("greenr", .110, .270, .200, .35, 4); col("coast", .200, .470, .600, .3); col("water_", .30, .52, .62, .7); col("whitep", .620, .600, .570, .60, 17); col("redgl", .160, .022, .024, 0, 5); col("tealr", .170, .330, .300, .3); col("roofl", .200, .330, .290, .3, 4); col("vault", .060, .085, .085, 0, 5); col("stoneb", .430, .365, .285, .60, 1); col("redl", .72, .035, .035, .98, 15)
 col("awall", .545, .530, .495, .45, 17); col("adome", .385, .560, .490, .16, 4)
+col("weave", .640, .628, .598, .42, 3); col("weaved", .022, .022, .023, .1); col("ribw", .610, .600, .580, .45, 3); col("shell", .560, .565, .570, 0, 9); col("goldg", .390, .275, .150, 0, 10); col("mallg", .040, .062, .062, 0, 5); col("canopy", .060, .190, .150, .0, 5); col("greenst", .110, .310, .230, .5); col("stripw", .60, .595, .57, .30, 17); col("hotelg", .110, .135, .150, 0, 12)
 CAT = {n: i for n, i in C.items()}; M = {}
 def make(f): M[f.__name__] = f; return f
 def pitched(f, L, n): return [(-L/2+L*(i+.5)/n) for i in range(n)]
@@ -575,6 +576,208 @@ def lotteworld():
     out = shapely.simplify(g, 2.0); pc = [np.array(q.exterior.coords)[:-1] for q in shapely.get_parts(shapely.constrained_delaunay_triangles(out))]
     return dict(at=O, parts={"": p, "_d": d}, id=0, blocks=[([tuple(k+O) for k in ccw(q)], -4, 21 if q.mean(0)[0] > 105 and q.mean(0)[1] > 20 else H) for q in pc], gone=[])
 
+def path(P, r, step):
+    """꺾인 길을 반지름 r로 둥글려 step 간격으로 다시 나눈다 → 점, 바깥 법선(진행 방향의 왼쪽), 거리"""
+    P = np.asarray(P, float); Q = [P[0]]
+    for a, b, c in zip(P[:-2], P[1:-1], P[2:]):
+        u, v = (a-b)/np.hypot(*(a-b)), (c-b)/np.hypot(*(c-b)); k = min(r, .45*np.hypot(*(a-b)), .45*np.hypot(*(c-b))); Q += [(b+u*k)*(1-t)**2+2*b*t*(1-t)+(b+v*k)*t*t for t in np.linspace(0, 1, 7)]
+    Q = np.array(Q+[P[-1]]); s = np.r_[0, np.cumsum(np.hypot(*np.diff(Q, axis=0).T))]; n = max(int(round(s[-1]/step)), 1); u = np.linspace(0, s[-1], n+1); X = np.stack([np.interp(u, s, Q[:, 0]), np.interp(u, s, Q[:, 1])], 1)
+    T_ = np.gradient(X, axis=0); T_ /= np.hypot(*T_.T)[:, None]; return X, np.stack([T_[:, 1], -T_[:, 0]], 1), u
+def strip(p, X, N, y0, y1, m, k0=0.0, k1=None, u=None, seg=1):
+    """길을 따라 세운 면: 아래는 k0, 위는 k1만큼 바깥으로"""
+    k1 = k0 if k1 is None else k1; Y = np.linspace(y0, y1, seg+1); K = np.linspace(k0, k1, seg+1); u = np.r_[0, np.cumsum(np.hypot(*np.diff(X, axis=0).T))] if u is None else u
+    P = np.stack([np.stack([X[:, 0]+N[:, 0]*k, np.full(len(X), y), X[:, 1]+N[:, 1]*k], -1) for y, k in zip(Y, K)]); grid(p, P, np.stack([np.broadcast_to(u, P.shape[:2]), np.broadcast_to(Y[:, None], P.shape[:2])], -1), m, np.broadcast_to(np.stack([N[:, 0], 0*N[:, 0], N[:, 1]], -1), P.shape), 40)
+def shelf(p, X, N, k0, k1, y, m, up=True):
+    P = np.stack([np.stack([X[:, 0]+N[:, 0]*k, np.full(len(X), y), X[:, 1]+N[:, 1]*k], -1) for k in (k0, k1)]); grid(p, P, P[..., [0, 2]], m, [0, 1 if up else -1, 0], 30)
+def between(P, i, j): return P[i:j+1] if j >= i else np.vstack([P[i:], P[:j+1]])
+def sills(g, name, d0=.35, h=4.6):
+    """문 자리마다 외벽에 뚫을 구멍: 변 (a, b) → [(u0, u1, y0, y1, 깊이, 재질)]"""
+    import jamsil as J; out = []
+    for x, z, w in J.DOORS[name]: q, t, o = J.edge(g, x, z); out.append((q, t, o, w))
+    return out
+def doorway(p, d, O, q, t, o, w, h, m, deep=1.2):
+    """문: 양옆 기둥과 상인방, 앞으로 내민 유리 차양"""
+    f = Frame(q-O, t); s = 1 if (f.b@o) > 0 else -1
+    for e in (-1, 1): box(p, f, e*(w/2+.35), s*.1, 0, h+.5, .35, .55, m)
+    box(p, f, 0, s*.1, h, h+.9, w/2+.7, .6, m); box(p, f, 0, s*2.2, h+.25, h+.42, w/2+1.6, 2.1, c_("fin"), c_("fin"), c_("soffit"))
+    for e in (-1, 1): d.tube([[*f(e*(w/2+1.2), s*.4)[:1], h+2.6, f(e*(w/2+1.2), s*.4)[1]], [*f(e*(w/2+1.2), s*4.0)[:1], h+.45, f(e*(w/2+1.2), s*4.0)[1]]], .06, c_("steel"), 6)
+def c_(n): return C[n]
+def skirt(g, O, name, h=3.0, thick=.5):
+    """걸어 들어가는 건물: 문 자리만 비운 얇은 벽을 충돌 윤곽으로 준다"""
+    import jamsil as J; L = shapely.LineString(np.array(g.exterior.coords)); gap = [shapely.Point(J.edge(g, x, z)[0]).buffer(w/2+.15, cap_style="flat") for x, z, w in J.DOORS[name]]; L = L.difference(shapely.union_all(gap)); out = []
+    for q in shapely.get_parts(L):
+        A = np.array(q.coords)
+        for a, b in zip(A[:-1], A[1:]):
+            if np.hypot(*(b-a)) > .05: out.append([tuple(v) for v in ccw(np.array(shapely.LineString([a, b]).buffer(thick/2, cap_style="square").exterior.coords)[:-1])])
+    return out
+
+@make
+def lottemall():
+    """롯데월드몰. 서쪽 동(에비뉴엘): 사진 lo_100의 접힌 흰 판을 엮은 외벽(한 칸 3 m, 처마 41), 위로 물러난 세로 골 흰 띠 57, 남쪽은 짙은 유리 / 동쪽 동: 사진 lo_94의 둥근 금속 지붕(마루 76)과 반원 창, 금빛 유리, 엇갈린 돌판의 둥근 건물 78"""
+    import jamsil as J; O = np.array([15790., 1350.]); c = C; p, d = Part(), Part(); Y0 = J.Y["west"]; B = []
+    # ---- 서쪽 동
+    P = ccw(np.array(J.WEST.exterior.coords)[:-1]); near = lambda x, z: int(np.hypot(P[:, 0]-x, P[:, 1]-z).argmin()); ia, ib = near(15676.3, 1475.7), near(15740., 1306.6); W = between(P, ia, ib); W = W if np.hypot(*(W[0]-P[ia])) < 1 else W[::-1]
+    E = 41.0; X, N, u = path(W-O, 7.0, 3.0); n = len(X)-1; rows = 12; hh = (E-5.0)/rows; e = .24
+    strip(p, X, N, 4.6, E, c["weaved"], -.45)
+    V = np.zeros((rows+1, n+1, 2, 3))   # [줄, 칸, (먼저/나중), xyz]: 짝수 자리는 위아래로, 홀수 자리는 옆으로 벌어진다
+    T_ = np.stack([-N[:, 1], N[:, 0]], 1)
+    def corner(i, j, sx, sy):
+        even = (i+j) % 2 == 0; out = .42 if even else .0; y = 5.0+hh*j+(sy*e if even and 0 < j < rows else 0); q = X[i]+N[i]*out+T_[i]*(0 if even or i in (0, n) else sx*e); return [q[0], y, q[1]]
+    tr, uv = [], []
+    for j in range(rows):
+        for i in range(n):
+            a, b, c2, d2 = corner(i, j, 1, 1), corner(i+1, j, -1, 1), corner(i+1, j+1, -1, -1), corner(i, j+1, 1, -1); U = [(u[i], 5+hh*j), (u[i+1], 5+hh*j), (u[i+1], 5+hh*(j+1)), (u[i], 5+hh*(j+1))]; o = np.array([N[i][0], 0, N[i][1]])
+            for t3 in (((0, 1, 2), (0, 2, 3)) if (i+j) % 2 == 0 else ((1, 2, 3), (1, 3, 0))):
+                A = np.array([(a, b, c2, d2)[k] for k in t3]); W3 = [U[k] for k in t3]
+                if np.cross(A[1]-A[0], A[2]-A[0])@o < 0: A, W3 = A[::-1], W3[::-1]
+                tr.append(A); uv.append(W3)
+    p.tris(np.array(tr), c["weave"], np.array(uv), 2)
+    holes = sills(J.WEST, "west")
+    def base(poly, y0, y1, H, m, name):   # 유리 저층부: 문 자리를 비운다
+        Q = ccw(np.array(poly.exterior.coords)[:-1])
+        for a, b in zip(Q, np.roll(Q, -1, 0)):
+            L = np.hypot(*(b-a)); t = (b-a)/L; hs = [((q-a)@t-w/2, (q-a)@t+w/2, y0, 4.3, .0, None) for q, tt, o, w in H if abs((q-a)@np.array([t[1], -t[0]])) < .2 and -.1 < (q-a)@t < L+.1]
+            punched(p, a-O, b-O, y0, y1, hs, m)
+    base(J.WEST, -1.2, 4.6, holes, c["mallg"], "west"); shelf(p, X, N, -.6, .75, 5.0, c["fin"]); shelf(p, X, N, -.6, .75, 4.55, c["soffit"], False); strip(p, X, N, 4.55, 5.0, c["fin"], .75)
+    # 처마 위: 물러난 세로 골 띠와 지붕
+    shelf(p, X, N, -3.6, .5, E, c["roofc"]); strip(p, X, N, E-.9, E+.15, c["fin"], .52); strip(p, X, N, E, 57.0, c["ribw"], -3.4, -5.6)
+    for i in range(0, len(X), 1): q0, q1 = X[i]-N[i]*3.25, X[i]-N[i]*5.45; d.tube([[q0[0], E, q0[1]], [q1[0], 57, q1[1]]], .10, c["fin"], 4)
+    for i in range(0, len(X)-1): a, b = X[i]+N[i]*.2, X[i+1]+N[i+1]*.2; d.tube([[a[0], E+1.15, a[1]], [b[0], E+1.15, b[1]]], .04, c["steel"], 5); d.tube([[a[0], E, a[1]], [a[0], E+1.15, a[1]]], .03, c["steel"], 4)
+    top = J.WEST.buffer(-5.6, join_style="mitre"); lid(p, shapely.transform(top, lambda q: q-O), 57.0, c["roofc"])
+    # 남쪽과 탑 쪽
+    R = between(P, ib, ia); R = R if np.hypot(*(R[0]-P[ib])) < 1 else R[::-1]
+    for a, b in zip(R[:-1], R[1:]):
+        L = np.hypot(*(b-a)); t = (b-a)/L; o = np.array([t[1], -t[0]]); south = np.hypot(*((a+b)/2-[15695.5, 1463.3])) < 4
+        if not south: wall(p, [a-O, b-O], 4.6, 57.0, c["mallg"] if L > 6 else c["ribw"], closed=False); [quad(d, *[(q[0]+o[0]*k, y, q[1]+o[1]*k) for q, y, k in ((a-O, y0, .12), (b-O, y0, .12), (b-O, y0+.7, .12), (a-O, y0+.7, .12))], c["fin"], [(0, 0), (L, 0), (L, .7), (0, .7)], [o[0], 0, o[1]]) for y0 in np.arange(9, 56, 5.2)]; continue
+        # 사진의 남쪽 얼굴: 흰 틀, 층마다 밝은 띠가 있는 짙은 유리, 위에 흰 띠와 붉은 글자
+        fr = Frame(a-O, t); s = 1 if fr.b@o > 0 else -1; wall(p, [a-O, b-O], 4.6, 41, c["mallg"], closed=False)
+        for y0 in np.arange(9.0, 40, 5.0): box(p, fr, L*.40, s*.15, y0, y0+1.1, L*.36, .22, c["fin"])
+        box(p, fr, L*.885, s*.5, 4.6, 43.5, L*.115, .9, c["ribw"]); box(p, fr, 1.0, s*.4, 4.6, E, 1.0, .7, c["ribw"]); box(p, fr, L*.44, s*-1.0, 41, 57.0, L*.44, 1.9, c["ribw"]); mid = a-O+t*L*.44+o*1.0
+        letters(p, "LOTTE WORLD MALL", (mid[0], 52.4, mid[1]), [-o[1], o[0]], 2.7, .35, c["redl"])
+    for q, t, o, w in holes: doorway(p, d, O, q, t, o, w, 4.3, c["fin"])
+    q, t, o, w = holes[1]; f = Frame(q-O, t); s = 1 if f.b@o > 0 else -1; [box(p, f, 0, s*(k*.4+.2), -1.4, -.15*k-.012, 4.6, .2, c["fin"]) for k in range(5)]   # 남쪽 문밖 계단 다섯 단
+    # 서북쪽 모서리의 풀빛 유리 차양과 비스듬한 쇠기둥
+    q, t, o, w = holes[0]; f = Frame(q-O, t); s = 1 if f.b@o > 0 else -1; us = np.linspace(-15, 15, 17); arch = lambda x: 5.2+2.3*(1-(x/15)**2)
+    grid(p, np.array([f(us, np.full(17, s*k), arch(us)-(.9 if k > 5 else 0)) for k in (.5, 6.4)]), np.array([np.stack([us, np.full(17, k)], -1) for k in (0, 6.)]), c["canopy"], [0, 1, 0], 40); grid(p, np.array([f(us, np.full(17, s*k), arch(us)-(1.0 if k > 5 else .1)) for k in (.5, 6.4)]), np.array([np.stack([us, np.full(17, k)], -1) for k in (0, 6.)]), c["canopy"], [0, -1, 0], 40)
+    for k in (.5, 6.4): p.tube([list(f(x, s*k, arch(x)-(.95 if k > 5 else .05))) for x in us], .16, c["fin"], 6)
+    for x in np.arange(-13.5, 14, 4.5): [p.tube([list(f(x+g*.3, s*5.9, -.4)), list(f(x+g*2.0, s*5.9, arch(x+g*2.0)-.95))], .13, c["greenst"], 8) for g in (-1, 1)]
+    B += [(r, Y0-J.Y["west"]-2, 7.0) for r in skirt(J.WEST, O, "west")]+[([tuple(v) for v in ccw(np.array(h.exterior.coords)[:-1])], 20.5, 57) for h in shapely.get_parts(shapely.constrained_delaunay_triangles(J.WEST))]
+    # ---- 동쪽 동 (바닥 높이가 서쪽보다 dy 높다)
+    dy = J.Y["mall"]-Y0; HO = shapely.transform(J.HALL, lambda q: q-O); DO = shapely.transform(J.DRUM, lambda q: q-O); NO = shapely.transform(J.NORTH, lambda q: q-O); MO = shapely.transform(J.MALL, lambda q: q-O)
+    Q = ccw(np.array(HO.exterior.coords)[:-1]); near = lambda x, z: int(np.hypot(Q[:, 0]+O[0]-x, Q[:, 1]+O[1]-z).argmin()); tip, sw, se, ne = near(15818, 1319), near(15861, 1366), near(15935, 1331), near(15883, 1283)
+    south = between(Q, se, sw) if ((se-sw) % len(Q)) > ((sw-se) % len(Q)) else between(Q, sw, se)[::-1]
+    edge = shapely.LineString(np.vstack([Q[ne:ne+1], between(Q, *sorted((ne, sw)))]) if False else np.array([[15883, 1283], [15903, 1286], [15917, 1297], [15928, 1314], [15935.5, 1330], [15928, 1340], [15895, 1355], [15861, 1366]])-O)
+    r0, y0, y1 = 27.0, 40.0, 76.0+dy
+    def Hs(x, z):   # 껍질의 높이: 남쪽과 동쪽 벽에서 둥글게 올라간다
+        k = np.clip(shapely.distance(shapely.points(x, z), edge)/r0, 0, 1); return y0+(y1-y0)*np.sqrt(np.clip(1-(1-k)**2.4, 0, 1))**(1/1.1)
+    # 지붕 껍질: 격자를 윤곽으로 자른다
+    x0_, z0_, x1_, z1_ = HO.bounds; T3 = []; st = 2.2
+    rings_ = [HO.buffer(-k, quad_segs=6) for k in (0, .12, .5, 1.2, 2.4, 4.2, 6.6, 9.8, 14, 19, 25, 32)]
+    for A_, B_ in zip(rings_, rings_[1:]+[None]):
+        g = A_.segmentize(3.0) if B_ is None or B_.is_empty else A_.segmentize(3.0).difference(B_.segmentize(3.0))
+        if g.is_empty or A_.is_empty: continue
+        T3 += [np.array(t.exterior.coords)[:3] for t in shapely.get_parts(shapely.constrained_delaunay_triangles(g))]
+    T3 = np.array(T3); H3 = Hs(T3[..., 0], T3[..., 1]); V3 = np.stack([T3[..., 0], H3, T3[..., 1]], -1); nn = np.cross(V3[:, 1]-V3[:, 0], V3[:, 2]-V3[:, 0])[:, 1]; V3[nn < 0] = V3[nn < 0][:, ::-1]; T3[nn < 0] = T3[nn < 0][:, ::-1]; ax = np.array([.913, -.408]); p.tris(V3, c["shell"], np.stack([T3@ax, V3[..., 1]*.6+T3@np.array([.408, .913])*.8], -1), 60)
+    hole = sills(J.MALL, "mall")
+    for i in range(len(Q)):
+        a, b = Q[i], Q[(i+1) % len(Q)]; L = np.hypot(*(b-a)); t = (b-a)/L; o = np.array([t[1], -t[0]]); k = max(int(L/3), 1); m = (a+b)/2+O; w_ = shapely.distance(shapely.points(*((a+b)/2)), edge) < 1.5
+        S_ = a+t*np.linspace(0, L, k+1)[:, None]; Ht = Hs(S_[:, 0], S_[:, 1]); hs = [((q-O-a)@t-w/2, (q-O-a)@t+w/2, -1.2+dy, 4.3+dy, 0, None) for q, tt, oo, w in hole if abs((q-O-a)@o) < .3 and -.1 < (q-O-a)@t < L+.1]
+        punched(p, a, b, -1.2+dy, 9.0, hs, c["mallg"]); us = np.linspace(0, L, k+1)
+        if w_: quad(p, (a[0], 9, a[1]), (b[0], 9, b[1]), (b[0], y0, b[1]), (a[0], y0, a[1]), c["goldg"], [(0, 9), (L, 9), (L, y0), (0, y0)], [o[0], 0, o[1]])
+        P2 = np.array([np.stack([S_[:, 0], np.full(k+1, y0 if w_ else 9.0), S_[:, 1]], -1), np.stack([S_[:, 0], Ht, S_[:, 1]], -1)]); grid(p, P2, np.stack([np.broadcast_to(us, (2, k+1)), P2[..., 1]], -1), c["shell"] if w_ else c["mallg"], [o[0], 0, o[1]], 30)
+        # 껍질의 두꺼운 테두리
+        if not w_:
+            for x in range(k): p.tube([[S_[x][0], Ht[x], S_[x][1]], [S_[x+1][0], Ht[x+1], S_[x+1][1]]], .55, c["aluu"], 8)
+            for y_ in np.arange(14, 74, 6.2):
+                if y_ < Ht.min()-2: box(p, Frame(a, t), L/2, 0, y_, y_+.5, L/2, .25, c["fin"])
+    # 남쪽 얼굴: 금빛 유리 위의 큰 판과 반원 창 (사진 lo_94)
+    A_, B_ = np.array([15895., 1355.])-O, np.array([15928., 1340.])-O; A0 = np.array([15861., 1366.])-O; t = (B_-A0)/np.hypot(*(B_-A0)); o = np.array([-t[1], t[0]]); o = o if o@np.array([.4, .9]) > 0 else -o; L = np.hypot(*(B_-A0)); fs = Frame(A0, t); s = 1 if fs.b@o > 0 else -1; bow = lambda u_: 3.0*np.sin(np.pi*np.clip(u_/L, 0, 1))*0
+    edge_at = lambda u_: float(shapely.distance(shapely.Point(A0+t*u_+o*20), shapely.Polygon(HO.exterior)))
+    for u0_, u1_, v0, v1 in ((1, 27, 27, 36), (47, L-1, 26, 37), (24, 46, 11, 21), (2, 21, 11, 18), (50, L-1, 11, 22)):
+        k = min(20-edge_at(u_) for u_ in np.linspace(max(u0_, .5), min(u1_, L-.5), 5)); k2 = max(20-edge_at(u_) for u_ in np.linspace(max(u0_, .5), min(u1_, L-.5), 5)); box(p, fs, (u0_+u1_)/2, s*(k2+.15), v0, v1, (u1_-u0_)/2, .25, c["ribw"])
+    cu = L*.60; rr = 13.0; th = np.linspace(0, np.pi, 25); prof = []
+    def onshell(u_, y_):   # 껍질 위에서 높이가 y인 자리
+        lo, hi = -2.0, 26.0
+        base = A0+t*u_
+        for _ in range(26):
+            m_ = (lo+hi)/2; q = base-o*m_; inside_ = HO.contains(shapely.Point(q)); h_ = float(Hs(q[0], q[1])) if inside_ else 0.0
+            if h_ < y_: lo = m_
+            else: hi = m_
+        return base-o*(hi-.35)
+    rim = []
+    for r_ in np.linspace(0, 1, 6): rim.append([np.r_[(lambda q, y_: [q[0], y_+.25, q[1]])(onshell(cu+rr*r_*np.cos(a_), y0+1.2+rr*1.15*r_*np.sin(a_)), y0+1.2+rr*1.15*r_*np.sin(a_))] for a_ in th])
+    R_ = np.array(rim); grid(p, R_, np.stack([np.broadcast_to(np.linspace(0, 1, 6)[:, None]*rr*np.cos(th), R_.shape[:2]), R_[..., 1]], -1), c["mallg"], [o[0], .5, o[1]], 50); p.tube([list(q) for q in R_[-1]], .5, c["dark"], 8); p.tube([list(R_[-1][0]), list(R_[-1][-1])], .4, c["dark"], 8)
+    # 북쪽 길가 동과 사이 유리
+    rest = MO.difference(shapely.union_all([HO.buffer(.05), DO.buffer(.05), NO.buffer(.05)])).buffer(-.4).buffer(.4)
+    for g in shapely.get_parts(rest):
+        if g.area > 25:
+            Z = ccw(np.array(g.exterior.coords)[:-1]); wall(p, Z, 4.6+dy, 38+dy, c["mallg"]); lid(p, g, 38+dy, c["roofc"])
+            for a, b in zip(Z, np.roll(Z, -1, 0)): L_ = np.hypot(*(b-a)); punched(p, a, b, -1.2+dy, 4.6+dy, [((q-O-a)@((b-a)/L_)-w/2, (q-O-a)@((b-a)/L_)+w/2, -1.2+dy, 4.3+dy, 0, None) for q, tt, oo, w in hole if L_ > 1 and abs((q-O-a)@np.array([(b-a)[1], -(b-a)[0]])/L_) < .3 and -.1 < (q-O-a)@((b-a)/L_) < L_+.1], c["mallg"])
+    Z = ccw(np.array(NO.exterior.coords)[:-1])
+    for a, b in zip(Z, np.roll(Z, -1, 0)):
+        L = np.hypot(*(b-a)); t = (b-a)/L; o = np.array([t[1], -t[0]]); hs = [((q-O-a)@t-w/2, (q-O-a)@t+w/2, -1.2+dy, 4.3+dy, 0, None) for q, tt, oo, w in hole if abs((q-O-a)@o) < 1.6 and -.1 < (q-O-a)@t < L+.1]; punched(p, a, b, -1.2+dy, 6.0+dy, hs, c["mallg"])
+        punched(p, a, b, 6.0+dy, 52+dy, [(s0, s1, y_, y_+5.6, .5, c["mallg"]) for y_ in np.arange(8, 46, 8.6) for s0, s1 in bays(L, 13.0, 9.6 if L > 60 else 7.0, 2.0)], c["stripw"], c["ribw"])
+        if L > 60: fr = Frame((a+b)/2, t); s = 1 if fr.b@o > 0 else -1; box(p, fr, -34*s, s*.5, 20+dy, 36+dy, 13, .6, c["fin"]); mm = (a+b)/2-t*34*s+o*1.15; quad(p, *[(mm[0]+t[0]*e_*12.4, y_, mm[1]+t[1]*e_*12.4) for e_, y_ in ((-1, 20.6+dy), (1, 20.6+dy), (1, 35.4+dy), (-1, 35.4+dy))], c["led"], [(0, 0), (24.8, 0), (24.8, 14.8), (0, 14.8)], [o[0], 0, o[1]])
+        if L > 60: mm = (a+b)/2+t*22*s+o*.2; letters(p, "LOTTE WORLD MALL", (mm[0], 48.4+dy, mm[1]), [-o[1], o[0]], 3.0, .4, c["redl"])
+    lid(p, NO, 52+dy, c["roofc"]); prism(p, NO.difference(NO.buffer(-.5)), 52+dy, 53.3+dy, c["fin"], c["fin"])
+    # 둥근 건물: 엇갈린 돌판
+    Z = ccw(np.array(DO.exterior.coords)[:-1]); X, N, u = path(np.vstack([Z, Z[:1]]), 9.0, 2.0); Hd = 78+dy; rng = np.random.default_rng(7); strip(p, X, N, 6+dy, Hd-.6, c["weaved"], -.5)
+    base(J.DRUM, -1.2+dy, 6+dy, [], c["mallg"], "mall"); Lp = u[-1]; nc = int(round(Lp/7.6)); w = Lp/nc; at = lambda s_: np.stack([np.interp(s_, u, X[:, 0]), np.interp(s_, u, X[:, 1])], -1); an = lambda s_: (lambda v: v/np.hypot(*v.T)[:, None])(np.stack([np.interp(s_, u, N[:, 0]), np.interp(s_, u, N[:, 1])], -1))
+    for i in range(nc):
+        y = 6.4+dy+(3.4 if i % 2 else 0); first = True
+        if i % 2: ss = np.linspace(i*w+.15, (i+1)*w-.15, 5); strip(p, at(ss), an(ss), 6.4+dy, y-.35, c["mallg"], -.1, u=ss)
+        while y < Hd-1:
+            h_ = min(6.8, Hd-y-.2); ss = np.linspace(i*w+.14, (i+1)*w-.14, 5); kind = "mallg" if rng.random() < (.55 if y < 22 else .10) else "stripw"; k_ = .10+.28*rng.random() if kind == "stripw" else -.15
+            strip(p, at(ss), an(ss), y, y+h_-.32, c[kind], k_, u=ss)
+            if kind == "stripw": shelf(d, at(ss), an(ss), -.4, k_, y+h_-.32, c["fin"]); shelf(d, at(ss), an(ss), -.4, k_, y, c["fin"], False); [quad(d, *[(q[0], y_, q[1]) for q, y_ in ((A_, y), (B_, y), (B_, y+h_-.32), (A_, y+h_-.32))], c["fin"], [(0, 0), (1, 0), (1, 1), (0, 1)], [*(e_*np.array([-an(ss[k:k+1])[0][1], 0]))[:1], 0, e_*an(ss[k:k+1])[0][0]]) for k, e_ in ((0, -1), (4, 1)) for A_, B_ in [(at(ss[k:k+1])[0]-an(ss[k:k+1])[0]*.4, at(ss[k:k+1])[0]+an(ss[k:k+1])[0]*k_)]]
+            y += h_
+    lid(p, DO, Hd-.6, c["roofc"]); strip(p, X, N, Hd-1.2, Hd+1.0, c["fin"], .35); strip(p, X[::-1], -N[::-1], Hd-1.2, Hd+1.0, c["fin"], .3)
+    k = int(np.argmin(np.abs(at(np.linspace(0, Lp, 400))@np.array([.35, .94])-(at(np.linspace(0, Lp, 400))@np.array([.35, .94])).max()))); s_ = np.linspace(0, Lp, 400)[k]; q, o = at(np.array([s_]))[0], an(np.array([s_]))[0]; letters(p, "LOTTE", (q[0]+o[0]*.8, Hd-8, q[1]+o[1]*.8), [-o[1], o[0]], 3.4, .4, c["redl"])
+    # 옥상의 기계실과 환풍기
+    for g, y_ in ((DO.buffer(-12), Hd-.6), (NO.buffer(-5), 52+dy), (shapely.transform(J.WEST, lambda q: q-O).buffer(-11), 57.0)):
+        for q in [np.array(g.representative_point().coords[0])]+[np.array([x_, z_]) for x_, z_ in rng.uniform(g.bounds[:2], g.bounds[2:], (40, 2)) if g.contains(shapely.Point(x_, z_))][:9]: fr = Frame(q, (.913, -.408)); box(p, fr, 0, 0, y_, y_+rng.uniform(1.6, 3.6), rng.uniform(1.5, 4), rng.uniform(1.2, 2.6), c["alu"], c["roofc"])
+    for q, t, o, w in hole:
+        n0 = len(p.t); doorway(p, d, O, q, t, o, w, 4.3, c["fin"])
+        for k in range(n0, len(p.t)): p.t[k] = p.t[k]+np.array([0, dy, 0])
+    B += [(r, dy-2, 7.0+dy) for r in skirt(J.MALL, O, "mall")]+[([tuple(v) for v in ccw(np.array(h.exterior.coords)[:-1])], 27+dy, y_) for g, y_ in ((J.HALL, 70), (J.DRUM, Hd), (J.NORTH, 52+dy)) for h in shapely.get_parts(shapely.constrained_delaunay_triangles(g))]
+    return dict(at=O, parts={"": p, "_d": d}, id=0, y=Y0, blocks=B, gone=[])
+
+@make
+def lottedept():
+    """롯데백화점 잠실점: 지도 윤곽, 12층 48 m. 아이보리 세로 골 판이 휘어 돌고 1~2층은 유리 / 롯데호텔월드: 지도의 볼록 렌즈 평면, 129 m. 흰 옆벽 가운데의 짙은 홈, 꼭대기의 둥근 라운지 (사진 lo_94)"""
+    import jamsil as J; O = np.array([15470., 1480.]); c = C; p, d = Part(), Part(); H = 48.0; g = shapely.transform(J.DEPT, lambda q: q-O); Z = ccw(np.array(g.exterior.coords)[:-1]); hole = sills(J.DEPT, "dept"); u0 = 0
+    for a, b in zip(Z, np.roll(Z, -1, 0)):
+        L = np.hypot(*(b-a)); t = (b-a)/L; o = np.array([t[1], -t[0]]); hs = [((q-O-a)@t-w/2, (q-O-a)@t+w/2, -2.4, 4.3, 0, None) for q, tt, oo, w in hole if abs((q-O-a)@o) < .3 and -.1 < (q-O-a)@t < L+.1]; out = shapely.Point((a+b)/2+O+o*3); hid = shapely.Polygon(json.load(open("/home/user/geo-work/lotteworld.json"))["hall"]).contains(out)
+        punched(p, a, b, -2.4, 9.0, hs, c["mallg"], None, u0); wall(p, [a, b], 9.0, H, c["ribw"], closed=False, u0=u0)
+        if not hid:
+            fr = Frame((a+b)/2, t); s = 1 if fr.b@o > 0 else -1; box(p, fr, 0, s*.35, 8.6, 9.7, L/2+.25, .5, c["fin"], c["fin"], c["soffit"]); box(p, fr, 0, s*.25, H-1.2, H+.8, L/2+.2, .4, c["fin"])
+            for x in np.arange(.45, L-.2, .9): q = a+t*x+o*.16; box(d, Frame(q, t), 0, 0, 9.7, H-1.2, .10, .16, c["ribw"])
+            for y in np.arange(13.6, H-3, 3.9): box(d, fr, 0, s*.02, y, y+.12, L/2, .06, c["fin"])
+            if L > 12.5: box(p, fr, 0, s*.30, 14, 40, min(L*.16, 3.0), .30, c["mallg"])
+        u0 += L
+    lid(p, g, H, c["roofc"])
+    q, t, o = J.edge(J.DEPT, 15464., 1427.); mm = q-O+o*.9; letters(p, "롯데백화점", (mm[0], 43.2, mm[1]), [-o[1], o[0]], 2.4, .35, c["redl"]); q, t, o = J.edge(J.DEPT, 15502., 1451.); mm = q-O+o*.9; letters(p, "LOTTE", (mm[0], 43.2, mm[1]), [-o[1], o[0]], 2.6, .35, c["redl"])
+    for q, t, o, w in hole: doorway(p, d, O, q, t, o, w, 4.3, c["fin"])
+    # 호텔
+    Ht = 129.0; hp = shapely.transform(outline_part(15502, 1551, 1386), lambda q: q-O); hp = shapely.simplify(hp.buffer(0), .4); r = hp.minimum_rotated_rectangle; R = np.array(r.exterior.coords)[:4]; e0, e1 = R[1]-R[0], R[2]-R[1]; ax = e0 if np.hypot(*e0) > np.hypot(*e1) else e1; ax = ax/np.hypot(*ax); cc = np.array(r.centroid.coords[0]); lon = max(np.hypot(*e0), np.hypot(*e1)); Z = ccw(np.array(hp.exterior.coords)[:-1]); u0 = 0
+    for a, b in zip(Z, np.roll(Z, -1, 0)):
+        L = np.hypot(*(b-a)); t = (b-a)/L; o = np.array([t[1], -t[0]]); end = abs(((a+b)/2-cc)@ax) > lon*.40
+        if end: wall(p, [a, b], -2, Ht, c["stripw"], closed=False, u0=u0)
+        else: punched(p, a, b, -2, Ht, [(s0, s1, y, y+2.0, .25, c["sash"]) for y in np.arange(12, Ht-8, 3.55) for s0, s1 in bays(L, 2.6, 1.9, .1)], c["stripw"], None, u0)
+        u0 += L
+    lid(p, hp, Ht, c["roofc"])
+    for e in (-1, 1): q = cc+ax*e*(lon/2-.2); box(p, Frame(q, ax), 0, 0, 6, Ht-10, .7, 1.6, c["gdark"])
+    lathe(p, tuple(cc), [(9.6, Ht), (9.6, Ht+1.0), (10.6, Ht+1.6), (10.6, Ht+5.2), (9.8, Ht+6.2), (0, Ht+6.8)], c["stripw"], 40, 20); lathe(p, tuple(cc), [(10.7, Ht+2.2), (10.7, Ht+4.4)], c["gdark"], 40, 40)
+    q = cc+ax*(lon*.2); d.tube([[q[0], Ht, q[1]], [q[0], Ht+16, q[1]]], .16, c["steel"], 8)
+    B = [(r, -3, 7.0) for r in skirt(J.DEPT, O, "dept")]+[([tuple(v) for v in ccw(np.array(h.exterior.coords)[:-1])], 14, H) for h in shapely.get_parts(shapely.constrained_delaunay_triangles(J.DEPT))]+[([tuple(np.array(v)+O) for v in Z], -3, Ht)]
+    return dict(at=O, parts={"": p, "_d": d}, id=0, y=J.Y["dept"], blocks=B, gone=[])
+def outline_part(x, z, area, table="building_part"):
+    import duckdb; from common import ll; lo, la = 126.9245+x/88290, 37.5255-z/110950
+    for (g,) in duckdb.connect().sql(f"select geometry from '/home/user/geo-raw/{table}.parquet' where bbox.xmin<{lo+.0008} and bbox.xmax>{lo-.0008} and bbox.ymin<{la+.0008} and bbox.ymax>{la-.0008}").fetchall():
+        g = shapely.transform(shapely.from_wkb(bytes(g)), lambda p: np.stack(ll(p[:, 0], p[:, 1]), 1))
+        if abs(g.area-area) < 25: return max(shapely.get_parts(g), key=lambda q: q.area)
+
+for f_ in ("landmarks_more.py", "landmarks_new.py", "landmarks_city.py"): exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f_)).read(), f_, "exec"))
 def job(n):
     f = CACHE+n+".pkl"; r = M[n](); o = {}
     B = {k: q.bake() for k, q in r["parts"].items() if q.t}
@@ -594,5 +797,7 @@ if __name__ == "__main__":
             blob += v[:, :8].astype("<f4").tobytes()+v[:, 8].astype("u1").tobytes()+v[:, 9].astype("u1").tobytes()+b"\0"*((-2*len(v)) % 4)+i.astype("<u4").tobytes()
         e = dict(part=n, x=round(float(r["at"][0]), 2), z=round(float(r["at"][1]), 2), id=r["id"], blocks=[[[[round(float(a), 2), round(float(b), 2)] for a, b in q], y0, y1] for q, y0, y1 in r["blocks"]])
         if r.get("y") is not None: e["y"] = r["y"]
+        if r.get("clear"): e["clear"] = [[round(float(a), 2), round(float(b), 2)] for a, b in r["clear"]]
+        if r.get("valley"): e["valley"] = r["valley"]
         W.append(e); gone += r["gone"]
     h = json.dumps(head).encode(); h += b" "*((-4-len(h)) % 4); open(OUT+"models/monuments.bin", "wb").write(struct.pack("<I", len(h))+h+blob); json.dump(W, open(OUT+"world/monuments.json", "w"), separators=(",", ":")); print(len(blob)//1024, "KB", len(W), "곳, 지울 건물", gone)

@@ -204,9 +204,9 @@ fn send(time: Res<Time>, mut p: ResMut<Player>, cam: Res<CamState>, ui: Res<Ui>,
         for v in [&mut a.rain, &mut a.river, &mut a.wind, &mut a.city, &mut a.cicada, &mut a.birds, &mut a.shop, &mut a.fan] {
             *v = 0.0;
         }
-        a.hall = 1.0 - 0.7 * a.aboard;
-        a.tunnel = 0.75 * (1.0 - a.aboard);
-        a.crowd = 0.30 * hustle.min(1.2) * (1.0 - 0.6 * a.aboard);
+        a.hall = if rail.mall.is_some() { 0.55 } else { 1.0 - 0.7 * a.aboard };
+        a.tunnel = if rail.mall.is_some() { 0.10 } else { 0.75 * (1.0 - a.aboard) };
+        a.crowd = if rail.mall.is_some() { 0.55 } else { 0.30 } * hustle.min(1.2) * (1.0 - 0.6 * a.aboard);
     } else if a.aboard > 0.5 {
         for v in [&mut a.rain, &mut a.river, &mut a.wind, &mut a.city, &mut a.cicada, &mut a.birds, &mut a.shop, &mut a.fan] {
             *v *= 0.25;

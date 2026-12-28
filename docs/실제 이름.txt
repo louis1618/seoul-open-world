@@ -29,6 +29,14 @@ TOWER 8, citibank, kt, 광화문우체국, 교보문고, 교보생명, 대한민
 태화빌딩, 한국무역보험공사, 현대해상
 
 
+   서울 곳곳의 큰 건물에 단 이름
+
+LOTTE WORLD, LOTTE WORLD MALL, LOTTE, 롯데백화점, 롯데마트, 롯데아울렛, LOTTE HOTEL, SHINSEGAE, THE HYUNDAI SEOUL, 
+GALLERIA, CENTRAL CITY, JW MARRIOTT, TECHNO MART, 테크노마트, GT TOWER, 교보타워, 서울스퀘어, Hanwha, coex, 
+GOCHEOK SKY DOME, KSPO DOME, 장충체육관, 서울고속버스터미널, 예술의전당, 국립중앙박물관, 전쟁기념관, 
+여의도순복음교회, 서울역, 독립문, SEOUL MY SOUL
+
+
 3. 그 밖의 가게 이름
 
    지도 자료(Overture Maps Places)에 있는 상호를 그 자리의 간판에 글자로 적었습니다. 서울 전역에 걸쳐 있어 하나하나 적지

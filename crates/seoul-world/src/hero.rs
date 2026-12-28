@@ -74,6 +74,23 @@ pub fn patch(w: &World, t: &mut TileData) {
             }
         }
     }
+    // 전각의 월대와 처마 밑, 앞마당은 흙과 박석이다
+    for (l, j) in w.meta.landmarks.iter().filter_map(|l| Some((l, l.hall.as_ref()?))) {
+        let c = sub([l.x, l.z], o);
+        let [hw, z0, z1] = j.seat();
+        let z1 = z1.max(j.court[0] + j.court[1]);
+        let far = hw.max(z1).max(-z0) * 1.42;
+        if c[0] < -far || c[1] < -far || c[0] > TILE + far || c[1] > TILE + far {
+            continue;
+        }
+        for (k, v) in t.cover.iter_mut().enumerate() {
+            let q = sub([(k % 256) as f32 * 2.0 + 1.0, (k / 256) as f32 * 2.0 + 1.0], c);
+            let (a, b) = (dot(q, j.d), dot(q, right(j.d)));
+            if *v & 160 == 0 && a.abs() < hw + 1.5 && b > z0 - 1.5 && b < z1 + 1.5 {
+                *v = 6;
+            }
+        }
+    }
     // 랜드마크 모형의 바닥: 떠 있는 지붕 밑에도 잔디와 나무가 아니라 돌을 깐 광장이 있다
     for b in w.monuments.iter().filter(|m| !matches!(m.part.as_str(), "ntower" | "mast" | "sevit" | "banpo")).flat_map(|m| &m.blocks) {
         let p: Vec<V2> = b.0.iter().map(|q| sub(*q, o)).collect();
@@ -327,7 +344,57 @@ pub fn scene(c: &Ctx, m: &mut PropMesh) {
             }
         }
         // 칸의 가운데가 이 타일 안에 든 것만 (이웃 타일과 겹치지 않게)
-        crate::palace::court(&mut m.mono, &f, &|a, b| { let p = at(a, b); (p[0] >= -1.5 && p[1] >= -1.5 && p[0] <= TILE + 1.5 && p[1] <= TILE + 1.5).then(|| [p[0], c.y(p), p[1]]) });
+        crate::palace::court(&mut m.mono, &f, 34.0, 60.0, &|a, b| { let p = at(a, b); (p[0] >= -1.5 && p[1] >= -1.5 && p[0] <= TILE + 1.5 && p[1] <= TILE + 1.5).then(|| [p[0], c.y(p), p[1]]) });
+    }
+    for v in c.w.monuments.iter().filter_map(|m| m.valley.as_ref()) {
+        let o = c.t.origin();
+        let n = (len(sub(v.b, v.a)) / 5.0) as i32;
+        for i in 0..=n {
+            for u in [-9.0, -3.0, 3.0, 9.0] {
+                let d = norm(sub(v.b, v.a));
+                let p = sub(add(add(v.a, mul(d, i as f32 * 5.0)), mul(right(d), u)), o);
+                if p[0] > -20.0 && p[1] > -20.0 && p[0] < TILE + 20.0 && p[1] < TILE + 20.0 {
+                    c.take(p, 5.0);
+                }
+            }
+        }
+    }
+    // 다른 전각들: 나무를 비우고, 앞마당과 현판을 단다
+    for (l, j) in c.w.meta.landmarks.iter().filter_map(|l| Some((l, l.hall.as_ref()?))) {
+        let f = j.frame();
+        let o = c.t.origin();
+        let at = |a: f32, b: f32| [l.x + f.d[0] * a + f.r[0] * b - o[0], l.z + f.d[1] * a + f.r[1] * b - o[1]];
+        let [hw, z0, z1] = j.seat();
+        let z1 = z1.max(j.court[0] + j.court[1]);
+        let mid = at(0.0, 0.0);
+        let far = hw.max(z1).max(-z0) * 1.42 + 20.0;
+        if mid[0] < -far || mid[1] < -far || mid[0] > TILE + far || mid[1] > TILE + far {
+            continue;
+        }
+        for i in 0..=(hw * 2.0 / 6.0) as i32 + 1 {
+            for k in 0..=((z1 - z0) / 6.0) as i32 + 1 {
+                let p = at((i as f32 * 6.0 - hw).min(hw), (k as f32 * 6.0 + z0).min(z1));
+                if p[0] > -20.0 && p[1] > -20.0 && p[0] < TILE + 20.0 && p[1] < TILE + 20.0 {
+                    c.take(p, 5.2);
+                }
+            }
+        }
+        if j.court[1] > 0.0 {
+            crate::palace::court(&mut m.mono, &f, j.court[0], j.court[1], &|a, b| { let p = at(a, b); (p[0] >= -1.5 && p[1] >= -1.5 && p[0] <= TILE + 1.5 && p[1] <= TILE + 1.5).then(|| [p[0], c.y(p), p[1]]) });
+        }
+        if let (Some(p), false) = (here(c.t, l.x, l.z), j.sign.is_empty()) {
+            let (o, h, e) = j.board();
+            let n = j.sign.chars().count() as f32;
+            let r = [f.r[1], -f.r[0]];
+            let q = add(p, mul(f.r, o));
+            let face = |dx: f32, k: f32| { let q = add(add(q, mul(r, dx)), mul(f.r, k)); signs::Face { at: [q[0], l.y + h, q[1]], right: r, out: f.r } };
+            let ink = |bg: [u8; 3], i: u8| signs::Ink { bg, ink: i, font: 3, glow: signs::DARK, seed: 0.3 };
+            signs::plate(&mut m.signs, g, face(0.0, 0.0), e * (n * 1.18 + 0.75), e * 1.75, 0.10, 0.1, "", ink([62, 24, 20], 0));
+            signs::plate(&mut m.signs, g, face(0.0, 0.08), e * (n * 1.18 + 0.30), e * 1.30, 0.05, 0.1, "", ink([15, 11, 9], 0));
+            for (i, ch) in j.sign.chars().rev().enumerate() {
+                signs::letters(&mut m.letters, g, face((i as f32 - (n - 1.0) * 0.5) * e * 1.18, 0.12), e, &ch.to_string(), ink([0; 3], if matches!(l.name.as_str(), "인정전" | "중화전" | "근정문" | "흥례문") { 5 } else { 0 }), 0.0, 1);
+            }
+        }
     }
     // 궁궐과 도성 문의 현판 (오른쪽에서 왼쪽으로 읽는다)
     for l in c.w.meta.landmarks.iter().filter(|l| (10..=12).contains(&l.id)) {

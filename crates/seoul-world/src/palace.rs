@@ -185,12 +185,26 @@ pub struct Roof {
     pub gable: bool,
     /// 1보다 작으면 윗부분이 잘린 아래층 지붕 (남는 물매의 비율)
     pub keep: f32,
+    /// 맞배: 옆 지붕면이 없고 풍판이 처마까지 내려온다
+    pub mat: bool,
+    /// 푸른 유약 기와
+    pub blue: bool,
+    /// 용마루 없이 둥글게 넘어가는 무량각
+    pub flat: bool,
+}
+impl Default for Roof {
+    fn default() -> Self {
+        Roof { w: [8.0, 5.0], over: 2.4, yb: 5.0, rise: 5.0, lift: 1.0, ridge: 5.0, gable: false, keep: 1.0, mat: false, blue: false, flat: false }
+    }
 }
 const TG: f32 = 0.46;
 fn drop(t: f32) -> f32 {
     (1.0 - t).max(0.0).powf(1.42)
 }
 impl Roof {
+    fn tg(&self) -> f32 {
+        if self.mat { 1.0 } else { TG }
+    }
     fn half(&self) -> V2 {
         [self.w[0] + self.over, self.w[1] + self.over]
     }
@@ -206,7 +220,7 @@ impl Roof {
     /// 긴 쪽 지붕면의 반길이
     fn long(&self, t: f32) -> f32 {
         let hx = self.half()[0];
-        if self.gable { lerp(self.ridge, hx, ((t - TG) / (1.0 - TG)).max(0.0)) } else { lerp(self.ridge, hx, t) }
+        if self.mat { hx } else if self.gable { lerp(self.ridge, hx, ((t - TG) / (1.0 - TG)).max(0.0)) } else { lerp(self.ridge, hx, t) }
     }
     /// 지붕면의 점: end=false 긴 쪽, true 옆. t 0 마루 → 1 처마, f −1..1
     fn at(&self, end: bool, k: f32, t: f32, f: f32) -> V3 {
@@ -220,9 +234,11 @@ impl Roof {
         let hz = self.half()[1];
         let put = |p: V3| f.p(p[0], p[2], p[1]);
         let t0 = 1.0 - self.keep;
-        let tile = code(K_HAN, 3, 110, 120.0, 1.0);
+        let seed = if self.blue { 251 } else { 110 };
+        let tg = self.tg();
+        let tile = code(K_HAN, 3, seed, 120.0, 1.0);
         for k in [-1.0f32, 1.0] {
-            for end in [false, true] {
+            for end in [false, true].into_iter().filter(|e| !(*e && self.mat)) {
                 let (nu, wide) = if end { (24, hz) } else { (44, self.half()[0]) };
                 let a = if end && self.gable { t0.max(TG) } else { t0 };
                 let t = |v: f32| lerp(a, 1.0, v);
@@ -232,7 +248,7 @@ impl Roof {
                 // 처마 끝 막새와 그 아래 평고대
                 let e = |u: f32, d: f32, inn: f32| { let p = self.at(end, k, 1.0 - inn, u * 2.0 - 1.0); put([p[0], p[1] - d, p[2]]) };
                 let side = if end { f.dir(k, 0.0, 0.0) } else { f.dir(0.0, k, 0.0) };
-                surf(&mut s.solid, nu, 1, |u, v| e(u, 0.19 * (1.0 - v), 0.0), |u, v| [(u * 2.0 - 1.0) * wide, 0.19 * v], |_, _| side, code(K_HAN, 4, 110, 120.0, 1.0));
+                surf(&mut s.solid, nu, 1, |u, v| e(u, 0.19 * (1.0 - v), 0.0), |u, v| [(u * 2.0 - 1.0) * wide, 0.19 * v], |_, _| side, code(K_HAN, 4, seed, 120.0, 1.0));
                 let mut g = Pen { m: &mut s.mono, sky: 0.65, flood };
                 g.sheet(nu, 1, |u, v| e(u, 0.19 + 0.08 * v, 0.010 * v), |u, v| [v * 0.08, u * wide * 2.0], side, wood(RED));
                 // 부연 사이의 착고판: 부연과 나란히 매화점과 붉은 눈꼴이 놓인다
@@ -256,17 +272,25 @@ impl Roof {
             }
             // 합각
             if self.gable && self.keep > 0.99 {
-                let x = k * (self.ridge - 0.35);
+                let end = if self.mat { self.half()[0] } else { self.ridge };
+                let x = k * (end - 0.35);
                 let y = |t: f32| self.eave() + self.rise * drop(t);
+                let base = y(tg) - 0.1;
                 let g = |z: f32, y: f32| f.p(x, z, y);
-                let z = TG * hz;
-                let h = y(0.0) - y(TG);
-                face(&mut s.mono, [g(-z, y(TG) - 0.1), g(z, y(TG) - 0.1), g(0.0, y(0.0)), g(0.0, y(0.0))], f.dir(k, 0.0, 0.0), [[-z, 0.0], [z, 0.0], [0.0, h], [0.0, h]], [0.21, 0.066, 0.040, flood]);
-                s.mono.uv1.resize(s.mono.pos.len(), [42.0, 0.7]);
+                // 팔작은 전돌, 맞배는 세로 널을 이은 풍판
+                let (kind, tone) = if self.mat { (41.0, [0.185, 0.046, 0.026, flood]) } else { (42.0, [0.21, 0.066, 0.040, flood]) };
+                for i in 0..8 {
+                    let (a, b) = (i as f32 / 8.0 * tg, (i + 1) as f32 / 8.0 * tg);
+                    for q in [-1.0f32, 1.0] {
+                        let (za, zb) = (q * a * hz, q * b * hz);
+                        face(&mut s.mono, [g(za, base), g(zb, base), g(zb, y(b) - 0.02), g(za, y(a) - 0.02)], f.dir(k, 0.0, 0.0), [[za, 0.0], [zb, 0.0], [zb, y(b) - base], [za, y(a) - base]], tone);
+                    }
+                }
+                s.mono.uv1.resize(s.mono.pos.len(), [kind, 0.7]);
                 for j in [-1.0f32, 1.0] {
                     for i in 0..4 {
-                        let (a, b) = (i as f32 / 4.0 * TG, (i + 1) as f32 / 4.0 * TG);
-                        let p = |t: f32, d: f32| f.p(k * (self.ridge + 0.02), j * t * hz, y(t) - d);
+                        let (a, b) = (i as f32 / 4.0 * tg, (i + 1) as f32 / 4.0 * tg);
+                        let p = |t: f32, d: f32| f.p(k * (end + 0.02), j * t * hz, y(t) - d);
                         face(&mut s.mono, [p(a, 0.0), p(b, 0.0), p(b, 0.42), p(a, 0.42)], f.dir(k, 0.0, 0.0), [[0.0, a * hz], [0.0, b * hz], [0.42, b * hz], [0.42, a * hz]], [WOOD[0], WOOD[1], WOOD[2], flood]);
                         s.mono.uv1.resize(s.mono.pos.len(), [40.0, 0.7]);
                     }
@@ -277,17 +301,19 @@ impl Roof {
             let (lime, tile) = (Skin(43.0, LIME, Lay::Flat(0.0)), Skin(44.0, TILE_D, Lay::Flat(0.0)));
             for j in [-1.0f32, 1.0] {
                 let a = if self.gable { t0.max(TG) } else { t0 };
+                let end = if self.mat { self.half()[0] } else { self.ridge };
                 let c = |t: f32, d: f32| { let p = self.at(false, k, t, j); put([p[0], p[1] + d, p[2]]) };
                 let n = 10;
-                for i in 0..n {
+                for i in if self.mat { 0..0 } else { 0..n } {
                     let t = |i: i32| lerp(a, 0.985, i as f32 / n as f32);
                     g.tube(c(t(i), 0.16), c(t(i + 1), 0.16), 0.27, 0.27, 12, lime, (i == n - 1).then_some(lime));
                     g.tube(c(t(i), 0.40), c(t(i + 1), 0.40), 0.13, 0.13, 8, tile, (i == n - 1).then_some(tile));
                 }
                 if self.gable && self.keep > 0.99 {
-                    let p = |t: f32, d: f32| f.p(j * (self.ridge - 0.1), k * t * hz, self.eave() + self.rise * drop(t) + d);
-                    for i in 0..5 {
-                        let (a, b) = (i as f32 / 5.0 * TG, (i + 1) as f32 / 5.0 * TG);
+                    let p = |t: f32, d: f32| f.p(j * (end - 0.1), k * t * hz, self.eave() + self.rise * drop(t) + if self.mat { self.up(t, 1.0) } else { 0.0 } + d);
+                    let n = if self.mat { 9 } else { 5 };
+                    for i in 0..n {
+                        let (a, b) = (i as f32 / n as f32 * tg, (i + 1) as f32 / n as f32 * tg);
                         g.tube(p(a, 0.18), p(b, 0.18), 0.26, 0.26, 12, lime, Some(lime));
                         g.tube(p(a, 0.42), p(b, 0.42), 0.12, 0.12, 8, tile, Some(tile));
                     }
@@ -304,15 +330,26 @@ impl Roof {
                 g.tube(a, b, 0.17, 0.12, 8, tile, Some(tile));
             }
         }
-        if self.keep > 0.99 && self.ridge > 0.6 {
+        // 사모지붕 꼭대기의 절병통
+        if self.keep > 0.99 && self.ridge <= 0.005 {
+            let mut g = Pen { m: &mut s.mono, sky: 1.0, flood: flood * 0.6 };
+            let t = Skin(44.0, TILE_D, Lay::Flat(0.0));
+            let mut y = self.top() - 0.25;
+            for (r0, r1, h) in [(0.62, 0.50, 0.40), (0.34, 0.52, 0.34), (0.52, 0.30, 0.42), (0.20, 0.34, 0.26), (0.34, 0.05, 0.46)] {
+                g.tube(f.p(0.0, 0.0, y), f.p(0.0, 0.0, y + h), r0, r1, 14, t, Some(t));
+                y += h;
+            }
+        }
+        if self.keep > 0.99 && self.ridge > 0.6 && !self.flat {
+            let len = if self.mat { self.half()[0] } else { self.ridge };
             let y = self.top();
             let mut g = Pen { m: &mut s.mono, sky: 1.0, flood: flood * 0.6 };
             let (lime, tile) = (Skin(43.0, LIME, Lay::Flat(0.0)), Skin(44.0, TILE_D, Lay::Flat(0.0)));
-            g.bar(f.p(0.0, 0.0, y - 0.15), f.d, self.ridge + 0.15, 0.25, 0.95, lime, lime, lime);
-            g.tube(f.p(-self.ridge - 0.15, 0.0, y + 0.86), f.p(self.ridge + 0.15, 0.0, y + 0.86), 0.20, 0.20, 10, tile, Some(tile));
+            g.bar(f.p(0.0, 0.0, y - 0.15), f.d, len + 0.15, 0.25, 0.95, lime, lime, lime);
+            g.tube(f.p(-len - 0.15, 0.0, y + 0.86), f.p(len + 0.15, 0.0, y + 0.86), 0.20, 0.20, 10, tile, Some(tile));
             // 취두
             for k in [-1.0f32, 1.0] {
-                let x = k * self.ridge;
+                let x = k * len;
                 g.bar(f.p(x, 0.0, y - 0.1), f.d, 0.42, 0.30, 1.35, tile, tile, tile);
                 g.bar(f.p(x + k * 0.12, 0.0, y + 1.25), f.d, 0.28, 0.24, 0.50, tile, tile, tile);
                 g.tube(f.p(x + k * 0.20, 0.0, y + 1.7), f.p(x - k * 0.22, 0.0, y + 2.15), 0.17, 0.05, 8, tile, Some(tile));
@@ -331,10 +368,15 @@ enum Fill {
 /// 기둥과 판벽, 창방·평방, 다포 공포로 된 한 층. y0 바닥, yb 공포 꼭대기
 #[allow(clippy::too_many_arguments)]
 fn storey(s: &mut Shape, f: &Frame, w: V2, y0: f32, yb: f32, nx: i32, nz: i32, fill: Fill, flood: f32) {
+    tall(s, f, w, y0, yb, nx, nz, fill, flood, 4)
+}
+/// 다포 한 층. tiers 출목 단수
+#[allow(clippy::too_many_arguments)]
+fn tall(s: &mut Shape, f: &Frame, w: V2, y0: f32, yb: f32, nx: i32, nz: i32, fill: Fill, flood: f32, tiers: i32) {
     let (open, lattice) = (fill == Fill::Open, fill == Fill::Lattice);
     let mut g = Pen { m: &mut s.mono, sky: 0.55, flood };
     // 공포는 바깥으로 나갈수록 처마가 낮아지므로 지붕 밑에 남는 만큼 내려 세우고, 그 위 빈자리는 포벽이 막는다
-    let hb = 1.95;
+    let hb = 1.95 - 0.36 * (4 - tiers) as f32;
     let s1 = 1.09;
     let (yp, r) = (yb - hb, 0.30);
     let yc = yp - 0.74;
@@ -395,16 +437,16 @@ fn storey(s: &mut Shape, f: &Frame, w: V2, y0: f32, yb: f32, nx: i32, nz: i32, f
             g.sky = 0.65;
             for i in 0..=n {
                 let a = edge(n, h, i);
-                for t in 0..4 {
+                for t in 0..tiers {
                     let (t0, y) = (t as f32, yp + t as f32 * 0.27 * s1);
                     let l = 0.42 + 0.27 * t0;
                     g.bar(at(a, l * 0.5, y + 0.02), dir, 0.075, l * 0.5, 0.19 * s1, cell(4), row(1, 0.05, 0.45), wood(LEAF));
                     // 쇠서: 아래로 휘어 나온 붉은 혀, 끝에 흰 꽃
-                    let (p, m, q) = (at(a, l - 0.06, y + 0.12), at(a, l + 0.13, y + 0.04), at(a, l + 0.29, y + if t < 3 { 0.05 } else { 0.27 }));
+                    let (p, m, q) = (at(a, l - 0.06, y + 0.12), at(a, l + 0.13, y + 0.04), at(a, l + 0.29, y + if t < tiers - 1 { 0.05 } else { 0.27 }));
                     let (red, leaf) = (row(2, 0.04, 0.21), row(7, 0.0, 0.2));
                     g.stick(p, m, 0.060, 0.080, leaf, red, cell(3));
                     g.stick(m, q, 0.052, 0.052, leaf, red, cell(3));
-                    if t < 3 {
+                    if t < tiers - 1 {
                         let u = if (t + i) % 2 == 0 { 0.5 } else { 0.0 };
                         g.arm(at(a, l - 0.06, y + 0.19 * s1), dir, 0.40 + 0.03 * t0, 0.06, 0.16 * s1, row(1, u, u + 0.5), cell(4), wood(LEAF));
                         for e in [-1.0f32, 0.0, 1.0] {
@@ -416,7 +458,7 @@ fn storey(s: &mut Shape, f: &Frame, w: V2, y0: f32, yb: f32, nx: i32, nz: i32, f
             // 외목도리
             for i in 0..bays {
                 let (a, b) = (edge(bays, h, i) - if i == 0 { 1.0 } else { 0.0 }, edge(bays, h, i + 1) + if i == bays - 1 { 1.0 } else { 0.0 });
-                g.beam(&|a| at(a, 1.05, yp + 1.05), dir, a, b, 0.13, 0.22);
+                g.beam(&|a| at(a, 1.05 - 0.27 * (4 - tiers) as f32, yp + 1.05 - 0.29 * (4 - tiers) as f32), dir, a, b, 0.13, 0.22);
             }
         }
     }
@@ -472,11 +514,11 @@ pub fn gate(s: &mut Shape, f: &Frame, id: u32) {
     if id == 10 {
         terrace(s, f, hz, 0.30);
     }
-    let (y1, r1) = (h + 4.05, Roof { w: g.low, over: g.over, yb: h + 4.05, rise: 5.0, lift: g.lift, ridge: g.low[0] * 0.55, gable: false, keep: 0.50 });
+    let (y1, r1) = (h + 4.05, Roof { w: g.low, over: g.over, yb: h + 4.05, rise: 5.0, lift: g.lift, ridge: g.low[0] * 0.55, gable: false, keep: 0.50, ..Roof::default() });
     storey(s, f, g.low, h - 0.2, y1, g.n[0], g.n[1], Fill::Board, 0.8);
     r1.build(s, f, 0.8);
     let y2 = y1 + 5.35;
-    let r2 = Roof { w: g.up, over: g.over + 0.45, yb: y2, rise: 5.1, lift: g.lift + 0.15, ridge: (g.up[0] + g.over) * 0.55, gable: false, keep: 1.0 };
+    let r2 = Roof { w: g.up, over: g.over + 0.45, yb: y2, rise: 5.1, lift: g.lift + 0.15, ridge: (g.up[0] + g.over) * 0.55, gable: false, keep: 1.0, ..Roof::default() };
     storey(s, f, g.up, y1 + 0.3, y2, g.n[0], g.n[1], Fill::Board, 0.8);
     r2.build(s, f, 0.8);
 }
@@ -539,10 +581,10 @@ pub fn hall(s: &mut Shape, f: &Frame, hx: f32, hz: f32) {
     }
     let y = 3.0;
     storey(s, f, [bx, bz], y, y + 6.6, 5, 5, Fill::Lattice, 0.5);
-    Roof { w: [bx, bz], over: 3.4, yb: y + 6.6, rise: 9.0, lift: 1.5, ridge: bx * 0.6, gable: false, keep: 0.42 }.build(s, f, 0.5);
+    Roof { w: [bx, bz], over: 3.4, yb: y + 6.6, rise: 9.0, lift: 1.5, ridge: bx * 0.6, gable: false, keep: 0.42, ..Roof::default() }.build(s, f, 0.5);
     let (ux, uz) = (bx * 0.76, bz * 0.68);
     storey(s, f, [ux, uz], y + 7.4, y + 13.4, 5, 5, Fill::Lattice, 0.5);
-    Roof { w: [ux, uz], over: 3.6, yb: y + 13.4, rise: 7.6, lift: 1.55, ridge: ux * 0.86, gable: true, keep: 1.0 }.build(s, f, 0.5);
+    Roof { w: [ux, uz], over: 3.6, yb: y + 13.4, rise: 7.6, lift: 1.55, ridge: ux * 0.86, gable: true, keep: 1.0, ..Roof::default() }.build(s, f, 0.5);
 }
 /// 돌난간 한 줄: 여덟모 돌대와 동자기둥
 fn rail(s: &mut Shape, at: &dyn Fn(f32, f32) -> V3, d: V2, a: f32, b: f32, y: f32) {
@@ -564,12 +606,12 @@ fn rail(s: &mut Shape, at: &dyn Fn(f32, f32) -> V3, d: V2, a: f32, b: f32, y: f3
     }
 }
 /// 근정전 앞마당: 거친 박석을 깔고 가운데로 삼도를, 양옆으로 품계석을 세웠다. y는 땅 높이, at은 (가로, 앞으로)를 타일 좌표로
-pub fn court(m: &mut MeshBuf, f: &Frame, at: &dyn Fn(f32, f32) -> Option<V3>) {
+pub fn court(m: &mut MeshBuf, f: &Frame, z0: f32, long: f32, at: &dyn Fn(f32, f32) -> Option<V3>) {
     let mut g = Pen { m, sky: 1.0, flood: 0.0 };
     let c = Skin(52.0, OLD, Lay::Flat(0.0));
     let way = Skin(17.0, CARVED, Lay::Flat(0.0));
-    let (n, z0) = (22, 34.0);
-    for j in 0..20 {
+    let n = 22;
+    for j in 0..(long / 3.0) as i32 {
         for i in 0..n {
             let (x, z) = (i as f32 * 3.0 - 33.0, z0 + j as f32 * 3.0);
             let q = |a: f32, b: f32, h: f32| at(a, b).map(|p| [p[0], p[1] + h, p[2]]);
@@ -588,8 +630,8 @@ pub fn court(m: &mut MeshBuf, f: &Frame, at: &dyn Fn(f32, f32) -> Option<V3>) {
     }
     let k = rock(CARVED.map(|v| v * 0.8));
     for q in [-1.0f32, 1.0] {
-        for i in 0..12 {
-            if let Some(p) = at(q * 6.6, 42.0 + i as f32 * 3.6) {
+        for i in 0..12.min(((long - 10.0) / 3.6) as i32) {
+            if let Some(p) = at(q * 6.6, z0 + 8.0 + i as f32 * 3.6) {
                 g.bar(p, f.d, 0.30, 0.26, 0.22, k, k, k);
                 g.bar([p[0], p[1] + 0.22, p[2]], f.d, 0.19, 0.12, 0.74, k, k, k);
             }
@@ -678,7 +720,7 @@ pub fn pavilion() -> Shape {
     g.bar([0.0, 4.75, 0.0], x, 3.9, 3.9, 0.1, under, under, under);
     // 창방 위의 공포와 사모지붕
     storey(&mut s, &f, [4.0, 4.0], 1.0, 5.75, 3, 3, Fill::Open, 0.45);
-    let r = Roof { w: [4.0, 4.0], over: 3.15, yb: 5.75, rise: 4.0, lift: 1.35, ridge: 0.01, gable: false, keep: 1.0 };
+    let r = Roof { w: [4.0, 4.0], over: 3.15, yb: 5.75, rise: 4.0, lift: 1.35, ridge: 0.01, gable: false, keep: 1.0, ..Roof::default() };
     r.build(&mut s, &f, 0.45);
     let from = s.mono.pos.len();
     lathe(&mut s.mono, [0.0, r.top() - 0.1, 0.0], &[(0.42, 0.0), (0.42, 0.3), (0.22, 0.4), (0.38, 0.7), (0.20, 1.0), (0.26, 1.2), (0.10, 1.4), (0.14, 1.6), (0.01, 2.0)], 16, [TILE_D[0], TILE_D[1], TILE_D[2], 0.2]);
@@ -738,4 +780,565 @@ fn stone(s: &mut Shape, f: &Frame, hx: f32, hz: f32, h: f32, arches: &[(f32, f32
     }
     face(&mut s.mono, [f.p(-hx, -hz, h), f.p(hx, -hz, h), f.p(hx, hz, h), f.p(-hx, hz, h)], [0.0, 1.0, 0.0], [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]], c);
     done(&mut s.mono, 1.0);
+}
+
+// ------------------------------------------------------------------ 여러 전각
+
+/// 전각 한 채의 짜임 (assets/world/halls.json, tools/32_halls.py). 치수는 m
+#[derive(serde::Deserialize, Clone, Debug)]
+pub struct Jeon {
+    /// 가로축. right(d)가 앞
+    pub d: V2,
+    /// 기둥 줄의 반너비와 반깊이
+    pub w: V2,
+    /// 정면과 측면의 칸 수
+    pub n: [i32; 2],
+    pub floors: i32,
+    /// woo 우진각, pal 팔작, mat 맞배, sam 사모
+    pub roof: String,
+    /// lattice 창호, door 드나드는 문, shrine 앞이 트인 신전, tower 누각, gate 돌문 위의 문루
+    pub fill: String,
+    pub tiers: i32,
+    /// 바닥에서 공포 꼭대기까지
+    pub h: f32,
+    pub over: f32,
+    pub rise: f32,
+    /// 층마다 처마를 두지 않고 기둥이 이어진 두 층
+    pub same: bool,
+    pub tile: u8,
+    /// 0 단청, 1 붉은 칠만 한 종묘, 2 칠하지 않은 나무
+    pub plain: u8,
+    pub flat: bool,
+    /// 월대: 반너비, 뒤 끝, 앞 끝, 높이
+    pub deck: Vec<[f32; 4]>,
+    /// 품계석이 선 앞마당: 시작과 길이
+    pub court: V2,
+    /// 돌문: 반너비, 반깊이, 높이
+    pub stone: [f32; 3],
+    pub solid: bool,
+    /// 양옆의 낮은 채: 칸 수
+    pub wings: i32,
+    pub sign: String,
+}
+/// 돌계단 한 단의 높이와 너비
+const RISER: f32 = 0.19;
+const TREAD: f32 = 0.33;
+impl Jeon {
+    pub fn frame(&self) -> Frame {
+        Frame { d: self.d, r: right(self.d) }
+    }
+    /// 월대를 다 오른 높이
+    fn top(&self) -> f32 {
+        self.deck.iter().map(|d| d[3]).sum()
+    }
+    /// 마루 높이
+    fn floor(&self) -> f32 {
+        if self.stone[2] > 0.0 { self.stone[2] } else { self.top() + if self.fill == "door" { 0.28 } else { 0.45 } }
+    }
+    fn plinth(&self) -> V2 {
+        let k = (self.over - 0.7).clamp(0.7, 1.5);
+        [self.w[0] + k, self.w[1] + k]
+    }
+    fn upper(&self) -> V2 {
+        if self.same { self.w } else if self.roof == "woo" { [self.w[0] - 1.35, self.w[1] - 1.0] } else { [self.w[0] * 0.80, self.w[1] * 0.72] }
+    }
+    fn rise(&self) -> f32 {
+        if self.rise > 0.0 { self.rise } else { ((self.w[1] + self.over) * 0.70).clamp(2.6, 7.6) }
+    }
+    /// 누각의 마루 높이
+    fn loft(&self) -> f32 {
+        if self.fill == "tower" { 5.0 } else { 0.0 }
+    }
+    /// 맨 위 지붕을 받치는 높이와 그 층의 기둥 줄
+    fn head(&self) -> (f32, V2) {
+        let y = self.floor() + self.loft() + self.h;
+        if self.floors < 2 { (y, self.w) } else if self.same { (y + self.h * 0.86, self.w) } else { (y + self.gap() + self.h * 0.66, self.upper()) }
+    }
+    /// 아래층 지붕 위로 위층 벽이 드러나기까지
+    fn gap(&self) -> f32 {
+        (self.w[1] - self.upper()[1]) * 0.55 + 0.4
+    }
+    /// 현판: 앞으로 나온 거리와 가운데 높이, 글자 크기
+    pub fn board(&self) -> (f32, f32, f32) {
+        let (y, w) = self.head();
+        let e = if self.w[1] > 5.5 || self.floors > 1 { 0.62 } else { 0.48 };
+        let low = if self.tiers > 2 { 1.05 + 0.25 * (self.tiers - 3) as f32 } else { 0.62 };
+        (w[1] + if self.tiers > 2 { 0.95 } else { 0.42 }, y - low - e * 0.8, e)
+    }
+    /// 전각이 차지하는 자리(반너비, 뒤, 앞): 처마와 월대를 아우른다
+    pub fn seat(&self) -> [f32; 3] {
+        let (a, b) = (self.w[0] + self.over, self.w[1] + self.over);
+        self.deck.iter().fold([a.max(self.stone[0]), -b, b], |s, d| [s[0].max(d[0]), s[1].min(d[1]), s[2].max(d[2])])
+    }
+    fn paint(&self) -> (C3, C3, C3) {
+        match self.plain {
+            1 => ([0.185, 0.040, 0.022], [0.185, 0.040, 0.022], [0.030, 0.085, 0.060]),
+            2 => ([0.150, 0.086, 0.046], [0.135, 0.076, 0.040], [0.135, 0.076, 0.040]),
+            _ => (WOOD, WOOD, LEAF),
+        }
+    }
+}
+
+/// 월대의 계단: (가운데, 반너비, 앞 끝, 단 수)
+fn flights(j: &Jeon) -> Vec<(f32, f32, f32, i32, f32)> {
+    let mut v = vec![];
+    let mut y = 0.0;
+    for d in &j.deck {
+        let n = (d[3] / RISER).round().max(1.0) as i32;
+        v.push((0.0, 2.6f32.min(d[0] * 0.24), d[2], n, y));
+        if d[0] > 16.0 && j.fill != "shrine" {
+            v.extend([-0.62f32, 0.62].map(|k| (k * d[0], 1.3, d[2], n, y)));
+        }
+        if j.fill == "shrine" {
+            v.extend([-0.55f32, 0.55].map(|k| (k * d[0], 1.6, d[2], n, y)));
+        }
+        y += d[3];
+    }
+    v
+}
+
+/// 익공을 얹은 간단한 한 층: 기둥, 창방, 익공, 도리
+#[allow(clippy::too_many_arguments)]
+fn low(s: &mut Shape, f: &Frame, x: [f32; 2], hz: f32, y0: f32, yb: f32, nx: i32, nz: i32, j: &Jeon, fill: &str, flood: f32) {
+    let (post_c, wall_c, trim) = j.paint();
+    let mut g = Pen { m: &mut s.mono, sky: 0.6, flood };
+    let (r, yp) = (0.19f32.max((yb - y0) * 0.042), yb - 0.62);
+    let yc = yp - 0.34;
+    let col = |i: i32| lerp(x[0], x[1], i as f32 / nx as f32);
+    let row = |k: i32| lerp(-hz, hz, k as f32 / nz as f32);
+    let open = fill == "tower" || fill == "door";
+    for i in 0..=nx {
+        for k in 0..=nz {
+            if i > 0 && i < nx && k > 0 && k < nz && !open {
+                continue;
+            }
+            let at = |y: f32| f.p(col(i), row(k), y);
+            g.tube(at(y0), at(yc), r, r * 0.95, 14, post(post_c), None);
+            g.tube(at(yc), at(yp), r * 0.95, r * 0.95, 14, post(trim), None);
+            // 주춧돌
+            g.bar(at(y0 - 0.02), f.d, r + 0.16, r + 0.16, 0.10, rock(CARVED), rock(CARVED), rock(CARVED));
+        }
+    }
+    let (cx, hx) = ((x[0] + x[1]) * 0.5, (x[1] - x[0]) * 0.5);
+    for k in [-1.0f32, 1.0] {
+        for end in [false, true] {
+            let at = |a: f32, d: f32, y: f32| if end { f.p(cx + k * (hx + d), a, y) } else { f.p(cx + a, k * (hz + d), y) };
+            let (dir, h, n) = if end { (f.r, hz, nz) } else { (f.d, hx, nx) };
+            let e = |i: i32| lerp(-h, h, i as f32 / n as f32);
+            for i in 0..n {
+                // 창방과 그 위의 도리. 단청을 하지 않은 집은 나무 그대로다
+                if j.plain == 0 {
+                    g.beam(&|a| at(a, 0.0, yc), dir, e(i), e(i + 1), 0.11, 0.34);
+                    g.beam(&|a| at(a, 0.34, yb - 0.30), dir, e(i) - 0.05, e(i + 1) + 0.05, 0.11, 0.24);
+                } else {
+                    let c = wood(trim);
+                    g.bar(at((e(i) + e(i + 1)) * 0.5, 0.0, yc), dir, (e(i + 1) - e(i)) * 0.5, 0.11, 0.34, c, c, c);
+                    g.bar(at((e(i) + e(i + 1)) * 0.5, 0.34, yb - 0.30), dir, (e(i + 1) - e(i)) * 0.5 + 0.05, 0.11, 0.24, c, c, c);
+                }
+                // 창방 위의 화반: 칸 가운데를 받친다
+                let m = (e(i) + e(i + 1)) * 0.5;
+                let q = if j.plain == 0 { cell(5) } else { wood(trim) };
+                g.bar(at(m, 0.0, yp), dir, 0.30, 0.07, 0.34, q, q, q);
+            }
+            // 익공: 기둥마다 앞으로 뻗은 초가지 무늬 부재
+            for i in 0..=n {
+                let (a, b) = if j.plain == 0 { (row_(1, 0.05, 0.45), cell(3)) } else { (wood(trim), wood(trim)) };
+                g.bar(at(e(i), 0.26, yp - 0.04), dir, 0.065, 0.34, 0.20, b, a, b);
+                g.bar(at(e(i), 0.18, yp + 0.18), dir, 0.065, 0.26, 0.18, b, a, b);
+            }
+            let c = if j.plain == 0 { wood(RED) } else { Skin(43.0, [0.50, 0.485, 0.45], Lay::Flat(0.0)) };
+            g.bar(at(0.0, -0.02, yp), dir, h, 0.045, yb - yp, c, c, c);
+        }
+    }
+    // 벽과 문
+    g.sky = 0.5;
+    match fill {
+        "lattice" => {
+            let k = Skin(48.0, if j.plain == 2 { [0.135, 0.085, 0.050] } else { [0.042, 0.150, 0.082] }, Lay::Flat(0.0));
+            g.bar(f.p(cx, 0.0, y0), f.d, hx - 0.08, hz - 0.08, yc - y0, k, k, k);
+            // 머름: 창호 밑의 낮은 나무 벽, 옆면은 회벽
+            for q in [-1.0f32, 1.0] {
+                g.bar(f.p(cx, q * (hz - 0.07), y0), f.d, hx, 0.06, 0.46, wood(wall_c), wood(wall_c), wood(wall_c));
+                let lime = Skin(43.0, [0.52, 0.505, 0.47], Lay::Flat(0.0));
+                g.bar(f.p(cx + q * (hx - 0.06), 0.0, y0), f.r, hz - 0.1, 0.06, yc - y0, lime, lime, lime);
+                for k in 1..3 {
+                    g.bar(f.p(cx + q * (hx - 0.02), 0.0, y0 + (yc - y0) * k as f32 / 3.0), f.r, hz, 0.06, 0.13, wood(wall_c), wood(wall_c), wood(wall_c));
+                }
+            }
+        }
+        "shrine" => {
+            // 앞 한 칸은 트인 툇간, 그 뒤로 붉은 널문이 끝없이 이어지고 옆과 뒤는 전돌 벽이다
+            let z = row(nz - 1);
+            let brick = Skin(42.0, [0.205, 0.165, 0.140], Lay::Flat(0.0));
+            g.bar(f.p(cx, (z - hz) * 0.5 - 0.02, y0), f.d, hx - 0.05, (z + hz) * 0.5, yp - y0, brick, brick, brick);
+            for q in [-1.0f32, 1.0] {
+                g.bar(f.p(cx + q * (hx - 0.03), -0.1, y0), f.r, hz - 0.25, 0.16, yp - y0, brick, brick, brick);
+            }
+            for i in 0..nx {
+                let (a, b) = (col(i), col(i + 1));
+                let (m, h) = ((a + b) * 0.5, (b - a) * 0.5);
+                let door = Skin(41.0, [0.205, 0.040, 0.022], Lay::Flat(0.0));
+                for q in [-1.0f32, 1.0] {
+                    g.bar(f.p(m + q * h * 0.46, z + 0.05, y0 + 0.30), f.d, h * 0.43, 0.05, yc - y0 - 1.0, door, door, door);
+                }
+                let c = wood(post_c);
+                g.bar(f.p(m, z + 0.06, y0), f.d, h, 0.10, 0.30, c, c, c);
+                g.bar(f.p(m, z + 0.06, yc - 0.70), f.d, h, 0.10, 0.16, c, c, c);
+                g.bar(f.p(m, z + 0.05, yc - 0.54), f.d, h, 0.05, yp - yc + 0.54, c, c, c);
+                g.bar(f.p(a, z + 0.07, y0), f.d, 0.11, 0.12, yp - y0, c, c, c);
+            }
+        }
+        _ => {}
+    }
+}
+fn row_(i: i32, a: f32, b: f32) -> Skin {
+    row(i, a, b)
+}
+/// 드나드는 문의 문짝: 기둥 한가운데 줄에 붉은 널문을 달고 위에 홍살을 꽂는다. 가운데 칸은 활짝 연다
+fn doors(s: &mut Shape, f: &Frame, w: V2, y0: f32, yt: f32, n: i32, j: &Jeon) {
+    let (c, _, _) = j.paint();
+    let mut g = Pen { m: &mut s.mono, sky: 0.5, flood: 0.4 };
+    let door = Skin(41.0, if j.plain == 2 { [0.16, 0.09, 0.05] } else { [0.25, 0.046, 0.026] }, Lay::Flat(0.0));
+    let (iron, k) = (Skin(0.0, IRON, Lay::Flat(0.0)), wood(c));
+    let top = yt - 0.95;
+    for i in 0..=n {
+        let a = lerp(-w[0], w[0], i as f32 / n as f32);
+        g.bar(f.p(a, 0.0, y0), f.d, 0.17, 0.17, yt - y0, post(c), post(c), post(c));
+    }
+    for i in 0..n {
+        let (a, b) = (lerp(-w[0], w[0], i as f32 / n as f32), lerp(-w[0], w[0], (i + 1) as f32 / n as f32));
+        let (m, h) = ((a + b) * 0.5, (b - a) * 0.5 - 0.17);
+        g.bar(f.p(m, 0.0, y0), f.d, h, 0.09, 0.16, k, k, k);
+        g.bar(f.p(m, 0.0, top), f.d, h, 0.09, 0.20, k, k, k);
+        // 홍살
+        let q = (h * 2.0 / 0.16) as i32;
+        for t in 1..q {
+            g.bar(f.p(m - h + 2.0 * h * t as f32 / q as f32, 0.0, top + 0.2), f.d, 0.022, 0.022, yt - top - 0.2, k, k, k);
+        }
+        let open = i == n / 2 || (n > 3 && (i - n / 2).abs() < 2);
+        for e in [-1.0f32, 1.0] {
+            let (p, d) = if open { (f.p(m + e * (h - 0.06), -h * 0.5, y0 + 0.16), f.r) } else { (f.p(m + e * h * 0.5, -0.03, y0 + 0.16), f.d) };
+            g.bar(p, d, h * 0.49, 0.045, top - y0 - 0.18, door, door, door);
+            for t in 0..4 {
+                let y = y0 + 0.42 + t as f32 * (top - y0 - 0.95) / 3.0;
+                let q = if open { f.p(m + e * (h - 0.115), -h * 0.5, y) } else { f.p(m + e * h * 0.5, 0.022, y) };
+                g.bar(q, d, h * 0.47, 0.012, 0.075, iron, iron, iron);
+            }
+        }
+    }
+    // 옆면은 널벽으로 막는다
+    for q in [-1.0f32, 1.0] {
+        let b = Skin(45.0, if j.plain == 2 { [0.13, 0.075, 0.04] } else { DARK }, Lay::Flat(0.0));
+        g.bar(f.p(q * (w[0] - 0.02), 0.0, y0), f.r, w[1] - 0.1, 0.06, yt - y0, b, b, b);
+    }
+}
+
+/// 전각 한 채. near=false면 멀리서 볼 얼개만 짓는다
+pub fn jeon(j: &Jeon, near: bool) -> Shape {
+    let mut s = Shape::default();
+    let f = j.frame();
+    let flood = if j.sign.is_empty() && j.plain == 0 { 0.25 } else { 0.45 };
+    // 월대
+    let mut y = 0.0;
+    for [w, z0, z1, h] in j.deck.iter().copied() {
+        let (mid, l) = ((z0 + z1) * 0.5, (z1 - z0) * 0.5);
+        let mut g = Pen { m: &mut s.mono, sky: 1.0, flood: 0.2 };
+        let c = Skin(19.0, if j.fill == "shrine" { OLD } else { PALE.map(|v| v * 0.92) }, Lay::Flat(-2.4));
+        let top = if j.fill == "shrine" { Skin(52.0, OLD.map(|v| v * 0.92), Lay::Flat(0.0)) } else { Skin(17.0, CARVED.map(|v| v * 0.94), Lay::Flat(0.0)) };
+        g.bar(f.p(0.0, mid, y - 2.4), f.d, w, l, h + 2.4 - 0.14, c, c, top);
+        let k = rock(CARVED);
+        g.bar(f.p(0.0, mid, y + h - 0.14), f.d, w - 0.55, l - 0.55, 0.138, k, k, top);
+        for (at, d, e) in [(f.p(0.0, z1 - 0.24, y + h - 0.14), f.d, w + 0.08), (f.p(0.0, z0 + 0.24, y + h - 0.14), f.d, w + 0.08), (f.p(w - 0.24, mid, y + h - 0.14), f.r, l), (f.p(0.24 - w, mid, y + h - 0.14), f.r, l)] {
+            g.bar(at, d, e, 0.33, 0.14, k, k, k);
+        }
+        // 가운데의 신로와 어로
+        if j.fill == "shrine" && w > 40.0 {
+            g.bar(f.p(0.0, (z1 + j.w[1]) * 0.5, y + h - 0.02), f.d, 1.5, (z1 - j.w[1]) * 0.5 - 0.6, 0.09, k, k, Skin(42.0, [0.20, 0.19, 0.18], Lay::Flat(0.0)));
+        }
+        y += h;
+    }
+    for (x, half, z, n, y) in flights(j) {
+        let mut g = Pen { m: &mut s.mono, sky: 1.0, flood: 0.2 };
+        let k = rock(CARVED);
+        for i in 0..n {
+            g.bar(f.p(x, z + (i as f32 + 0.5) * TREAD, y - 0.8), f.d, half, TREAD * 0.5 + 0.01, 0.8 + RISER * (n - i) as f32 - RISER, k, k, k);
+        }
+        let run = n as f32 * TREAD;
+        for q in [-1.0f32, 1.0] {
+            // 소맷돌
+            for i in 0..3 {
+                g.bar(f.p(x + q * (half + 0.18), z + run * (i as f32 + 0.5) / 3.0, y - 0.6), f.r, run / 6.0 + 0.02, 0.17, 0.6 + RISER * n as f32 * (1.0 - (i as f32 + 0.35) / 3.0) + 0.10, k, k, k);
+            }
+        }
+    }
+    let y0 = j.floor();
+    let mut fine = j.fill.as_str();
+    if j.stone[2] > 0.0 {
+        let [hx, hz, h] = j.stone;
+        let holes: Vec<(f32, f32, f32)> = if j.solid { vec![] } else { vec![(0.0, 1.95, 4.6)] };
+        stone(&mut s, &f, hx, hz, h, &holes, PALE.map(|v| v * 0.90), 19.0);
+        let mut g = Pen { m: &mut s.mono, sky: 0.95, flood: 0.4 };
+        let (brick, tile) = (Skin(42.0, [0.085, 0.082, 0.080], Lay::Flat(0.0)), Skin(44.0, TILE_D, Lay::Flat(0.0)));
+        for k in [-1.0f32, 1.0] {
+            for (at, d, half) in [(f.p(0.0, k * (hz - 0.28), h), f.d, hx), (f.p(k * (hx - 0.28), 0.0, h), f.r, hz - 0.56)] {
+                g.bar(at, d, half, 0.26, 0.90, brick, brick, brick);
+                g.bar([at[0], at[1] + 0.90, at[2]], d, half + 0.05, 0.34, 0.13, tile, tile, tile);
+            }
+            for (x, w, t) in &holes {
+                let door = Skin(41.0, [0.25, 0.046, 0.026], Lay::Flat(0.0));
+                g.bar(f.p(x + k * (w - 0.10), -hz * 0.25, 0.05), f.r, w * 0.92, 0.07, t - w * 0.75, door, door, door);
+            }
+        }
+        fine = "lattice";
+    } else {
+        // 기단
+        let [a, b] = j.plinth();
+        let mut g = Pen { m: &mut s.mono, sky: 0.8, flood: 0.3 };
+        let (c, k) = (Skin(19.0, PALE.map(|v| v * 0.92), Lay::Flat(0.0)), rock(CARVED));
+        let t = j.top();
+        g.bar(f.p(0.0, 0.0, t - 1.2), f.d, a, b, 1.2 + y0 - t, c, c, Skin(17.0, CARVED.map(|v| v * 0.9), Lay::Flat(0.0)));
+        for i in 0..2 {
+            g.bar(f.p(0.0, b + 0.16 + i as f32 * 0.32, t - 0.8), f.d, 1.9, 0.17, 0.8 + (y0 - t) * (2 - i) as f32 / 3.0, k, k, k);
+        }
+    }
+    let (yt, wt) = j.head();
+    let yb = y0 + j.loft() + j.h;
+    let red = |g: &mut Pen, x: [f32; 2], w: f32, a: f32, b: f32| {
+        let (c, t) = (Skin(40.0, j.paint().1, Lay::Flat(0.0)), Skin(40.0, j.paint().2, Lay::Flat(0.0)));
+        let m = (x[0] + x[1]) * 0.5;
+        g.bar(f.p(m, 0.0, a), f.d, (x[1] - x[0]) * 0.5, w, (b - a) * 0.62, c, c, c);
+        g.bar(f.p(m, 0.0, a + (b - a) * 0.62), f.d, (x[1] - x[0]) * 0.5, w, (b - a) * 0.38, t, t, t);
+    };
+    // 처마를 받치는 몸체
+    let body = |s: &mut Shape, w: V2, x: [f32; 2], a: f32, b: f32, fill: &str| {
+        if !near {
+            let mut g = Pen { m: &mut s.mono, sky: 0.5, flood };
+            return red(&mut g, x, w[1], a, b);
+        }
+        let nx = (j.n[0] as f32 * (x[1] - x[0]) / (2.0 * j.w[0])).round().max(1.0) as i32;
+        if j.tiers > 2 {
+            let k = match fill { "door" => Fill::Open, "board" => Fill::Board, _ => Fill::Lattice };
+            tall(s, &f, w, a, b, nx, j.n[1], k, flood, j.tiers);
+        } else {
+            low(s, &f, x, w[1], a, b, nx, j.n[1], j, fill, flood);
+        }
+        if fill == "door" {
+            let e = b - if j.tiers > 2 { 1.95 - 0.36 * (4 - j.tiers) as f32 + 0.74 } else { 0.96 };
+            doors(s, &f, w, a, e, nx, j);
+        }
+    };
+    let all = [-j.w[0], j.w[0]];
+    let roof = |w: V2, yb: f32, keep: f32, rise: f32| Roof {
+        w,
+        over: j.over,
+        yb,
+        rise,
+        lift: (j.over * 0.40).min(1.35) * if j.roof == "mat" { 0.35 } else { 1.0 },
+        ridge: match j.roof.as_str() { "sam" => 0.0, "woo" => (w[0] - w[1] * 0.35).max(1.0), _ => w[0] * if j.floors > 1 { 0.88 } else { 0.94 } },
+        gable: (j.roof == "pal" && keep > 0.99) || j.roof == "mat",
+        keep,
+        mat: j.roof == "mat",
+        blue: j.tile == 1,
+        flat: j.flat,
+    };
+    if fine == "tower" {
+        // 경회루: 아래층은 모난 바깥 기둥과 둥근 안 기둥, 위층은 트인 마루
+        let mut g = Pen { m: &mut s.mono, sky: 0.7, flood: 0.5 };
+        let (k, up) = (rock(PALE), y0 + j.loft());
+        for i in 0..=j.n[0] {
+            for t in 0..=j.n[1] {
+                let (a, b) = (lerp(-j.w[0], j.w[0], i as f32 / j.n[0] as f32), lerp(-j.w[1], j.w[1], t as f32 / j.n[1] as f32));
+                if i == 0 || t == 0 || i == j.n[0] || t == j.n[1] {
+                    g.stick(f.p(a, b, y0), f.p(a, b, up - 0.5), 0.44, 0.36, k, k, k);
+                } else {
+                    g.tube(f.p(a, b, y0), f.p(a, b, up - 0.5), 0.42, 0.36, 14, k, None);
+                }
+            }
+        }
+        let (c, t) = (wood(RED), Skin(45.0, LEAF, Lay::Flat(0.0)));
+        g.bar(f.p(0.0, 0.0, up - 0.5), f.d, j.w[0] + 0.5, j.w[1] + 0.5, 0.42, c, c, t);
+        g.bar(f.p(0.0, 0.0, up - 0.08), f.d, j.w[0] + 0.95, j.w[1] + 0.95, 0.10, c, c, Skin(45.0, [0.22, 0.13, 0.07], Lay::Flat(0.0)));
+        // 계자난간
+        for q in [-1.0f32, 1.0] {
+            for (d, h, o, end) in [(f.d, j.w[0] + 0.85, j.w[1] + 0.85, false), (f.r, j.w[1] + 0.85, j.w[0] + 0.85, true)] {
+                let at = |a: f32, y: f32| if end { f.p(q * o, a, y) } else { f.p(a, q * o, y) };
+                g.bar(at(0.0, up + 0.02), d, h, 0.04, 0.34, wood(LEAF), wood(LEAF), wood(LEAF));
+                g.bar(at(0.0, up + 0.82), d, h + 0.1, 0.05, 0.09, wood(RED), wood(RED), wood(RED));
+                let n = (h * 2.0 / 0.9) as i32;
+                for i in 0..=if near { n } else { 0 } {
+                    g.bar(at(lerp(-h, h, i as f32 / n as f32), up), d, 0.045, 0.05, 0.86, wood(LEAF), wood(LEAF), wood(LEAF));
+                }
+            }
+        }
+        if near {
+            body(&mut s, j.w, all, up, yb, "tower");
+        } else {
+            let mut g = Pen { m: &mut s.mono, sky: 0.5, flood };
+            let c = wood(WOOD);
+            for i in 0..=j.n[0] {
+                for q in [-1.0f32, 1.0] {
+                    g.bar(f.p(lerp(-j.w[0], j.w[0], i as f32 / j.n[0] as f32), q * j.w[1], up), f.d, 0.2, 0.2, j.h, c, c, c);
+                }
+            }
+            red(&mut g, all, j.w[1], yb - 1.0, yb);
+        }
+    } else if j.wings > 0 {
+        // 가운데 높은 채와 양옆의 낮은 채
+        let x = j.w[0] * (1.0 - 2.0 * j.wings as f32 / j.n[0] as f32);
+        body(&mut s, j.w, [-x, x], y0, yb, fine);
+        roof([x, j.w[1]], yb, 1.0, j.rise()).build2(&mut s, &f, flood, near);
+        for q in [-1.0f32, 1.0] {
+            let (a, b) = if q < 0.0 { (-j.w[0], -x) } else { (x, j.w[0]) };
+            let w = [j.w[0], j.w[1] * 0.86];
+            body(&mut s, w, [a, b], y0, yb - 1.05, fine);
+            let g = Frame { d: f.d, r: f.r };
+            let mut t = Shape::default();
+            let mut r = roof([(b - a) * 0.5 - 0.6, w[1]], yb - 1.05, 1.0, j.rise() * 0.86);
+            r.over = j.over * 0.9;
+            r.build2(&mut t, &g, flood, near);
+            let o = f.p((a + b) * 0.5 + q * 0.7, 0.0, 0.0);
+            s.solid.append(&t.solid.moved(o));
+            s.mono.append(&t.mono.moved(o));
+        }
+        return s;
+    } else {
+        body(&mut s, j.w, all, y0, if j.same { yt } else { yb }, if j.stone[2] > 0.0 { "board" } else { fine });
+    }
+    if j.floors > 1 && !j.same {
+        roof(j.w, yb, ((j.w[1] - wt[1] + j.over + 0.4) / (j.w[1] + j.over)).min(0.62), j.rise() * 1.02).build2(&mut s, &f, flood, near);
+        body(&mut s, wt, [-wt[0], wt[0]], yb + j.gap() * 0.4, yt, if j.plain == 0 && j.fill == "door" { "board" } else { "lattice" });
+    }
+    if j.same && near {
+        // 두 층이 이어진 다락: 층 사이의 마루 끝과 난간
+        let mut g = Pen { m: &mut s.mono, sky: 0.7, flood };
+        let c = wood(j.paint().1);
+        g.bar(f.p(0.0, 0.0, yb - 0.1), f.d, j.w[0] + 0.55, j.w[1] + 0.55, 0.16, c, c, c);
+        for q in [-1.0f32, 1.0] {
+            g.bar(f.p(0.0, q * (j.w[1] + 0.5), yb + 0.72), f.d, j.w[0] + 0.5, 0.04, 0.07, c, c, c);
+            g.bar(f.p(q * (j.w[0] + 0.5), 0.0, yb + 0.72), f.r, j.w[1] + 0.5, 0.04, 0.07, c, c, c);
+        }
+    }
+    roof(wt, yt, 1.0, j.rise()).build2(&mut s, &f, flood, near);
+    s
+}
+impl Roof {
+    fn build2(&self, s: &mut Shape, f: &Frame, flood: f32, near: bool) {
+        if near { self.build(s, f, flood) } else { self.rough(s, f, flood) }
+    }
+    /// 멀리서 볼 지붕: 휜 면과 흰 마루만
+    fn rough(&self, s: &mut Shape, f: &Frame, flood: f32) {
+        let hz = self.half()[1];
+        let seed = if self.blue { 251 } else { 110 };
+        let put = |p: V3| f.p(p[0], p[2], p[1]);
+        let (t0, tg) = (1.0 - self.keep, self.tg());
+        let tile = code(K_HAN, 3, seed, 120.0, 1.0);
+        for k in [-1.0f32, 1.0] {
+            for end in [false, true].into_iter().filter(|e| !(*e && self.mat)) {
+                let a = if end && self.gable { t0.max(TG) } else { t0 };
+                let t = |v: f32| lerp(a, 1.0, v);
+                let out = if end { f.dir(k * 0.5, 0.0, 1.0) } else { f.dir(0.0, k * 0.5, 1.0) };
+                let w = |t: f32| if end { t * hz } else { self.long(t) };
+                surf(&mut s.solid, 10, 4, |u, v| put(self.at(end, k, t(v), u * 2.0 - 1.0)), |u, v| [(u * 2.0 - 1.0) * w(t(v)), t(v) * hz * 1.13], |_, _| out, tile);
+                let mut g = Pen { m: &mut s.mono, sky: 0.6, flood };
+                let ti = (self.w[1] / hz).max(a);
+                let e = |u: f32, t: f32, d: f32| { let p = self.at(end, k, t, u * 2.0 - 1.0); put([p[0], p[1] - d, p[2]]) };
+                let side = if end { f.dir(k, 0.0, 0.0) } else { f.dir(0.0, k, 0.0) };
+                g.sheet(10, 1, |u, v| e(u, 1.0, 0.36 * v), |u, v| [u, v], side, wood(RED));
+                g.sheet(10, 1, |u, v| e(u, lerp(1.0, ti, v), 0.36), |u, v| [u, v], [0.0, -1.0, 0.0], wood(LEAF));
+            }
+            if self.gable && self.keep > 0.99 {
+                let x = k * (if self.mat { self.half()[0] } else { self.ridge } - 0.35);
+                let y = |t: f32| self.eave() + self.rise * drop(t);
+                let g = |z: f32, y: f32| f.p(x, z, y);
+                for q in [-1.0f32, 1.0] {
+                    for i in 0..3 {
+                        let (a, b) = (i as f32 / 3.0 * tg, (i + 1) as f32 / 3.0 * tg);
+                        face(&mut s.mono, [g(q * a * hz, y(tg)), g(q * b * hz, y(tg)), g(q * b * hz, y(b)), g(q * a * hz, y(a))], f.dir(k, 0.0, 0.0), [[0.0; 2]; 4], [0.19, 0.05, 0.03, flood]);
+                    }
+                }
+                s.mono.uv1.resize(s.mono.pos.len(), [40.0, 0.7]);
+            }
+            let mut g = Pen { m: &mut s.mono, sky: 1.0, flood: flood * 0.6 };
+            let lime = Skin(43.0, LIME, Lay::Flat(0.0));
+            for j in [-1.0f32, 1.0] {
+                let a = if self.gable { t0.max(TG) } else { t0 };
+                let c = |t: f32| { let p = self.at(false, k, t, j); put([p[0], p[1] + 0.2, p[2]]) };
+                for i in if self.mat { 0..0 } else { 0..3 } {
+                    let t = |i: i32| lerp(a, 0.985, i as f32 / 3.0);
+                    g.tube(c(t(i)), c(t(i + 1)), 0.28, 0.28, 5, lime, None);
+                }
+            }
+        }
+        if self.keep > 0.99 && self.ridge > 0.6 && !self.flat {
+            let len = if self.mat { self.half()[0] } else { self.ridge };
+            let mut g = Pen { m: &mut s.mono, sky: 1.0, flood: flood * 0.6 };
+            let lime = Skin(43.0, LIME, Lay::Flat(0.0));
+            g.bar(f.p(0.0, 0.0, self.top() - 0.15), f.d, len + 0.15, 0.25, 1.0, lime, lime, lime);
+        }
+    }
+}
+
+/// 전각의 충돌 상자: (바닥 윤곽, 아래, 위). 땅 높이가 0
+pub fn solids(j: &Jeon) -> Vec<(Vec<V2>, f32, f32)> {
+    let f = j.frame();
+    let bx = |a: f32, b: f32, hx: f32, hz: f32| {
+        [[-1.0f32, -1.0f32], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].iter().map(|k| { let p = f.p(a + k[0] * hx, b + k[1] * hz, 0.0); [p[0], p[2]] }).collect::<Vec<V2>>()
+    };
+    let mut v = vec![];
+    let mut y = 0.0;
+    for [w, z0, z1, h] in j.deck.iter().copied() {
+        y += h;
+        v.push((bx(0.0, (z0 + z1) * 0.5, w, (z1 - z0) * 0.5), -3.0, y));
+    }
+    for (x, half, z, n, y) in flights(j) {
+        v.extend((0..n - 1).map(|i| (bx(x, z + (i as f32 + 0.5) * TREAD, half, TREAD * 0.5), -3.0, y + RISER * (n - 1 - i) as f32)));
+    }
+    let (y0, (yt, wt)) = (j.floor(), j.head());
+    let yb = y0 + j.loft() + j.h;
+    if j.stone[2] > 0.0 {
+        let [hx, hz, h] = j.stone;
+        if j.solid {
+            v.push((bx(0.0, 0.0, hx, hz), -3.0, h + 0.9));
+        } else {
+            v.extend([-1.0f32, 1.0].map(|k| (bx(k * (hx + 1.95) * 0.5, 0.0, (hx - 1.95) * 0.5, hz), -3.0, h + 0.9)));
+            v.push((bx(0.0, 0.0, hx, hz), 4.4, h + 0.9));
+        }
+        v.push((bx(0.0, 0.0, j.w[0], j.w[1]), h, yb));
+    } else {
+        let [a, b] = j.plinth();
+        let t = j.top();
+        v.push((bx(0.0, 0.0, a, b), -3.0, y0));
+        v.push((bx(0.0, b + 0.3, 1.9, 0.33), -3.0, t + (y0 - t) * 0.5));
+        match j.fill.as_str() {
+            "door" => {
+                let n = j.n[0];
+                for i in 0..=n {
+                    let a = lerp(-j.w[0], j.w[0], i as f32 / n as f32);
+                    v.extend((0..=j.n[1]).map(|k| (bx(a, lerp(-j.w[1], j.w[1], k as f32 / j.n[1] as f32), 0.26, 0.26), y0, yb)));
+                    if i < n && !(i == n / 2 || (n > 3 && (i - n / 2).abs() < 2)) {
+                        let h = j.w[0] / n as f32;
+                        v.push((bx(a + h, 0.0, h, 0.12), y0, yb));
+                    }
+                }
+                v.extend([-1.0f32, 1.0].map(|k| (bx(k * j.w[0], 0.0, 0.1, j.w[1]), y0, yb)));
+            }
+            "shrine" => {
+                let z = lerp(-j.w[1], j.w[1], (j.n[1] - 1) as f32 / j.n[1] as f32);
+                v.push((bx(0.0, (z - j.w[1]) * 0.5, j.w[0], (z + j.w[1]) * 0.5 + 0.1), y0, yb));
+                v.extend((0..=j.n[0]).map(|i| (bx(lerp(-j.w[0], j.w[0], i as f32 / j.n[0] as f32), j.w[1], 0.24, 0.24), y0, yb)));
+            }
+            "tower" => {
+                for i in 0..=j.n[0] {
+                    v.extend((0..=j.n[1]).map(|k| (bx(lerp(-j.w[0], j.w[0], i as f32 / j.n[0] as f32), lerp(-j.w[1], j.w[1], k as f32 / j.n[1] as f32), 0.42, 0.42), y0, y0 + j.loft())));
+                }
+                v.push((bx(0.0, 0.0, j.w[0] + 0.9, j.w[1] + 0.9), y0 + j.loft() - 0.5, yb));
+            }
+            _ => v.push((bx(0.0, 0.0, j.w[0], j.w[1]), y0, yb)),
+        }
+    }
+    if j.floors > 1 {
+        v.push((bx(0.0, 0.0, wt[0], wt[1]), yb, yt));
+    }
+    v.push((bx(0.0, 0.0, (wt[0] + j.over) * 0.85, (wt[1] + j.over) * 0.62), yt, yt + j.rise() * 0.72));
+    v
 }

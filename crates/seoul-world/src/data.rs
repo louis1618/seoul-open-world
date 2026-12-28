@@ -1,5 +1,5 @@
 //! `assets/world` 자료 형식.
-use crate::util::{V2, add, sub, mul, len};
+use crate::util::{V2, add, dot, len, lerp, mul, right, sub};
 use flate2::read::ZlibDecoder;
 use serde::Deserialize;
 use std::{io::Read, path::Path};
@@ -27,6 +27,9 @@ pub struct Landmark {
     pub y: f32,
     pub z: f32,
     pub rect: Vec<V2>,
+    /// 궁궐과 절의 전각이면 그 짜임 (halls.json)
+    #[serde(default)]
+    pub hall: Option<crate::palace::Jeon>,
 }
 #[derive(Deserialize, Clone, Debug)]
 pub struct Place(pub String, pub String, pub f32, pub f32);
@@ -104,6 +107,10 @@ pub struct World {
     pub cover16: Vec<u8>,
     pub bridges: Vec<crate::landmarks::Bridge>,
     pub monuments: Vec<Monument>,
+    /// 학교·병원·공원 부지의 윤곽과, 타일마다 걸치는 것의 번호
+    campus: (Vec<Vec<V2>>, std::collections::HashMap<(i32, i32), Vec<u32>>),
+    /// 걸어 들어가는 큰 건물의 실내
+    pub malls: Vec<crate::mall::Mall>,
     pub brook: Option<crate::brook::Brook>,
     pub metro: std::sync::Arc<crate::metro::Metro>,
     index: Vec<(u32, u32)>,
@@ -125,6 +132,45 @@ pub struct Monument {
     /// 바닥 윤곽(월드 좌표), 아래와 위 높이(모형 바닥 기준)
     #[serde(default)]
     pub blocks: Vec<(Vec<V2>, f32, f32)>,
+    /// 이 점을 덮은 지도의 건물은 모형이 대신한다
+    #[serde(default)]
+    pub clear: Vec<V2>,
+    /// 땅을 파서 낸 길 (이화여대 ECC)
+    #[serde(default)]
+    pub valley: Option<Valley>,
+}
+/// a에서 b로 곧게 뻗은 파인 길: 반너비와 a에서 잰 거리마다의 바닥 높이
+#[derive(Clone, Debug, Deserialize)]
+pub struct Valley {
+    pub a: V2,
+    pub b: V2,
+    pub w: f32,
+    pub y: Vec<V2>,
+}
+impl Valley {
+    pub fn bed(&self, x: f32, z: f32) -> Option<f32> {
+        let d = sub(self.b, self.a);
+        let l = len(d);
+        let d = mul(d, 1.0 / l);
+        let q = sub([x, z], self.a);
+        let (s, u) = (dot(q, d), dot(q, right(d)));
+        if s < 0.0 || s > l || u.abs() > self.w {
+            return None;
+        }
+        let i = self.y.partition_point(|v| v[0] <= s).clamp(1, self.y.len() - 1);
+        let (p, q) = (self.y[i - 1], self.y[i]);
+        Some(lerp(p[1], q[1], ((s - p[0]) / (q[0] - p[0])).clamp(0.0, 1.0)))
+    }
+    /// 땅과 길의 면에서 파인 자리를 도려낸다
+    pub fn carve(&self, o: V2, m: &mut crate::mesh::MeshBuf) {
+        let d = sub(self.b, self.a);
+        let l = len(d);
+        let d = mul(d, 1.0 / l);
+        let c = sub(mul(add(self.a, self.b), 0.5), o);
+        if c[0] > -l && c[1] > -l && c[0] < TILE + l && c[1] < TILE + l {
+            m.cut(c, d, l * 0.5, self.w);
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -243,6 +289,57 @@ pub struct Point {
     pub ang: f32,
     pub par: u8,
 }
+/// 문 앞과 문간을 가로지르는 지도의 담을 걷어 내고, 남은 담의 끝을 문의 양옆에 붙인다
+fn join_gate(walls: &mut std::collections::HashMap<(i32, i32), Vec<Fence>>, c: V2, j: &crate::palace::Jeon) {
+    let (d, f) = (j.d, right(j.d));
+    let deck = j.deck.first().copied().unwrap_or([j.w[0] + 2.0, -j.w[1] - 2.0, j.w[1] + 2.5, 0.0]);
+    let at = |q: V2| [dot(sub(q, c), d), dot(sub(q, c), f)];
+    let hit = |q: V2| { let p = at(q); p[0].abs() < deck[0].max(j.w[0] + 2.0) + 0.6 && p[1] > deck[1].min(-j.w[1] - 2.0) && p[1] < deck[2] + 1.0 };
+    let mut ends: [Option<(f32, V2, Fence)>; 2] = [None, None];
+    let mut gone = vec![];
+    for (t, v) in walls.iter_mut() {
+        let o = [t.0 as f32 * TILE, t.1 as f32 * TILE];
+        if len(sub(add(o, [TILE * 0.5; 2]), c)) > TILE {
+            continue;
+        }
+        v.retain(|w| {
+            let away = !matches!(w.k, 0 | 1 | 4) || !hit(add(o, mul(add(w.a, w.b), 0.5)));
+            if !away {
+                gone.push((add(o, w.a), add(o, w.b), *w));
+            }
+            away
+        });
+    }
+    if gone.is_empty() {
+        return;
+    }
+    // 걷어 낸 줄의 끝: 다른 토막과 이어지지 않은 점 가운데 양쪽에서 가장 먼 것
+    for (i, (a, b, w)) in gone.iter().enumerate() {
+        for q in [*a, *b] {
+            if gone.iter().enumerate().any(|(k, g)| k != i && (len(sub(g.0, q)) < 0.05 || len(sub(g.1, q)) < 0.05)) {
+                continue;
+            }
+            let u = at(q)[0];
+            let s = &mut ends[(u > 0.0) as usize];
+            if u.abs() > j.w[0] + 1.2 && s.as_ref().is_none_or(|e| u.abs() > e.0) {
+                *s = Some((u.abs(), q, *w));
+            }
+        }
+    }
+    for (i, e) in ends.into_iter().enumerate() {
+        let Some((_, q, w)) = e else { continue };
+        let s = i as f32 * 2.0 - 1.0;
+        let g = add(c, mul(d, s * (j.w[0] + 0.35)));
+        let n = (len(sub(q, g)) / 5.0).ceil().max(1.0);
+        for k in 0..n as i32 {
+            let p = |k: f32| add(g, mul(sub(q, g), k / n));
+            let (a, b) = (p(k as f32), p(k as f32 + 1.0));
+            let t = (((a[0] + b[0]) * 0.5 / TILE).floor() as i32, ((a[1] + b[1]) * 0.5 / TILE).floor() as i32);
+            let o = [t.0 as f32 * TILE, t.1 as f32 * TILE];
+            walls.entry(t).or_default().push(Fence { a: sub(a, o), b: sub(b, o), s: len(sub(a, g)), ..w });
+        }
+    }
+}
 /// 담장 한 토막. 타일 좌표.
 #[derive(Clone, Copy)]
 pub struct Fence {
@@ -342,8 +439,11 @@ fn undelta(b: &[u8], w: usize, s: f32) -> Vec<f32> {
 impl World {
     pub fn load(dir: &Path) -> Result<World, String> {
         let rd = |f: &str| std::fs::read(dir.join(f)).map_err(|e| format!("{}: {e}", dir.join(f).display()));
-        let meta: Meta = serde_json::from_slice(&rd("world.json")?).map_err(|e| e.to_string())?;
-        let heights = undelta(&inflate(&rd("terrain.bin")?)?, meta.nx, 1.0 / 32.0);
+        let mut meta: Meta = serde_json::from_slice(&rd("world.json")?).map_err(|e| e.to_string())?;
+        let mut halls: Vec<Landmark> = serde_json::from_slice(&rd("halls.json")?).map_err(|e| e.to_string())?;
+        let mut heights = undelta(&inflate(&rd("terrain.bin")?)?, meta.nx, 1.0 / 32.0);
+        level(&mut heights, &meta, &mut halls);
+        meta.landmarks.extend(halls);
         let far = undelta(&inflate(&rd("far.bin")?)?, meta.far_n, 1.0 / 8.0);
         let index: Vec<_> = rd("tiles.idx")?
             .chunks_exact(8)
@@ -355,6 +455,17 @@ impl World {
             return Err("지도 자료의 크기가 맞지 않습니다. 자료를 다시 내려받아 주세요.".into());
         }
         let bridges = serde_json::from_slice(&rd("bridges.json")?).map_err(|e| e.to_string())?;
+        let grounds: Vec<Vec<V2>> = rd("campus.json").ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut at_tile = std::collections::HashMap::<(i32, i32), Vec<u32>>::new();
+        for (i, r) in grounds.iter().enumerate() {
+            let k = |f: fn(f32, f32) -> f32, a: usize| (r.iter().map(|p| p[a]).reduce(f).unwrap_or(0.0) / TILE).floor() as i32;
+            for tz in k(f32::min, 1)..=k(f32::max, 1) {
+                for tx in k(f32::min, 0)..=k(f32::max, 0) {
+                    at_tile.entry((tx, tz)).or_default().push(i as u32);
+                }
+            }
+        }
+        let campus = (grounds, at_tile);
         let monuments = serde_json::from_slice(&rd("monuments.json")?).map_err(|e| e.to_string())?;
         let looks = serde_json::from_slice(&rd("looks.json")?).map_err(|e| e.to_string())?;
         let g: GlyphFile = serde_json::from_slice(&rd("glyphs.json")?).map_err(|e| e.to_string())?;
@@ -389,9 +500,15 @@ impl World {
                 s += l;
             }
         }
+        for l in &meta.landmarks {
+            if let Some(j) = l.hall.as_ref().filter(|j| j.fill == "door") {
+                join_gate(&mut walls, [l.x, l.z], j);
+            }
+        }
         let brook = rd("stream.json")?;
         let metro = std::sync::Arc::new(crate::metro::Metro::load(dir)?);
-        let mut w = World { metro, brook: None, places, walls, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, far, cover16, bridges, monuments, index, blob: rd("tiles.bin")? };
+        let malls = crate::mall::load(dir)?;
+        let mut w = World { malls, metro, brook: None, places, walls, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, far, cover16, bridges, monuments, campus, index, blob: rd("tiles.bin")? };
         for i in 0..w.monuments.len() {
             let (x, z) = (w.monuments[i].x, w.monuments[i].z);
             let y = w.height(x, z);
@@ -403,6 +520,48 @@ impl World {
     pub fn has_tile(&self, tx: i32, tz: i32) -> bool {
         let m = &self.meta;
         tx >= m.tx0 && tx < m.tx1 && tz >= m.tz0 && tz < m.tz1
+    }
+    /// 손으로 지은 랜드마크 모형이 그 자리에 서 있어 치워야 할 지도의 건물인가
+    fn replaced(&self, o: V2, b: &Building) -> bool {
+        let (min, max) = crate::collide::bounds(&b.pts);
+        let mid = add(o, mul(add(min, max), 0.5));
+        let c = mul(b.pts.iter().fold([0.0; 2], |a, p| add(a, *p)), 1.0 / b.pts.len() as f32);
+        if self.meta.landmarks.iter().any(|l| {
+            l.hall.as_ref().is_some_and(|j| {
+                let q = sub(add(o, c), [l.x, l.z]);
+                dot(q, j.d).abs() < j.w[0] + j.over - 0.5 && dot(q, right(j.d)).abs() < j.w[1] + j.over - 0.5
+            })
+        }) {
+            return true;
+        }
+        if self.monuments.iter().flat_map(|m| &m.clear).any(|q| crate::util::inside(&b.pts, sub(*q, o))) {
+            return true;
+        }
+        if b.pts.len() > 10 && self.monuments.iter().filter_map(|m| m.valley.as_ref()).any(|v| {
+            let wide = Valley { w: v.w + 4.0, ..v.clone() };
+            b.pts.iter().filter(|p| wide.bed(o[0] + p[0], o[1] + p[1]).is_some()).count() >= 3
+        }) {
+            return true;
+        }
+        let near = |m: &&Monument| !matches!(m.part.as_str(), "ntower" | "mast" | "sevit" | "banpo") && len(sub([m.x, m.z], mid)) < 260.0;
+        self.monuments.iter().filter(near).any(|m| {
+            let c = mul(b.pts.iter().fold([0.0; 2], |a, p| add(a, *p)), 1.0 / b.pts.len() as f32);
+            let hit = |q: V2| m.blocks.iter().any(|(p, _, y1)| *y1 > 6.0 && crate::util::inside(p, q));
+            // 꼭짓점을 가운데로 조금 당겨 재서, 맞닿은 이웃 건물은 남긴다
+            if b.pts.iter().filter(|p| hit(add(o, add(c, mul(sub(**p, c), 0.82))))).count() * 10 >= b.pts.len() * 6 {
+                return true;
+            }
+            // 오목한 건물은 넓이로 잰다
+            let (mut all, mut on) = (0, 0);
+            for i in 0..100 {
+                let q = add(min, [(max[0] - min[0]) * ((i % 10) as f32 + 0.5) / 10.0, (max[1] - min[1]) * ((i / 10) as f32 + 0.5) / 10.0]);
+                if crate::util::inside(&b.pts, q) {
+                    all += 1;
+                    on += hit(add(o, q)) as i32;
+                }
+            }
+            all > 3 && on * 10 >= all * 6
+        })
     }
     /// 스스로 그리는 노선의 땅 위 선로와 겹치는 것을 치운다: 지도의 철길은 지우고, 선로에 붙은 찻길은 열차가 닿지 않게 옆으로 비킨다.
     fn beside_rails(&self, o: V2, edges: Vec<Edge>) -> Vec<Edge> {
@@ -465,12 +624,27 @@ impl World {
                 let o = [tx as f32 * TILE, tz as f32 * TILE];
                 let mut g: Vec<f32> = (0..pts.len()).flat_map(|i| { let (a, b) = (pts[i], pts[(i + 1) % pts.len()]); [a, [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]] }).map(|p| self.height(o[0] + p[0], o[1] + p[1])).collect();
                 g.sort_by(f32::total_cmp);
+                // 전각 둘레에서 땅을 고른 자리는 적어 둔 바닥보다 낮을 수 있다
+                let low = if g.first().is_some_and(|v| *v < low - 0.3) { g[0] - 0.3 } else { low };
                 let base = g.get(g.len() * 7 / 10).copied().unwrap_or(low).clamp(low, low + 4.0) + 0.12;
                 Building { kind, floors, height: h as f32 / 16.0, base, low: low.min(base), lift: lift as f32 / 16.0, open: 0.0, label, seed, pts, style: self.looks.pick(kind, seed), hero: false, shops: vec![], marks: vec![] }
             })
             .collect();
         self.dress(tx, tz, &mut buildings);
-        buildings.retain(|b| b.height > 0.0);
+        let o = [tx as f32 * TILE, tz as f32 * TILE];
+        buildings.retain(|b| b.height > 0.0 && !self.replaced(o, b));
+        // 학교·병원·공원 안의 쓰임을 모르는 건물은 간판 달린 상가나 빌라가 아니다
+        for i in self.campus.1.get(&(tx, tz)).into_iter().flatten() {
+            let ring = &self.campus.0[*i as usize];
+            for b in buildings.iter_mut().filter(|b| b.kind <= 2 && b.marks.len() < 3 && b.lift == 0.0) {
+                let n = b.pts.len().max(1) as f32;
+                let c = b.pts.iter().fold([0.0; 2], |s, p| add(s, mul(*p, 1.0 / n)));
+                if crate::util::inside(ring, add(o, c)) {
+                    b.kind = 7;
+                    b.style = self.looks.pick(7, b.seed);
+                }
+            }
+        }
         let ne = r.u32();
         let edges: Vec<Edge> = (0..ne)
             .map(|_| {
@@ -485,7 +659,11 @@ impl World {
                 Edge { k, lanes, flags, width: w as f32 / 32.0, name, a, b, trim: [t0 as f32 / 4.0, t1 as f32 / 4.0], pts, vflags }
             })
             .collect();
-        let edges = self.beside_rails([tx as f32 * TILE, tz as f32 * TILE], edges);
+        let mut edges = self.beside_rails([tx as f32 * TILE, tz as f32 * TILE], edges);
+        let o = [tx as f32 * TILE, tz as f32 * TILE];
+        for v in self.monuments.iter().filter_map(|m| m.valley.as_ref()) {
+            edges.retain(|e| e.pts.iter().filter(|p| v.bed(o[0] + p[0], o[1] + p[2]).is_some()).count() * 3 < e.pts.len());
+        }
         let ns = r.u16();
         let sidewalks = (0..ns).map(|_| r.poly()).collect();
         let nw = r.u16();
@@ -571,5 +749,43 @@ impl World {
         let x = n * p.cos() * dl;
         let z = -(m * (lat - self.meta.lat0).to_radians() + n * p.sin() * p.cos() * dl * dl / 2.0);
         [x as f32, z as f32]
+    }
+}
+
+/// 전각이 앉은 자리의 땅을 고른다: 지도의 높이는 숲과 지붕에 가려 울퉁불퉁하다. 격자가 16 m라 둘레 한 칸까지 고르고, 그 바깥 한 칸에 걸쳐 이어 붙인다.
+/// 이웃한 전각끼리는 가까운 쪽을 더 따른다
+fn level(h: &mut [f32], m: &Meta, halls: &mut [Landmark]) {
+    let o = [m.tx0 as f32 * TILE, m.tz0 as f32 * TILE];
+    let mut sum: std::collections::HashMap<usize, [f32; 3]> = Default::default();
+    for l in halls.iter() {
+        let Some(j) = &l.hall else { continue };
+        let [w, z0, z1] = j.seat();
+        let z1 = z1.max(j.court[0] + j.court[1]);
+        let r = right(j.d);
+        let far = w.max(z1).max(-z0) * 1.42 + 30.0;
+        let at = |v: f32, o: f32| ((v - o) / CELL) as usize;
+        for k in at(l.z - far, o[1])..=at(l.z + far, o[1]) {
+            for i in at(l.x - far, o[0])..=at(l.x + far, o[0]) {
+                let q = [o[0] + i as f32 * CELL - l.x, o[1] + k as f32 * CELL - l.z];
+                let (a, b) = (dot(q, j.d), dot(q, r));
+                let d = (a.abs() - w).max(b - z1).max(z0 - b);
+                if d < 28.0 && i < m.nx && k < m.nz {
+                    let t = 1.0 - ((d - 11.0) / 17.0).max(0.0);
+                    let near = (-(d + 12.0).max(0.0) * 0.14).exp().max(1e-6);
+                    let e = sum.entry(k * m.nx + i).or_default();
+                    *e = [e[0] + l.y * near, e[1] + near, e[2].max(t * t * (3.0 - 2.0 * t))];
+                }
+            }
+        }
+    }
+    for (i, [y, n, t]) in sum {
+        h[i] = lerp(h[i], y / n, t);
+    }
+    // 월대 밑은 고른 땅의 높이에 맞춘다
+    for l in halls.iter_mut() {
+        let (u, v) = ((l.x - o[0]) / CELL, (l.z - o[1]) / CELL);
+        let (i, k, a, b) = (u as usize, v as usize, u.fract(), v.fract());
+        let g = |i: usize, k: usize| h[k * m.nx + i];
+        l.y = lerp(lerp(g(i, k), g(i + 1, k), a), lerp(g(i, k + 1), g(i + 1, k + 1), a), b);
     }
 }

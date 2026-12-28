@@ -12,6 +12,10 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         return shade(vin, front, weather(s, w, gp, N.y, -1.0, N)); }
     if kind == 4 { let p = t.r.x * 9.0; let hue = select(select(select(select(select(vec3(1.0), vec3(1.04, 0.97, 0.86), p > 3.0), vec3(0.80, 0.90, 0.84), p > 5.0), vec3(0.80, 0.86, 0.95), p > 6.0), vec3(1.05, 0.84, 0.74), p > 7.0), vec3(0.62, 0.64, 0.66), p > 8.0); c *= hue; }
     var a = 1.0; @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { a = textureLoad(screen_space_ambient_occlusion_texture, vec2<i32>(vin.position.xy - view.viewport.xy), 0).r; }
+    if ext.w < -0.5 { // 큰 건물 안의 가게: 천장 등만 받는다 (hall.wesl의 밝기에 맞춘다)
+        let lux = 215.0 * peek(view.exposure); let warm = mix(vec3(1.0, 0.985, 0.95), t.tone, 0.55); let lamp = warm * (0.30 + 0.95 * e); let occ_ = mix(1.0, a, 0.7); var col = c * lamp * occ_; if kind == 1 { col = c * warm * 2.6; }
+        if kind == 2 || kind == 3 { let R = reflect(-V, N); let nv = clamp(dot(N, V), 0.0, 1.0); let f = 0.04 + 0.96 * pow(1.0 - nv, 5.0); let env = warm * (0.25 + 0.75 * smoothstep(-0.1, 0.8, R.y)); if kind == 2 { col += f * env * 0.6; } else { col = c * env * (0.45 + 0.9 * smoothstep(-0.6, 1.0, R.y) + 0.4 * band(R.x * 3.0 + R.z * 2.0, 0.2, 0.5, 0.15)) + col * 0.3; } }
+        var q9 = pbr_input_from_standard_material(vin, front); var o9: FragmentOutput; o9.color = main_pass_post_lighting_processing(q9, vec4(col * lux * view.exposure, 1.0)); return o9; }
     let on = t.on * w.night * w.dusk; let amb = dot(w.amb, vec3(0.33)); let day = 1.55 * amb * (1.0 - w.night) * select(1.0, 0.35, trade == 12); let lamp = t.tone * t.lum * 0.92 * on + mix(vec3(1.0), t.tone, 0.35) * day * 0.75;
     let sky = w.amb * (1.0 - w.night) * 0.75 + SODIUM * w.lamps * 1.6; let light = (lamp * e + sky * win) * mix(1.0, a, 0.6);
     var col = c * light;

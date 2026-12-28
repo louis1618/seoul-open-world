@@ -131,6 +131,8 @@ pub struct Mats {
     /// 진짜 방 앞의 유리와 그 방 (stream.rs의 shops)
     pub pane: M3<Facade>,
     pub shop: M3<Shop>,
+    /// 건물 안 가게의 방 (늘 불이 켜져 있다)
+    pub stall: M3<Shop>,
     /// 거리에 놓인 물건
     pub goods: M3<Shop>,
     pub road: M3<Road>,
@@ -301,6 +303,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
     commands.insert_resource(Mats {
         pane: MeshMaterial3d(facade.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Premultiplied, ..base() }, extension: Facade { cover: looks.clone(), ..Facade::new(&sh, Vec4::new(0.0, 0.0, 0.0, 7.0)) } })),
         goods: MeshMaterial3d(shop.add(Mat { base: base(), extension: Shop { gcol: goods.clone(), ..Shop::new(&sh, Vec4::new(0.0, 0.0, 0.0, 1.0)) } })),
+        stall: MeshMaterial3d(shop.add(Mat { base: base(), extension: Shop { gcol: goods.clone(), ..Shop::new(&sh, Vec4::new(0.0, 0.0, 0.0, -1.0)) } })),
         shop: MeshMaterial3d(shop.add(Mat { base: base(), extension: Shop { gcol: goods, ..Shop::new(&sh, Vec4::ZERO) } })),
         facade: MeshMaterial3d(facade.add(Mat { base: base(), extension: Facade { cover: looks.clone(), ..Facade::new(&sh, Vec4::ZERO) } })),
         road: MeshMaterial3d(road.add(Mat { base: base(), extension: Road::new(&sh, Vec4::ZERO) })),

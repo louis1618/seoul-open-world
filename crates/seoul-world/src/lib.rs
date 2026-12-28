@@ -11,6 +11,7 @@ pub mod hanok;
 pub mod hero;
 pub mod metro;
 pub mod landmarks;
+pub mod mall;
 pub mod mesh;
 pub mod brook;
 pub mod palace;

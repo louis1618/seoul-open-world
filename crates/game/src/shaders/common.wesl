@@ -40,6 +40,8 @@ fn world() -> World {
     return w;
 }
 
+// 한낮의 거리에서 문 안을 들여다볼 때: 눈이 어두운 안쪽에도 얼마쯤 맞춰지는 만큼 밝힌다. 0.00567은 실내의 노출
+fn peek(exposure: f32) -> f32 { return clamp(pow(0.00567 / max(exposure, 1e-7), 0.55), 1.0, 16.0); }
 fn hash1(p: vec2<f32>) -> f32 {
     var q = fract(vec3<f32>(p.xyx) * vec3<f32>(0.1031, 0.1030, 0.0973));
     q += dot(q, q.yzx + 33.33);

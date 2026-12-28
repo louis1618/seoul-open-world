@@ -144,6 +144,9 @@ pub fn axes(l: &Landmark) -> Frame {
 }
 
 pub fn build(l: &Landmark) -> Shape {
+    if let Some(j) = &l.hall {
+        return crate::palace::jeon(j, true);
+    }
     let mut s = Shape::default();
     let (f, hx, hz) = frame(l);
     match l.id {
@@ -459,6 +462,10 @@ fn stadium(s: &mut Shape, cup: bool) {
 
 /// 충돌 상자: 월드 좌표 바닥 윤곽, 아래 높이, 위 높이. 위에서 만든 모양과 맞춰 둔다.
 pub fn blocks(l: &Landmark) -> Vec<(Vec<V2>, f32, f32)> {
+    if let Some(j) = &l.hall {
+        let turn = |mut p: Vec<V2>| { if area(&p) < 0.0 { p.reverse(); } p.iter().map(|q| [q[0] + l.x, q[1] + l.z]).collect() };
+        return crate::palace::solids(j).into_iter().map(|(p, a, b)| (turn(p), l.y + a, l.y + b)).collect();
+    }
     let (f, hx, hz) = frame(l);
     let y = l.y;
     let ring = |mut p: Vec<V2>| {
@@ -686,6 +693,12 @@ pub fn bridge(b: &Bridge) -> MeshBuf {
                 pylon(&mut m, &d, q, b.h - d.at(q).0[1] + 48.0, 390.0, 26, false, c);
             }
         }
+        "cable5" => {
+            // 고덕토평대교: 주탑 사이 540 m
+            for q in [mid - 270.0, mid + 270.0] {
+                pylon(&mut m, &d, q, b.h - d.at(q).0[1], 262.0, 20, false, c);
+            }
+        }
         "cable1" => pylon(&mut m, &d, mid + 60.0, b.h * 0.86, 230.0, 14, true, c),
         "cable4" => {
             // 네 다리가 한 점에서 만나는 올림픽대교의 주탑
@@ -721,6 +734,46 @@ pub fn bridge(b: &Bridge) -> MeshBuf {
             let span = 150.0;
             for q in [mid - span, mid] {
                 arch(&mut m, &d, q + 2.0, q + span - 2.0, b.h, 1.15, 0.16, true, c);
+            }
+        }
+        "archpair" => {
+            // 양화대교: 배가 지나는 두 경간 위의 흰 아치
+            for q in [mid - 114.0, mid] {
+                arch(&mut m, &d, q + 1.0, q + 113.0, b.h, 0.85, 0.10, false, c);
+            }
+        }
+        "haunch" => {
+            // 원효대교: 기둥에서 두껍고 가운데서 얇아지는 콘크리트 상자
+            let (g, w) = (100.0, d.w * 0.30);
+            let n = ((l - 20.0) / g) as i32;
+            let a = mid - g * n as f32 * 0.5;
+            for i in 0..n * 16 {
+                let (s0, s1) = (a + i as f32 * g / 16.0, a + (i + 1) as f32 * g / 16.0);
+                let dep = |s: f32| { let u = ((s - a) / g).fract().clamp(0.0, 1.0); let u = if (s - a) % g < 0.01 { 0.0 } else { u }; -(2.0 + (b.h + 1.5) * (2.0 * (u - 0.5).abs()).powf(2.2)) };
+                for t in [-w, w] {
+                    let (y0, y1) = (dep(s0 + 0.02), dep(s1 - 0.02));
+                    let q = |s: f32, k: f32, y: f32| d.q(s, t + k * w * 0.42, y);
+                    for (k, e) in [(-1.0, [d.q(s0, -1.0, 0.0), d.q(s0, 0.0, 0.0)]), (1.0, [d.q(s0, 0.0, 0.0), d.q(s0, 1.0, 0.0)])] {
+                        let nrm = [(e[1][0] - e[0][0]) * k, 0.0, (e[1][2] - e[0][2]) * k];
+                        face(&mut m, [q(s0, k, -1.2), q(s1, k, -1.2), q(s1, k, y1), q(s0, k, y0)], nrm, [[0.0; 2]; 4], c);
+                    }
+                    face(&mut m, [q(s0, -1.0, y0), q(s0, 1.0, y0), q(s1, 1.0, y1), q(s1, -1.0, y1)], [0.0, -1.0, 0.0], [[0.0; 2]; 4], c);
+                }
+            }
+        }
+        "cable3" => {
+            // 행주대교: 낮은 주탑 셋에 부채꼴 줄
+            for q in [mid - 120.0, mid, mid + 120.0] {
+                for t in [-1.0, 1.0] {
+                    let w = d.half() + 0.6;
+                    m.tube(d.q(q, t * w, -14.0), d.q(q, t * w, b.h), 1.5, 1.2, 4, c, true);
+                    for i in 1..=8 {
+                        for k in [-1.0, 1.0] {
+                            m.tube(d.q(q, t * w, b.h * (0.45 + 0.06 * i as f32)), d.q(q + k * (8.0 + 6.2 * i as f32), t * (w - 0.6), 0.5), 0.13, 0.13, 4, [0.72, 0.72, 0.70, 0.3], false);
+                        }
+                    }
+                }
+                beam(&mut m, d.q(q, -d.half(), b.h * 0.86), d.q(q, d.half(), b.h * 0.86), 1.0, c);
             }
         }
         "arches" => {
@@ -772,7 +825,7 @@ mod tests {
     #[test]
     fn shapes_are_valid() {
         for id in [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 14, 15] {
-            let l = Landmark { id, name: String::new(), x: 0.0, z: 0.0, y: 0.0, rect: vec![[-30.0, -20.0], [30.0, -20.0], [30.0, 20.0], [-30.0, 20.0]] };
+            let l = Landmark { id, name: String::new(), x: 0.0, z: 0.0, y: 0.0, rect: vec![[-30.0, -20.0], [30.0, -20.0], [30.0, 20.0], [-30.0, 20.0]], hall: None };
             let s = build(&l);
             s.solid.check().unwrap();
             s.prop.check().unwrap();

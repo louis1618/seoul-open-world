@@ -108,8 +108,10 @@ pub struct Rail {
     pub here: Option<usize>,
     /// 땅속에 있는 정도 0~1 (눈이 적응한다)
     pub under: f32,
-    /// 눈이 땅속에 있는가
+    /// 눈이 땅속이나 큰 건물 안에 있는가
     pub deep: bool,
+    /// 들어와 있는 건물 (World::malls)
+    pub mall: Option<usize>,
     /// 서 있는 열차: (노선, 선로, 정차 번호) → 열차
     pub docked: HashMap<(usize, usize, usize), Run>,
 }
@@ -289,7 +291,7 @@ impl Rail {
         let v = if r.still { 0.0 } else { r.v };
         // 벽 너머의 열차는 훨씬 작게 들린다
         let same = self.deep == !c.airy;
-        let gain = (5.0 / (d as f32 - 7.0).max(5.0)).powf(if same && self.deep { 0.75 } else { 1.05 }) * if same { 1.0 } else { 0.05 };
+        let gain = if self.mall.is_some() { 0.25 } else { 1.0 } * (5.0 / (d as f32 - 7.0).max(5.0)).powf(if same && self.deep { 0.75 } else { 1.05 }) * if same { 1.0 } else { 0.05 };
         (aboard || gain > 0.02).then_some(Heard { pos: c.pos, gain: if aboard { 1.0 } else { gain }, v: v as f32, a: (v - was) as f32 / 0.4, aboard })
     }
 }
@@ -349,6 +351,9 @@ pub struct Below<'a> {
     pub w: &'a seoul_world::World,
 }
 impl Below<'_> {
+    fn mall(&self, x: f32, z: f32, y: f32) -> Option<&seoul_world::mall::Mall> {
+        self.w.malls.iter().find(|m| m.holds(x, z, y))
+    }
     fn aboard(&self) -> Option<(Pose, bool, bool, f32)> {
         let r = self.rail.ride?;
         let p = self.rail.pose(r.line, r.track, r.id, r.car)?;
@@ -364,6 +369,12 @@ impl Env for Below<'_> {
     fn ground(&self, x: f32, z: f32, y: f32) -> Ground {
         if let Some((p, ..)) = self.aboard() {
             return flat(p.pos.y as f32 + train::FLOOR, false);
+        }
+        if let Some(m) = self.mall(x, z, y) {
+            return flat(m.ground(x, z, y).unwrap_or(y - 3.0), false);
+        }
+        if let Some(h) = self.w.malls.iter().find_map(|m| m.step(x, z, y)) {
+            return flat(h, false);
         }
         if let Some((h, _)) = self.rail.sub.hole(x, z, y) {
             return flat(h, false);
@@ -386,6 +397,9 @@ impl Env for Below<'_> {
             let d = train::push(len, cab, tail, [q.x, q.z], r, if p.run.still { p.run.door } else { 0.0 }, side)?;
             let v = p.rot * Vec3::new(d[0], 0.0, d[1]);
             return Some([v.x, v.z]);
+        }
+        if let Some(m) = self.mall(x, z, y) {
+            return m.push_out(x, z, y, h, r);
         }
         let deep = y < self.w.height(x, z) - 0.7;
         if !deep && let Some(d) = self.city.push_out(x, z, y, h, r) {
@@ -480,6 +494,7 @@ fn made(p: depot::Parts, g: &seoul_world::data::Glyphs) -> Made {
 enum Key {
     Station(usize),
     Way(u16, u8, u16, bool),
+    Mall(usize),
 }
 enum Slot {
     Busy(Task<Made>),
@@ -519,7 +534,7 @@ impl Plugin for MetroPlugin {
 }
 fn load(mut commands: Commands, map: Res<Map>) {
     let sub = Subway::new(map.0.metro.clone());
-    commands.insert_resource(Rail { sub, cars: vec![], ride: None, here: None, under: 0.0, deep: false, docked: default() });
+    commands.insert_resource(Rail { sub, cars: vec![], ride: None, here: None, under: 0.0, deep: false, mall: None, docked: default() });
 }
 fn kit(mut commands: Commands, map: Res<Map>, sh: Res<Shared>, mut mats: ResMut<Assets<H>>, mut meshes: ResMut<Assets<Mesh>>, mut images: ResMut<Assets<Image>>) {
     let ads = images.add(picture(&assets_dir().join("textures/ads.jpg"), true));
@@ -556,6 +571,8 @@ fn roll(time: Res<Time>, c: Res<Climate>, map: Res<Map>, eye: Res<Eye>, mut rail
     let e = eye.pos;
     let top = map.0.height(e.x as f32, e.z as f32) as f64;
     rail.deep = rail.sub.hole(e.x as f32, e.z as f32, e.y as f32).is_some_and(|h| e.y < h.1.y as f64 + 1.2) || e.y < top - 1.0;
+    rail.mall = map.0.malls.iter().position(|m| m.holds(e.x as f32, e.z as f32, e.y as f32));
+    rail.deep |= rail.mall.is_some();
     let aboard = rail.ride.map(|r| (r.line, r.track, r.id));
     let covered = aboard.is_some() || rail.deep;
     let goal = if rail.deep { 1.0 } else if aboard.is_some() { 0.12 } else { 0.0 };
@@ -652,6 +669,12 @@ fn raise(mut commands: Commands, map: Res<Map>, eye: Res<Eye>, rail: Res<Rail>, 
             want.insert(Key::Station(i), d);
         }
     }
+    for (i, m) in map.0.malls.iter().enumerate() {
+        let d = len([(m.min[0] - e[0]).max(e[0] - m.max[0]).max(0.0), (m.min[1] - e[1]).max(e[1] - m.max[1]).max(0.0)]);
+        if d < 110.0 {
+            want.insert(Key::Mall(i), d);
+        }
+    }
     for (li, l) in net.lines.iter().enumerate() {
         for (ti, t) in l.tracks.iter().enumerate() {
             let n = (t.total / 240.0).ceil();
@@ -675,9 +698,9 @@ fn raise(mut commands: Commands, map: Res<Map>, eye: Res<Eye>, rail: Res<Rail>, 
         let Slot::Busy(t) = slot else { continue };
         let done = if shots.is_some() { Some(block_on(t)) } else { block_on(poll_once(t)) };
         let Some(m) = done else { continue };
-        let airy = match key { Key::Station(i) => net.stations[*i].kind != 2, Key::Way(l, t, k, _) => { let tr = &net.lines[*l as usize].tracks[*t as usize]; let n = (tr.total / 240.0).ceil(); tr.kind_at((*k as f64 + 0.5) * tr.total / n) != 2 } };
-        let col = match key { Key::Station(i) => net.lines[net.stations[*i].sites[0].line].color, Key::Way(l, ..) => net.lines[*l as usize].color };
-        let tag = hue(col) | (airy as u32) << 16;
+        let airy = match key { Key::Mall(_) => false, Key::Station(i) => net.stations[*i].kind != 2, Key::Way(l, t, k, _) => { let tr = &net.lines[*l as usize].tracks[*t as usize]; let n = (tr.total / 240.0).ceil(); tr.kind_at((*k as f64 + 0.5) * tr.total / n) != 2 } };
+        let col = match key { Key::Mall(_) => [200, 200, 200], Key::Station(i) => net.lines[net.stations[*i].sites[0].line].color, Key::Way(l, ..) => net.lines[*l as usize].color };
+        let tag = hue(col) | (airy as u32) << 16 | (matches!(key, Key::Mall(_)) as u32) << 18;
         let o = DVec3::new(m.o[0] as f64, 0.0, m.o[1] as f64);
         let mut root = commands.spawn((WorldPos(o), Transform::default(), Visibility::default()));
         let mut extra = vec![];
@@ -712,6 +735,7 @@ fn raise(mut commands: Commands, map: Res<Map>, eye: Res<Eye>, rail: Res<Rail>, 
             let net = &w.metro;
             match k {
                 Key::Station(i) => made(depot::station(net, &net.stations[i]), &w.glyphs),
+                Key::Mall(i) => made(w.malls[i].build(), &w.glyphs),
                 Key::Way(l, t, k, far) => {
                     let tr = &net.lines[l as usize].tracks[t as usize];
                     let seg = tr.total / (tr.total / 240.0).ceil();
@@ -906,7 +930,7 @@ mod tests {
     use seoul_sim::{CityEnv, walk::*};
     use seoul_world::collide::Colliders;
     fn rail(w: &seoul_world::World) -> Rail {
-        Rail { sub: Subway::new(w.metro.clone()), cars: vec![], ride: None, here: None, under: 0.0, deep: false, docked: default() }
+        Rail { sub: Subway::new(w.metro.clone()), cars: vec![], ride: None, here: None, under: 0.0, deep: false, mall: None, docked: default() }
     }
     fn dock(r: &mut Rail, li: usize, ti: usize, t: f64) {
         let net = r.sub.net.clone();

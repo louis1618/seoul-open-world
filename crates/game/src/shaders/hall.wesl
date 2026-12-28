@@ -46,7 +46,7 @@ fn slab(q: vec2<f32>, size: vec2<f32>, tone: vec3<f32>, spot: f32) -> Slab {
 }
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
-    let w = world(); let tag = get_tag(vin.instance_index); let kind = i32(round(vin.color.r * 255.0)); let par_ = vin.color.gba * 255.0; let airy = ((tag >> 16u) & 1u) == 1u; let car = ((tag >> 17u) & 1u) == 1u;
+    let w = world(); let tag = get_tag(vin.instance_index); let kind = i32(round(vin.color.r * 255.0)); let par_ = vin.color.gba * 255.0; let airy = ((tag >> 16u) & 1u) == 1u; let car = ((tag >> 17u) & 1u) == 1u; let mall = ((tag >> 18u) & 1u) == 1u; let lux = LUX * select(1.0, 1.36 * peek(view.exposure), mall);
     let wp = vin.world_position.xyz; let q = vin.uv; let up = max(vin.uv_b.y, 0.02); var N = normalize(vin.world_normal); let geo = N; let V = normalize(view.world_position - wp); let ang = vin.uv_b.x; let dist = distance(view.world_position, wp);
     let M = get_world_from_local(vin.instance_index); let D = normalize(M[0].xz * cos(ang) + M[2].xz * sin(ang)); let S = vec2(-D.y, D.x); let e = max(fwidth(q), vec2(1e-4)); let line = vec3(f32((tag >> 11u) & 31u) / 31.0, f32((tag >> 5u) & 63u) / 63.0, f32(tag & 31u) / 31.0); let tint = pow(vin.color.gba, vec3(2.2));
     let T = normalize(select(vec3(-N.z, 0.0, N.x), vec3(D.x, 0.0, D.y), abs(N.y) > 0.7)); let B = cross(N, T);
@@ -56,14 +56,19 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let t = textureSample(base_color_texture, base_color_sampler, q); let px = length(vec2(length(dpdx(q)), length(dpdy(q)))) * 4096.0 * 0.7071; let on = clamp((t.x - 0.5) / clamp(px / 12.0, 0.004, 0.5) + 0.5, 0.0, 1.0); if on < 0.02 { discard; } alpha = on; rough = 0.35; lk = 4;
         if vin.uv_b.y > 50.0 { glow = tint * 1.6; } }
     else if ext.w > 2.5 && ext.w < 3.5 { // 유리: 비치는 것만 더한다
-        let nv = abs(dot(N, V)); if dot(N, V) < 0.0 { N = -N; } let F = 0.04 + 0.96 * pow(1.0 - nv, 5.0); let R = reflect(-V, N); let smudge = smoothstep(0.45, 0.8, fbm(q * vec2(3.0, 2.2) + 5.0)); var env = around(1, vec2(0.0), vec2(dot(R.xz, D), dot(R.xz, S)), R.y, up, 0.06, 0.0) * LUX;
-        if airy { env = sky_at(w, R, 0.1); } var o: FragmentOutput; let a = clamp(F * 0.8 + 0.035 + 0.05 * smudge, 0.0, 0.9); let body = vec3(0.55, 0.62, 0.60) * LUX * 0.30 * select(1.0, dot(w.amb, vec3(0.33)) / LUX, airy); let q0 = pbr_input_from_standard_material(vin, front);
+        let nv = abs(dot(N, V)); if dot(N, V) < 0.0 { N = -N; } let F = 0.04 + 0.96 * pow(1.0 - nv, 5.0); let R = reflect(-V, N); let smudge = smoothstep(0.45, 0.8, fbm(q * vec2(3.0, 2.2) + 5.0)); var env = around(1, vec2(0.0), vec2(dot(R.xz, D), dot(R.xz, S)), R.y, up, 0.06, 0.0) * lux;
+        if airy { env = sky_at(w, R, 0.1); } var o: FragmentOutput; let a = clamp(F * 0.8 + 0.035 + 0.05 * smudge, 0.0, 0.9); let body = vec3(0.55, 0.62, 0.60) * lux * 0.30 * select(1.0, dot(w.amb, vec3(0.33)) / LUX, airy); let q0 = pbr_input_from_standard_material(vin, front);
         let shade_ = select(a, max(a, 0.46), lk == 1); // 스크린도어의 짙은 유리
         o.color = main_pass_post_lighting_processing(q0, vec4((env * F * 0.9 + body * (0.03 + 0.10 * smudge)) * view.exposure, shade_)); return o; }
     else if kind == 0 { // 바닥
         let kind_ = lk >> 3u; lk = lk & 7; flat_ = true; isle = par_.y > 0.5; if isle { hw = par_.z / 20.0; } else if par_.z > 0.5 { flip = -1.0; }
         var tone = vec3<f32>(0.50, 0.475, 0.435); var spot = 0.35; var size = 0.6; if kind_ == 1 { tone = vec3<f32>(0.50, 0.405, 0.325); spot = 1.0; size = 0.4; } if kind_ == 2 { tone = vec3<f32>(0.215, 0.212, 0.21); spot = 0.5; } if kind_ == 3 { tone = vec3<f32>(0.56, 0.555, 0.54); spot = 0.5; } if kind_ == 4 { tone = vec3<f32>(0.50, 0.42, 0.33); spot = 0.6; }
+        if mall { size = 1.2; spot = 0.12; tone = vec3<f32>(0.66, 0.64, 0.60); if kind_ == 1 { tone = vec3<f32>(0.60, 0.54, 0.46); } if kind_ == 3 { tone = vec3<f32>(0.70, 0.685, 0.655); } if kind_ == 4 { tone = vec3<f32>(0.60, 0.47, 0.35); spot = 0.5; } if kind_ == 6 { tone = vec3<f32>(0.70, 0.63, 0.53); } }
         let s = slab(q, vec2(size), tone, spot); c = s.c; rough = s.r; n2 = s.n;
+        if mall && (kind_ == 6 || kind_ == 3) { // 대리석: 판마다 방향이 조금씩 다른 결이 굽이치며 끊겼다 이어진다
+            let o1 = hash2(floor(q / size)) * 9.0; let di = vec2(0.82, 0.57) * select(1.0, -1.0, o1.x > 4.5); let wv = fbm(q * 0.8 + o1) * 1.5 + fbm(q * 3.1 + o1.yx) * 0.34; let v1 = abs(fract(dot(q, di) * 0.42 + wv + o1.y) - 0.5) * 2.0; let v2 = abs(fract(dot(q, di.yx) * 0.95 + wv * 1.7 + o1.x) - 0.5) * 2.0;
+            let on1 = smoothstep(0.42, 0.72, fbm(q * 0.7 + o1.yx + 4.0)); let on2 = smoothstep(0.45, 0.75, fbm(q * 1.3 + o1 + 8.0)); c *= 1.0 - (0.15 * smoothstep(0.050, 0.0, v1) + 0.07 * smoothstep(0.30, 0.0, v1)) * on1 - 0.08 * smoothstep(0.045, 0.0, v2) * on2; c *= 0.95 + 0.10 * fbm(q * 1.7 + o1); rough *= 0.62; }
+        if kind_ == 5 { let cut_ = smoothstep(0.80, 0.93, fbm(q * vec2(0.9, 7.0) + 3.0)) + smoothstep(0.82, 0.95, fbm(q.yx * vec2(1.1, 8.0) + 21.0)); c = vec3(0.70, 0.76, 0.80) * (0.92 + 0.14 * fbm(q * 0.6)) + 0.10 * cut_; rough = 0.10 + 0.22 * cut_ + 0.10 * fbm(q * 2.0); n2 = vec2(0.0); }
         if lk == 1 { let v = select(q.y, abs(q.y), isle); let dark = stripe(v, -0.02, 0.30, e.y); if !isle { c = mix(c, c * vec3(0.36, 0.37, 0.40), dark); } } }
     else if kind == 1 { // 벽: 가로로 긴 판. 이음매는 3 mm, 판마다 휨이 달라 비친 빛이 어긋난다
         let u = q / vec2(1.2, 0.6); let id = floor(u); let h = hash2(id + 3.0); let j = clamp(band(u.x, 0.0, 0.004, e.x / 1.2) + band(u.y, 0.0, 0.007, e.y / 0.6), 0.0, 1.0); let g = scan(9, q + h, 0.8);
@@ -98,6 +103,17 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let id = floor(vec2(q.x / 0.47, y / 0.95)); let h = hash2(id + 11.0); c = tint * (0.93 + 0.12 * h.x) * (1.0 - 0.18 * dirt) * (1.0 - 0.86 * clamp(j, 0.0, 1.0)); rough = 0.13 + 0.10 * dirt + 0.3 * j; n2 = (h - 0.5) * 0.012 + vec2(vnoise(q * 1.7) - 0.5, vnoise(q * 1.7 + 9.0) - 0.5) * 0.02; lk = 1; occ = 1.0 - 0.30 * exp(-max(q.y, 0.0) * 5.0) * step(q.x, 15.0); }
     else if kind == 11 { // 광고: 게임 안에서 찍은 서울 풍경 포스터
         let id = f32(lk % 8); let cell = vec2(id % 4.0, floor(id / 4.0)); let k = vec2(0.25, 0.5); let edge = max(abs(q.x - 0.5), abs(q.y - 0.5)); let t = textureSampleGrad(emissive_texture, emissive_sampler, (cell + clamp(q, vec2(0.004), vec2(0.996))) * k, dpdx(q) * k, dpdy(q) * k).rgb; let back = 0.90 + 0.10 * cos((q.y - 0.5) * 20.0); c = t * 0.35; glow = select(t, vec3(0.02), edge > 0.497) * back * 1.05; rough = 0.10; lk = 0; }
+    else if kind == 22 { // 천창: 창틀 너머의 하늘. 낮에는 희게 넘치고 밤에는 방이 비친다
+        let day = clamp(dot(w.amb, vec3(0.33)) / 9000.0, 0.0, 1.0) * (1.0 - w.night); let wide = select(1.6, 2.0, par_.x > 0.5); let u = q / wide; let j = clamp(band(u.x, 0.0, 0.05, e.x / wide) + band(u.y, 0.0, 0.05, e.y / wide), 0.0, 1.0); let h = hash2(floor(u)); let tone = w.amb / max(dot(w.amb, vec3(0.33)), 1.0);
+        let R1 = reflect(-V, N); let inn = around(1, vec2(0.0), R1.xz, -abs(R1.y), 6.0, 0.05, 0.0); let nv1 = abs(dot(N, V)); let f1 = 0.05 + 0.6 * pow(1.0 - nv1, 4.0);
+        glow = mix(vec3(0.010, 0.014, 0.026) + inn * f1 * (0.7 + 0.6 * h.x), mix(vec3(1.0), tone, 0.6) * 1.55 * day * (0.94 + 0.08 * h.x) + 0.02, clamp(day * 3.0, 0.0, 1.0)) * (1.0 - j); c = vec3(0.70) * j; rough = 0.4; lk = 4; }
+    else if kind == 24 { // 멀리 있는 가게의 선반: 칸마다 다른 빛깔의 물건
+        let row = floor(q.y / 0.42); let y = fract(q.y / 0.42); let sd = par_.z * 1.7; let run = floor(q.x / 0.9 + hash1(vec2(row, sd)) * 3.0); let hg = hash2(vec2(run + sd, row)); let iw = mix(0.09, 0.26, hg.x); let ix = q.x / iw; let hi = hash2(vec2(floor(ix) + sd, row + 5.0)); let tall = 0.42 + 0.48 * mix(hg.y, hi.x, 0.4); let far = smoothstep(0.35, 1.2, e.x / iw);
+        // 가게마다 주된 빛깔이 하나 있고, 나머지는 흰빛·베이지·먹빛·남빛이다
+        let own = clamp(abs(fract(hash1(vec2(sd, 3.0)) + (hg.y - 0.5) * 0.12 + vec3(0.0, 0.667, 0.333)) * 6.0 - 3.0) - 1.0, vec3(0.0), vec3(1.0)); let nk = fract(hg.x * 5.0 + sd); var it = select(select(vec3<f32>(0.66, 0.63, 0.57), vec3<f32>(0.40, 0.30, 0.20), nk > 0.40), select(vec3<f32>(0.045, 0.045, 0.052), vec3<f32>(0.10, 0.135, 0.21), nk > 0.80), nk > 0.62);
+        it = mix(it, mix(vec3<f32>(0.40), own, 0.62) * 0.75, step(0.66, hg.y)) * (0.62 + 0.55 * hi.x); let on_ = step(y, tall) * step(0.08, fract(ix)) * step(0.10, y) * step(1.0, row) * step(row, 5.0); let wall_ = vec3(pow(par_.x / 255.0, 2.2)) * vec3(1.0, 0.95, 0.86);
+        c = mix(wall_ * 0.62, it, mix(on_, tall * 0.7 * step(1.0, row) * step(row, 5.0), far)); c = mix(c, wall_, step(y, 0.09) * step(1.0, row)); occ = 0.82 + 0.18 * y; glow = c * 0.25; rough = 0.6; lk = 2; }
+    else if kind == 23 { glow = tint * 1.15; c = tint * 0.3; rough = 0.25; lk = 1; } // 속에 불을 켠 간판
     else if kind == 13 { rough = 0.62; c *= 0.9 + 0.2 * dirt; lk = 0; }
     else if kind == 14 { // 열차 겉: 결이 있는 스테인리스에 노선 빛깔 띠
         metal = 1.0; brushed = 1.0; let rib = lk == 1; c = vec3(0.58, 0.585, 0.59); rough = 0.27; if rib { let f = fract(q.y / 0.055); n2 = vec2(0.0, (smoothstep(0.0, 0.25, f) - smoothstep(0.75, 1.0, f)) * 0.0 + sin(f * 6.2832) * 0.35 * (1.0 - smoothstep(0.01, 0.03, e.y))); }
@@ -137,6 +153,6 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if ext.w > 3.5 && geo.y > 0.5 { // 갈아 낸 바닥에 비친 사람과 기둥: 화면에 이미 그려진 것을 읽는다
         let j2 = hash2(vin.position.xy + fract(w.time * 61.0) * 37.0) - 0.5; let Rj = normalize(R0 + vec3(j2.x, j2.y * 0.6, j2.y) * rough * rough * 1.6); if Rj.y > 0.01 { got = mirror(wp + vec3(0.0, 0.01, 0.0), Rj, 0.16, fract(52.9829189 * fract(dot(vin.position.xy + fract(w.time * 61.0) * 37.0, vec2(0.06711056, 0.00583715))))); } }
     got = vec4(got.rgb, got.w * (1.0 - smoothstep(0.85, 1.5, max(got.r, max(got.g, got.b))))); // 천장 등이 비친 자리는 화면 대신 셈으로 얻은 고른 빛을 쓴다: 모래처럼 튀지 않는다
-    var rgb = (col + refl * (1.0 - got.w) + glow) * LUX * view.exposure + F * got.rgb * got.w * mix(1.0, a, 0.5);
+    var rgb = (col + refl * (1.0 - got.w) + glow) * lux * view.exposure + F * got.rgb * got.w * mix(1.0, a, 0.5);
     let q0 = pbr_input_from_standard_material(vin, front); var o: FragmentOutput; o.color = main_pass_post_lighting_processing(q0, vec4(clamp(rgb, vec3(0.0), vec3(65000.0)), alpha)); return o;
 }

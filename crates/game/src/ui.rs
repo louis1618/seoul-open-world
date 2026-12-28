@@ -219,7 +219,7 @@ fn icon(images: &mut Assets<Image>, f: impl Fn(&mut tiny_skia::PathBuilder), str
 
 /// 동네 고르기: 이름, 한 줄, 위도, 경도, 바라볼 방향
 /// 이름, 한 줄 소개, 위도, 경도, 바라볼 방향, 고개를 든 각도(정해 둔 자리에 그대로 설 때)
-pub const PLACES: [(&str, &str, f64, f64, f32, Option<f32>); 15] = [
+pub const PLACES: [(&str, &str, f64, f64, f32, Option<f32>); 24] = [
     ("여의도 한강공원", "잔디와 강바람", 37.52905, 126.93205, 20.0, None),
     ("광화문광장", "북악산을 마주 보는 큰길", 37.57165, 126.97685, 0.0, None),
     ("북촌", "기와지붕이 이어지는 길", 37.58306, 126.98736, -90.0, Some(2.0)),
@@ -235,6 +235,15 @@ pub const PLACES: [(&str, &str, f64, f64, f32, Option<f32>); 15] = [
     ("코엑스", "영동대로와 무역센터", 37.51207, 127.06091, 170.0, Some(4.0)),
     ("김포공항", "비행기를 타는 곳", 37.55900, 126.80300, 230.0, None),
     ("인천공항", "바다 위의 활주로", 37.45642, 126.44799, 300.0, Some(2.0)),
+    ("창덕궁", "인정전 앞 품계석 사이", 37.57901, 126.99103, 8.6, Some(8.0)),
+    ("덕수궁", "돌기둥 늘어선 석조전", 37.56589, 126.97424, 2.0, Some(7.0)),
+    ("서울역", "옛 역과 새 역이 나란한 광장", 37.55524, 126.97224, 250.0, Some(6.0)),
+    ("청계천", "빌딩 사이로 흐르는 물길", 37.56876, 126.98006, 90.0, Some(0.0)),
+    ("용산", "연못에 비친 국립중앙박물관", 37.52215, 126.98006, 2.0, Some(3.0)),
+    ("이화여대", "땅을 갈라 만든 골짜기 ECC", 37.56019, 126.94561, 144.0, Some(2.0)),
+    ("석촌호수", "호수 위의 성과 놀이공원", 37.50815, 127.10108, 320.0, Some(6.0)),
+    ("올림픽공원", "날개를 편 평화의문", 37.51863, 127.11624, 255.0, Some(8.0)),
+    ("예술의전당", "갓을 얹은 오페라하우스", 37.48034, 127.01341, 175.0, Some(8.0)),
 ];
 pub const RIDES: [&str; 5] = ["걷기", "승용차", "스포츠카", "택시", "경비행기"];
 
@@ -442,7 +451,8 @@ fn rows(s: Screen, save: &Save, p: &Player, c: &Climate) -> Vec<Row> {
 }
 fn columns(s: Screen) -> usize {
     match s {
-        Screen::Places | Screen::Switch => 5,
+        Screen::Places => 6,
+        Screen::Switch => 5,
         _ => 1,
     }
 }
@@ -870,11 +880,12 @@ fn menu(mut commands: Commands, mut ui: ResMut<Ui>, skin: Res<Skin>, save: Res<S
             let wide = ui.screen == Screen::Places;
             commands.spawn((MenuRoot, GlobalZIndex(30), Node { flex_direction: FlexDirection::Column, justify_content: if wide { JustifyContent::Center } else { JustifyContent::FlexEnd }, align_items: AlignItems::Center, padding: UiRect::bottom(Val::Px(if wide { 0.0 } else { 70.0 })), row_gap: Val::Px(26.0), ..full }, if wide { shade(0.86, LinearGradient::TO_TOP, 220.0) } else { shade(0.80, LinearGradient::TO_TOP, 60.0) })).with_children(|b| {
                 b.spawn(txt(s, 2, if wide { 50.0 } else { 34.0 }, if wide { "어디로 갈까요?" } else { "무엇을 탈까요?" }, WHITE));
-                b.spawn(Node { width: Val::Px(5.0 * 296.0), flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, row_gap: Val::Px(18.0), ..default() }).with_children(|b| {
+                let (cw, ch) = if wide { (250.0, 131.0) } else { (296.0, 157.0) };
+                b.spawn(Node { width: Val::Px(if wide { 6.0 } else { 5.0 } * cw), flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, row_gap: Val::Px(18.0), ..default() }).with_children(|b| {
                     for (i, r) in list.iter().enumerate() {
                         let img = if wide { &s.places[i] } else { &s.rides[i] };
-                        b.spawn((RowUi(i), Node { width: Val::Px(296.0), flex_direction: FlexDirection::Column, padding: UiRect::horizontal(Val::Px(9.0)), row_gap: Val::Px(7.0), ..default() })).with_children(|b| {
-                            let mut e = b.spawn((Card(i), Node { width: Val::Px(278.0), height: Val::Px(157.0), border: UiRect::all(Val::Px(3.0)), border_radius: BorderRadius::all(Val::Px(12.0)), ..default() }, BorderColor::all(Color::NONE), BackgroundColor(Color::srgba(0.25, 0.32, 0.42, 0.5))));
+                        b.spawn((RowUi(i), Node { width: Val::Px(cw), flex_direction: FlexDirection::Column, padding: UiRect::horizontal(Val::Px(9.0)), row_gap: Val::Px(7.0), ..default() })).with_children(|b| {
+                            let mut e = b.spawn((Card(i), Node { width: Val::Px(cw - 18.0), height: Val::Px(ch), border: UiRect::all(Val::Px(3.0)), border_radius: BorderRadius::all(Val::Px(12.0)), ..default() }, BorderColor::all(Color::NONE), BackgroundColor(Color::srgba(0.25, 0.32, 0.42, 0.5))));
                             if *img != Handle::default() {
                                 e.insert(ImageNode::new(img.clone()));
                             }

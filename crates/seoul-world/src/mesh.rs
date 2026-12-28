@@ -114,6 +114,15 @@ impl MeshBuf {
             (n, dot(q[i], n))
         }));
     }
+    pub fn cut3(&mut self, q: [V2; 3]) {
+        let s = area(&q).signum();
+        let k = |i: usize| {
+            let n = mul(norm(sub(q[(i + 1) % 3], q[i])), s);
+            let n = [n[1], -n[0]];
+            (n, dot(q[i], n))
+        };
+        self.cut_by([k(0), k(1), k(2), k(2)]);
+    }
     /// 네 반평면(바깥을 보는 법선 n, n·p의 한계)에 모두 드는 곳을 도려낸다.
     fn cut_by(&mut self, k: [(V2, f32); 4]) {
         #[derive(Clone, Copy)]
