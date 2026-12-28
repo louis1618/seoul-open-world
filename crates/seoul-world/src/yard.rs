@@ -16,7 +16,7 @@ pub enum Front {
     /// 담에 난 대문. half=대문 폭의 절반
     Gate,
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Home {
     /// 건물 차례
     pub b: usize,
@@ -29,6 +29,12 @@ pub struct Home {
     pub seed: u32,
     /// 마당 나무 자리
     pub tree: Option<V2>,
+    /// 필로티 기둥 자리 (u, o). 건물 바깥이나 차도에 걸리는 것은 뺀다
+    pub posts: Vec<V2>,
+    /// 필로티 계단실이 놓인 쪽 (-1 0 1)
+    pub side: f32,
+    /// 필로티 뒤쪽을 막은 담벼락이 있는지
+    pub back: bool,
 }
 impl Home {
     /// 바깥에서 볼 때 오른쪽
@@ -44,11 +50,9 @@ impl Home {
     }
     /// 필로티 안쪽의 계단실: 가운데(u)와 앞면 깊이(o), 반너비와 반깊이
     pub fn core(&self) -> [f32; 4] {
-        let side = [-1.0f32, 0.0, 1.0][(self.f(1) * 2.999) as usize];
-        [side * (self.half - 1.9).max(0.0) * 0.92, -(self.deep * 0.30).clamp(0.9, 2.6), 1.45, (self.deep * 0.5 - (self.deep * 0.30).clamp(0.9, 2.6) * 0.5).clamp(1.2, 2.6)]
+        [self.side * (self.half - 1.9).max(0.0) * 0.92, -(self.deep * 0.30).clamp(0.9, 2.6), 1.45, (self.deep * 0.5 - (self.deep * 0.30).clamp(0.9, 2.6) * 0.5).clamp(1.2, 2.6)]
     }
-    /// 필로티 기둥 자리 (u, o)
-    pub fn posts(&self) -> Vec<V2> {
+    fn rows(&self) -> Vec<V2> {
         let n = (self.half * 2.0 / 5.4).round().max(1.0) as i32;
         let mut l = vec![];
         for i in 0..=n {
@@ -137,11 +141,26 @@ pub fn plan(w: &World, t: &mut TileData) {
             let run = b.pts.iter().map(|p| dot(sub(*p, mid), r)).fold([f32::MAX, f32::MIN], |a, v| [a[0].min(v), a[1].max(v)]);
             let deep = -b.pts.iter().map(|p| dot(sub(*p, mid), out)).fold(f32::MAX, f32::min);
             let fill = area(&b.pts).abs() / ((run[1] - run[0]) * deep).max(1.0);
-            let front = |front: Front, at: V2, half: f32, deep: f32| Home { b: i, front, at, out, half, deep, seed, tree: None };
+            let front = |front: Front, at: V2, half: f32, deep: f32| Home { b: i, front, at, out, half, deep, seed, tree: None, posts: vec![], side: 0.0, back: false };
             if b.kind == 1 && (3..=7).contains(&b.floors) && b.height > 8.0 && what == Stop::Road && gap < 6.5 && wide > 6.8 && deep > 6.8 && fill > 0.86 && b.base - b.low < 1.1 && rng.f() < 0.56 {
-                homes.push(front(Front::Piloti, add(mid, mul(r, (run[0] + run[1]) * 0.5)), (run[1] - run[0]) * 0.5, deep));
-                open.push(i);
-                continue;
+                let mut h = front(Front::Piloti, add(mid, mul(r, (run[0] + run[1]) * 0.5)), (run[1] - run[0]) * 0.5, deep);
+                let clear = |h: &Home, u: f32, o: f32| { let p = h.p(u, o); inside(&b.pts, p) && c.kerb(p) > 0.3 };
+                h.posts = h.rows().into_iter().filter(|q| clear(&h, q[0], q[1])).collect();
+                let k = (h.f(1) * 2.999) as usize;
+                let side = (0..3).map(|i| [-1.0f32, 0.0, 1.0][(k + i) % 3]).find(|s| {
+                    h.side = *s;
+                    let [cu, co, hu, ho] = h.core();
+                    [-1.0f32, 1.0].iter().all(|a| [0.0f32, -2.0].iter().all(|z| clear(&h, cu + a * (hu + 0.1), co + z * ho)))
+                });
+                // 계단실과 겹치는 기둥은 세우지 않는다 (그림과 부딪힘이 같은 목록을 쓴다)
+                let [cu, co, chu, cho] = h.core();
+                h.posts.retain(|q| (q[0] - cu).abs() >= chu + 0.3 || (q[1] - (co - cho)).abs() >= cho + 0.3);
+                h.back = h.f(21) < 0.6 && [-1.0f32, -0.5, 0.0, 0.5, 1.0].iter().all(|k| clear(&h, k * (h.half - 0.3), 0.25 - h.deep));
+                if side.is_some() && h.posts.len() >= 4 {
+                    homes.push(h);
+                    open.push(i);
+                    continue;
+                }
             }
             // 담장: 집을 감싼 네모의 네 면에서 바깥으로 얼마나 비었는지 잰다
             let fenced = b.kind == 2 && fill > 0.70 && rng.f() < 0.86 || b.kind == 1 && fill > 0.80 && rng.f() < 0.22;
@@ -260,6 +279,8 @@ struct Kit<'a> {
     m: &'a mut PropMesh,
     h: Home,
     y: f32,
+    /// 문에서 차도까지 빈 거리. 차양과 계단은 여기까지만 나온다
+    room: f32,
 }
 impl Kit<'_> {
     fn end(&mut self, from: usize, class: f32, occ: f32) {
@@ -280,9 +301,11 @@ impl Kit<'_> {
     fn steps(&mut self, c: &Ctx, half: f32, o: f32) {
         let g = c.y(self.h.p(0.0, o + 0.9));
         let n = (((self.y - g) / 0.17).ceil() as i32).clamp(1, 7);
+        // 차도까지 자리가 모자라면 디딤을 좁혀 가파르게 놓는다
+        let tread = ((self.room + 0.12 - o) / n as f32).clamp(0.07, 0.28);
         for i in 0..n {
             let top = -(i as f32) * 0.17 + 0.02;
-            self.bx(0.0, o + 0.16 + i as f32 * 0.28, top - 0.55, half, 0.16 + i as f32 * 0.001, 0.55, GRANITE, [0.36, 0.35, 0.33, 0.0]);
+            self.bx(0.0, o + (tread + 0.04) * 0.5 + i as f32 * tread, top - 0.55, half, (tread + 0.04) * 0.5 + i as f32 * 0.001, 0.55, GRANITE, [0.36, 0.35, 0.33, 0.0]);
         }
     }
     /// 우편함: 스테인리스 상자에 투입구
@@ -322,9 +345,10 @@ impl Kit<'_> {
         self.glass_door(o + 0.05, 0.96, 2.34);
         if canopy {
             let col = [[0.46, 0.45, 0.43, 0.0], [0.10, 0.10, 0.105, 0.3], [0.36, 0.25, 0.16, 0.0]][(s >> 7) as usize % 3];
-            self.bx(0.0, o + 0.62, 2.60, 1.62, 0.66, 0.15, if col[3] > 0.0 { PAINT } else { CONC }, col);
-            self.bx(0.0, o + 0.62, 2.75, 1.66, 0.70, 0.035, STEEL, [0.35, 0.36, 0.37, 0.6]);
-            self.lamp(0.0, o + 0.62, 2.592, 0.13, 0.75);
+            let d = 0.66f32.min((self.room + 0.25 - o) * 0.5).max(0.20);
+            self.bx(0.0, o + d - 0.04, 2.60, 1.62, d, 0.15, if col[3] > 0.0 { PAINT } else { CONC }, col);
+            self.bx(0.0, o + d - 0.04, 2.75, 1.66, d + 0.04, 0.035, STEEL, [0.35, 0.36, 0.37, 0.6]);
+            self.lamp(0.0, o + d.max(0.34) - 0.04, 2.592, 0.13, 0.75);
             self.steps(c, 1.36, o + 0.28);
         }
         // 인터폰과 우편함
@@ -365,7 +389,7 @@ impl Kit<'_> {
 pub fn build(c: &Ctx, m: &mut PropMesh, rng: &mut Rng) {
     for h in &c.t.homes {
         let b = &c.t.buildings[h.b];
-        let mut k = Kit { m, h: *h, y: b.base };
+        let mut k = Kit { m, h: h.clone(), y: b.base, room: c.lanes.room(h.at, h.out, 2.6) };
         match h.front {
             Front::Hall => {
                 k.hall(c, 0.0, true);
@@ -377,8 +401,9 @@ pub fn build(c: &Ctx, m: &mut PropMesh, rng: &mut Rng) {
                     k.bx(u, 0.03, -0.1, 0.06, 0.07, 2.24, PAINT, [0.20, 0.19, 0.18, 0.2]);
                 }
                 k.bx(0.0, 0.03, 2.05, 0.61, 0.07, 0.09, PAINT, [0.20, 0.19, 0.18, 0.2]);
-                k.bx(0.0, 0.36, 2.34, 0.95, 0.38, 0.10, CONC, [0.42, 0.41, 0.39, 0.0]);
-                k.lamp(0.0, 0.34, 2.335, 0.09, 0.8);
+                let d = 0.38f32.min((k.room + 0.25) * 0.5).max(0.16);
+                k.bx(0.0, d - 0.02, 2.34, 0.95, d, 0.10, CONC, [0.42, 0.41, 0.39, 0.0]);
+                k.lamp(0.0, d.max(0.11) - 0.02, 2.335, 0.09, 0.8);
                 k.steps(c, 0.78, 0.06);
                 if h.seed & 3 != 0 {
                     k.bx(0.86, 0.06, 1.12, 0.14, 0.06, 0.34, PAINT, if h.seed & 4 == 0 { [0.30, 0.03, 0.025, 0.3] } else { [0.05, 0.05, 0.055, 0.3] });
@@ -429,7 +454,7 @@ pub fn build(c: &Ctx, m: &mut PropMesh, rng: &mut Rng) {
 }
 
 fn piloti(c: &Ctx, k: &mut Kit, b: &Building, rng: &mut Rng) {
-    let h = k.h;
+    let h = k.h.clone();
     // 천장: 흰 판이나 나뭇결 판
     let col = [[0.52, 0.51, 0.49, 0.0], [0.40, 0.39, 0.38, 0.0], [0.33, 0.21, 0.12, 0.0], [0.52, 0.51, 0.49, 0.0]][(h.seed >> 6) as usize % 4];
     let from = k.m.solid.pos.len();
@@ -448,10 +473,7 @@ fn piloti(c: &Ctx, k: &mut Kit, b: &Building, rng: &mut Rng) {
     let clad = [(GRANITE, [0.30, 0.29, 0.27, 0.0]), (TILE_, [0.40, 0.40, 0.39, 0.0]), (GRANITE, [0.40, 0.34, 0.26, 0.0]), (CONC, [0.42, 0.41, 0.40, 0.0])][(h.seed >> 12) as usize % 4];
     let band = h.f(20) < 0.55;
     let [cu, co, chu, cho] = h.core();
-    for [u, o] in h.posts() {
-        if !inside(&b.pts, h.p(u * 0.96, o.min(-0.5).max(-h.deep + 0.5))) || (u - cu).abs() < chu + 0.3 && (o - (co - cho)).abs() < cho + 0.3 {
-            continue;
-        }
+    for [u, o] in h.posts.iter().copied() {
         k.bx(u, o, -1.4, 0.23, 0.23, OPEN + 1.4, clad.0, clad.1);
         c.take(h.p(u, o), 0.35);
         if band {
@@ -463,14 +485,14 @@ fn piloti(c: &Ctx, k: &mut Kit, b: &Building, rng: &mut Rng) {
     // 계단실: 유리문이 길을 본다
     let wall = [[0.33, 0.32, 0.30, 0.0], [0.10, 0.098, 0.095, 0.0], [0.44, 0.40, 0.33, 0.0]][(h.seed >> 16) as usize % 3];
     k.bx(cu, co - cho, -1.0, chu, cho, OPEN + 1.0, GRANITE, wall);
-    let mut d = Kit { m: &mut *k.m, h: Home { at: h.p(cu, co), ..h }, y: b.base };
+    let mut d = Kit { m: &mut *k.m, h: Home { at: h.p(cu, co), ..h.clone() }, y: b.base, room: 2.6 };
     d.hall(c, 0.0, false);
     d.lamp(0.0, 0.75, OPEN - 0.01, 0.16, 0.6);
     d.steps(c, 1.2, 0.28);
     c.take(h.p(cu, co + 0.6), 1.0);
     c.take(h.p(cu, co - cho), chu.max(cho));
     // 뒤쪽 담벼락
-    if h.f(21) < 0.6 {
+    if h.back {
         k.bx(0.0, -h.deep + 0.10, -1.0, h.half - 0.1, 0.09, OPEN + 1.0, CONC, [0.40, 0.39, 0.37, 0.0]);
     }
     // 주차 칸: 기둥 사이에 2.45 m씩
@@ -479,6 +501,10 @@ fn piloti(c: &Ctx, k: &mut Kit, b: &Building, rng: &mut Rng) {
     for i in 0..n {
         let u = (i as f32 + 0.5 - n as f32 * 0.5) * 2.45;
         if (u - cu).abs() < chu + 1.05 {
+            continue;
+        }
+        // 비뚤어진 집은 네모 바깥이 길이거나 옆집이다
+        if ![-1.05f32, 1.05].iter().all(|a| [-0.35f32, -0.35 - len_ * 0.5, -0.35 - len_].iter().all(|z| { let p = h.p(u + a, *z); inside(&b.pts, p) && c.kerb(p) > 0.12 })) {
             continue;
         }
         let q = h.p(u, -0.35 - len_ * 0.5);

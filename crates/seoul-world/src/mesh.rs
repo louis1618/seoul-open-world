@@ -57,6 +57,9 @@ impl MeshBuf {
     }
     /// a에서 b로 가는 기둥/관.
     pub fn tube(&mut self, a: V3, b: V3, r0: f32, r1: f32, n: u32, col: [f32; 4], cap: bool) {
+        // 굵을수록 촘촘히 감는다. 각진 기둥은 n = 4에 반지름 0.5 m 이상으로 부른다
+        let r = r0.max(r1);
+        let n = if n == 4 && r >= 0.5 { 4 } else { n.max(if r >= 1.5 { 24 } else if r >= 0.5 { 16 } else if r >= 0.2 { 12 } else if r >= 0.04 { 8 } else { n }) };
         let ax = norm3(sub3(b, a));
         let up = if ax[1].abs() > 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
         let s = norm3(cross3(up, ax));

@@ -1,3 +1,4 @@
+import bevy_pbr::render::shadows::fetch_directional_shadow;
 // 외벽 양식은 tools/looks.py 의 표를 그대로 읽는다 (cover 자리에 실어 보낸 정수 텍스처)
 struct Style { fh: f32, gf: f32, cw: f32, x0: f32, x1: f32, y0: f32, y1: f32, dep: f32, wall: vec3<f32>, layer: i32, scale: f32, rough: f32, jx: f32, jy: f32, glass: vec3<f32>, mirror: f32, frame: vec3<f32>, fw: f32,
     nx: f32, ny: f32, lit: f32, office: f32, acc: vec3<f32>, pat: i32, s0: f32, s1: f32, top: f32, crown: i32, gtype: i32, ends: f32, metal: f32, col: f32 };
@@ -210,6 +211,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let plain = !special && kind <= 5 && kind != 3 && (id < 37 || id > 76);
     if plain { let jh = hash2(vec2(seed * 173.0 + 5.0, s2 * 61.0)); if st.x0 > 0.02 && st.x1 < 0.98 && kind != 4 { let j = (jh.x - 0.45) * 0.15; st.x0 = clamp(st.x0 + j, 0.035, 0.40); st.x1 = clamp(st.x1 - j, 0.60, 0.965); }
         if kind <= 2 { st.nx = clamp(st.nx + floor(jh.y * 3.0) - 1.0, 1.0, 5.0); if jh.x > 0.35 { st.frame = pick(vec3(0.60, 0.60, 0.585), vec3(0.070, 0.070, 0.075), vec3(0.150, 0.080, 0.042), vec3(0.36, 0.37, 0.38), fract(jh.y * 7.3)); } } }
+    if id == 0 || plain || kind == 3 || kind == 10 { let bk = st.layer == 6 || st.layer == 8; st.wall = faded(st.wall, select(0.56, 0.74, bk)); st.acc = faded(st.acc, 0.66); st.frame = faded(st.frame, 0.70); }
     var s = surf(st.wall, st.rough, N);
     let vert = abs(N.y) < 0.6;
     let grime = 0.86 + 0.22 * fbm(vec2(u * 0.35 + seed * 50.0, v * 0.07));
@@ -308,8 +310,18 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 가까이에서는 스캔한 겉결을 한 겹 더: 칠한 쇠판, 거친 돌, 미장과 콘크리트
     let near0 = 1.0 - smoothstep(0.012, 0.05, max(length(du), length(dv)));
     if near0 > 0.01 && !brick { let ml = select(select(26, 24, st.layer == 9), 25, st.metal > 0.3); let sc = scang(ml, vec2(u + seed * 31.0, v), select(select(2.6, 1.3, st.layer == 9), 1.7, st.metal > 0.3), du, dv); wall *= mix(vec3(1.0), sc.c, near0 * select(0.55, 0.40, ml == 24)); wrough = clamp(wrough + (sc.r - 0.55) * 0.45 * near0, 0.05, 1.0); wn = normalize(wn + (T * sc.n.x - cross(N, T) * sc.n.y) * near0 * select(0.55, 0.30, st.metal > 0.3)); }
+    // 건물 모서리: 칼날 같은 선 대신 살짝 둥글게 빛을 받고, 부딪히고 바랜 자국이 남는다
+    let nearc = 1.0 - smoothstep(0.006, 0.030, max(length(du), length(dv)));
+    if nearc > 0.0 && id > 0 && part <= 1 {
+        let ce = LL * 0.5 - abs(u); let rr = select(0.050, 0.020, brick); let ck = clamp(1.0 - ce / rr, 0.0, 1.0) * nearc; let tk = clamp(1.0 - (HH - v) / rr, 0.0, 1.0) * nearc * step(v, HH);
+        wn = normalize(wn + T * sign(u) * ck * ck * 1.0 + vec3(0.0, tk * tk, 0.0));
+        let chip = smoothstep(0.11, 0.01, min(ce, max(HH - v, 0.0))) * smoothstep(0.52, 0.74, vnoise(vec2(v * 8.0 + seed * 90.0, u * 17.0)) * 0.6 + 0.4 * vnoise(vec2(v * 31.0, u * 37.0 + s2 * 40.0))) * nearc * (1.0 - clean);
+        wall = mix(wall, mix(vec3(dot(wall, vec3(0.33))), vec3(0.36, 0.35, 0.33), 0.55) * 1.05, chip * 0.75); wrough = mix(wrough, 0.95, chip);
+    }
     if kind == 6 { let c = band(u / 0.25, 0.0, 0.5, fu / 0.25); wall *= 0.82 + 0.3 * c; }
 
+    if vert && id > 0 && LL > 3.5 { let e1 = LL * 0.5 - abs(u); let e2 = HH - v; let wob = 0.030 + 0.030 * vnoise(vec2(v * 7.0 + u * 7.0, seed * 60.0)); let nr = 1.0 - smoothstep(0.012, 0.045, max(fu, fv)); let k1 = (1.0 - smoothstep(0.0, wob, e1)) * nr; let k2 = (1.0 - smoothstep(0.0, wob, e2)) * nr;
+        wn = normalize(wn + T * sign(u) * k1 * 0.85 + vec3(0.0, k2 * 0.85, 0.0)); let worn_ = max(k1, k2) * (1.0 - st.metal); wall = mix(wall, wall * 1.12 + vec3(0.030, 0.029, 0.027), worn_ * 0.8); wrough = mix(wrough, 0.9, worn_ * 0.5); }
     // 층과 칸 나누기: city.rs 의 layout()과 같은 식
     let big = HH > 14.0; let top = min(st.top, HH * 0.2); let gfh = min(st.gf, HH - 0.25);
     let up_ = HH - top - gfh; var nf = floor(up_ / st.fh + 0.5); if gfh <= 0.0 { nf = max(nf, 1.0); } let fh = max(up_ / max(nf, 1.0), 1.8);
@@ -433,12 +445,21 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     on = mix(on, sparkle, far) * w.night * w.dusk;
     var tone0 = vec3(0.0); if mode == 1 { let ti = till(w, seed, cell.x, trade, lit); on = mix(ti.on, sparkle, far) * w.night * w.dusk * select(1.0, 0.0, trade == 12); tone0 = ti.tone; }
     var tone = select(mix(vec3(1.0, 0.70, 0.40), vec3(1.0, 0.86, 0.68), r.y), mix(vec3(1.0, 0.92, 0.80), vec3(0.94, 0.97, 1.0), step(0.55, r3)), office); if mode == 1 { tone = tone0; }
-    var inside_ = vec3(0.10); var il = 0.75; let store = mode == 1;
+    var room_at = vec3(1.0, 1.0, 2.5); var room_face = 0; var inside_ = vec3(0.10); var il = 0.75; let store = mode == 1;
     if lod < 0.6 && seen > 0.0 {
         var rs = size; if store { rs = vec2(size.x, 2.9); } let rm = room(q, rs, d, select(select(4.2, 7.0, store || office), 11.0, mode >= 2), r, office || store || mode >= 2);
-        inside_ = rm.col; il = rm.light;
+        inside_ = rm.col; il = rm.light; room_at = rm.at; room_face = rm.face;
         if store && trade != 14 { let o = store_in(q, d, rm, rs, cc, r, max(fu, fv), trade); inside_ = o.rgb; il *= o.a; }
         if mode >= 2 || trade == 14 { let o = lobby_in(u + LL * 0.5, q.y + cell.y * size.y * select(0.0, 1.0, free.y), d, select(max(gfh - 0.35, 2.9), 2.9, store), seed, max(fu, fv)); inside_ = o.rgb; il = 0.80 * o.a; }
+    }
+    // 낮빛: 창가는 하늘빛으로 밝고 안으로 갈수록 어둡다. 볕이 드는 쪽이면 창 모양의 볕 자국이 방바닥과 벽에 앉는다 (window-shader의 방법)
+    var day_in = w.amb * 0.10;
+    if lod < 0.6 && seen > 0.0 && w.night < 0.98 {
+        let at = room_at; let sky_in = exp(-at.z / 2.3); day_in = w.amb * (0.045 + 0.34 * sky_in);
+        let Ld = lights.directional_lights[0].direction_to_light; let L3 = vec3(dot(Ld, T), Ld.y, -dot(Ld, N));
+        if L3.z < -0.03 { let k = at.z / -L3.z; let hq = at.xy + L3.xy * k; let gq = hq - select(lo, vec2(0.0), free);
+            let inw = stripe(hq.x, lo.x, hi.x, 0.03 + at.z * 0.012) * stripe(hq.y, lo.y, hi.y, 0.03 + at.z * 0.012) * (1.0 - band(gq.x / (span.x / nx) + 0.04, 0.0, 0.08, 0.02 + at.z * 0.008));
+            if inw > 0.01 { let vz = (view.view_from_world * vec4(wp, 1.0)).z; let sh = fetch_directional_shadow(0u, vec4(wp, 1.0), N, vz, vin.position.xy); let nn_ = select(select(abs(L3.x), abs(L3.y), room_face == 2), abs(L3.z), room_face == 0); day_in += w.sun * 0.318 * 0.72 * nn_ * inw * sh; } }
     }
     // 커튼·블라인드
     let curtain = select(select(0.42, 0.30, office), 0.0, mode > 0); let cy = q.y / size.y; let cover_ = step(r3, curtain * 1.6) * step(mix(0.15, 0.75, r.y), cy) * (1.0 - sp);
@@ -448,17 +469,17 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if plain && (kind == 0 || (kind == 5 && HH < 45.0)) && mode == 0 {
         let ft = hash2(vec2(cell.y * 7.7 + 3.0, seed * 133.0 + s2 * 17.0)); let qy = clamp((q.y - lo.y) / max(hi.y - lo.y, 0.1), 0.0, 1.0); let hc = fract(ft.y * 5.31); let many = select(1.0, 0.55, kind == 5);
         let hue = select(pick(vec3(0.40, 0.020, 0.025), vec3(0.020, 0.090, 0.380), vec3(0.62, 0.38, 0.020), vec3(0.020, 0.210, 0.090), hc * 2.0), pick(vec3(0.62, 0.170, 0.020), vec3(0.030, 0.270, 0.420), vec3(0.42, 0.030, 0.170), vec3(0.62, 0.62, 0.60), hc * 2.0 - 1.0), hc > 0.5);
-        if ft.x < 0.17 * many { film = mix(step(qy, 0.36 + 0.30 * ft.y), 0.45, far); ftone = hue; }
-        else if ft.x < 0.27 * many { film = mix(step(0.12, hash1(cc * 2.7)), 0.85, far); ftone = mix(hue, vec3(0.60), 0.18) * (0.75 + 0.35 * step(0.5, fract(qy * 2.0 + 0.24))); }
-        else if ft.x < 0.45 * many { film = mix(step(0.10 + 0.75 * hash1(cc * 5.3), qy), 0.5, far); ftone = mix(vec3(0.66, 0.64, 0.58), vec3(0.52, 0.56, 0.60), step(0.6, hc)) * (0.90 + 0.10 * sin(q.y * 130.0) * (1.0 - far)); }
-        else if ft.x < 0.60 * many { let hp = hash2(cc * 3.9 + 2.0); let bl = step(0.45 + 0.2 * hp.y, qy); film = mix(step(0.25, hp.x), 0.7, far); let c1 = pick(vec3(0.62, 0.44, 0.020), vec3(0.44, 0.022, 0.030), vec3(0.025, 0.120, 0.420), vec3(0.64, 0.63, 0.60), hp.y); let c2 = pick(vec3(0.05), vec3(0.64, 0.62, 0.58), vec3(0.62, 0.150, 0.020), vec3(0.020, 0.200, 0.110), fract(hp.x * 9.1)); ftone = mix(mix(c1, c2, bl), (c1 + c2) * 0.5, far); }
+        if ft.x < 0.07 * many { film = mix(step(qy, 0.22 + 0.20 * ft.y), 0.25, far); ftone = faded(hue, 0.82); }
+        else if ft.x < 0.10 * many { film = mix(step(0.45, hash1(cc * 2.7)), 0.55, far); ftone = faded(mix(hue, vec3(0.60), 0.18), 0.78) * (0.75 + 0.35 * step(0.5, fract(qy * 2.0 + 0.24))); }
+        else if ft.x < 0.40 * many { film = mix(step(0.10 + 0.75 * hash1(cc * 5.3), qy), 0.5, far); ftone = mix(vec3(0.66, 0.64, 0.58), vec3(0.52, 0.56, 0.60), step(0.6, hc)) * (0.90 + 0.10 * sin(q.y * 130.0) * (1.0 - far)); }
+        else if ft.x < 0.60 * many { let hp = hash2(cc * 3.9 + 2.0); let bl = step(0.45 + 0.2 * hp.y, qy); film = mix(step(0.70, hp.x), 0.3, far); let c1 = pick(vec3(0.62, 0.44, 0.020), vec3(0.44, 0.022, 0.030), vec3(0.025, 0.120, 0.420), vec3(0.64, 0.63, 0.60), hp.y); let c2 = pick(vec3(0.05), vec3(0.64, 0.62, 0.58), vec3(0.62, 0.150, 0.020), vec3(0.020, 0.200, 0.110), fract(hp.x * 9.1)); ftone = faded(mix(mix(c1, c2, bl), (c1 + c2) * 0.5, far), 0.82); }
         film *= 1.0 - sp;
     }
     // 진짜 방이 놓인 칸: 24 m 안에서는 그린 방 대신 유리 너머가 비친다
     var clear = 0.0; if ext.w > 6.5 { let mid = wp - T * (pos.x - size.x * 0.5); clear = 1.0 - smoothstep(25.0, 32.0, length(mid.xz - view.world_position.xz)); }
     var see = mix(inside_, cur, cover_ * (1.0 - far) + curtain * 0.5 * far);
-    var pane = glass * select(mix(0.42, 0.8, far), 0.05, store) + see * mix(select(select(0.055, 0.018, store), 0.030, mode >= 2), 0.04, w.night) + cur * cover_ * 0.12 * (1.0 - far); var prough = 0.05; var pmetal = 0.0; var refl = 0.5 + 1.05 * st.mirror; var pn = N;
-    if film > 0.0 { pane = mix(pane, ftone * 0.80, film); see = mix(see, ftone * 0.85, film * 0.9); prough = mix(prough, 0.16, film); refl = mix(refl, 0.55, film); }
+    var pane = glass * select(mix(0.42, 0.8, far), 0.05, store) + see * mix(select(select(0.055, 0.018, store), 0.030, mode >= 2), 0.04, w.night) + cur * cover_ * 0.36 * (1.0 - far); var prough = 0.05; var pmetal = 0.0; var refl = 0.74 + 0.85 * st.mirror; var pn = N;
+    if film > 0.0 { pane = mix(pane, ftone * 0.52, film); see = mix(see, ftone * 0.85, film * 0.9); } // 막은 유리 안쪽에 붙어 겉은 그대로 비친다
     pane = mix(pane, st.acc * tone_, sp); prough = mix(prough, 0.22, sp); refl = mix(refl, 0.5, sp); on *= 1.0 - sp;
     // 가게 유리에 붙은 전단과 색띠, 내려진 셔터
     var shutter = 0.0;
@@ -483,13 +504,14 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     clear *= seen * (1.0 - bar); pane = mix(pane, vec3(0.0), clear);
     s.base = mix(s.base, pane, seen); s.base = mix(s.base, fcol, seen * bar); pull *= 1.0 - shutter; s.base = mix(s.base, vec3(0.62), seen * pull); clear *= 1.0 - pull;
     s.rough = mix(mix(s.rough, prough, seen), 0.42, seen * bar); s.metal = mix(mix(s.metal, pmetal, seen), 0.35, seen * bar); s.refl = mix(mix(s.refl, refl, seen), 0.5, seen * bar);
+    { let rim_ = min(select(hi.y - q.y, 9.0, free.y), min(select(q.x - lo.x, 9.0, free.x), select(hi.x - q.x, 9.0, free.x)) * 1.6); let dk = clamp(dep * 1.3, 0.0, 0.5) * shallow; s.occ = mix(s.occ, s.occ * mix(1.0 - 0.62 * smoothstep(0.0, 0.12, dk), 1.0, smoothstep(0.0, dk + 0.02, rim_)), seen); }
     // 유리는 판마다 아주 조금 기울어 반사가 자연스럽게 갈라진다
-    let pid = cc * 2.3 + floor(vec2(gx_ / pw, g.y / ph)) * 0.37; let tilt = (hash2(pid + 4.0) - 0.5) * 0.011 * (1.0 - far) + (vec2(vnoise(vec2(u, v) * 0.5 + cc), vnoise(vec2(v, u) * 0.4 + cc * 2.0)) - 0.5) * 0.0011 * (1.0 - far);
-    s.n = normalize(mix(s.n, normalize(pn + T * tilt.x + vec3(0.0, tilt.y, 0.0)), seen * (1.0 - bar)));
+    let pid = cc * 2.3 + floor(vec2(gx_ / max(pw, 1e-3), g.y / max(ph, 1e-3))) * 0.37; let tilt = (hash2(pid + 4.0) - 0.5) * 0.011 * (1.0 - far) + (vec2(vnoise(vec2(u, v) * 0.5 + cc), vnoise(vec2(v, u) * 0.4 + cc * 2.0)) - 0.5) * 0.0011 * (1.0 - far);
+    if seen > 0.001 { s.n = normalize(mix(s.n, normalize(pn + T * tilt.x + vec3(0.0, tilt.y, 0.0)), clamp(seen * (1.0 - bar), 0.0, 1.0))); }
     s.occ = mix(s.occ, s.occ * mix(1.0, 0.80, clamp(dep * 2.0, 0.0, 1.0)) * select(1.0, 0.45, mode == 3), seen);
     // 가까이에서는 방 안이 보이도록 눈부심을 줄이고, 멀리서는 불빛 한 점으로 또렷하게
     let lum = select(select(mix(13.0, 23.0, far), mix(15.0, 27.0, far), office), select(mix(17.0, 42.0, far), 15.0, mode >= 2), mode > 0) * select(mix(0.16, 1.30, pow(fract(r.y * 0.62 + r3 * 0.71), 1.7)) * mix(0.62, 1.18, clamp(q.y / size.y, 0.0, 1.0)), mix(0.45, 1.2, r.y), mode > 0) * mix(1.0, 2.3, smoothstep(350.0, 1300.0, dist)); // 창마다 밝기가 크게 다르고, 천장 등에 가까운 위쪽이 밝다
-    let dayin = select(0.0, select(0.20, 1.45, store), store || mode >= 2) * (0.35 + 0.65 * il) * (1.0 - w.night) * dot(w.amb, vec3(0.33)) * (1.0 - shutter); // 낮에도 가게 안은 조명과 하늘빛으로 어렴풋이 보인다
+    let dayin = (day_in * (1.0 - cover_) * (1.0 - film) + vec3(select(0.0, select(0.20, 1.45, store), store || mode >= 2) * (0.35 + 0.65 * il) * dot(w.amb, vec3(0.33)))) * (1.0 - w.night) * (1.0 - shutter); // 낮에도 가게 안은 조명과 하늘빛으로 어렴풋이 보인다
     s.glow = see * (tone * il * lum * on + dayin) * seen * (1.0 - bar) * (1.0 - clear) + s.base * street_glow(w, v) * (1.0 - seen) * (0.72 + 9.0 * far_pool(wp.xz + w.origin, w, dist));
     // 멀어서 따로 세우지 않는 간판의 불빛: 상가 아래쪽에 색색으로 흩어진다
     let fs = smoothstep(450.0, 1000.0, dist) * w.lamps;

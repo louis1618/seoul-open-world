@@ -197,6 +197,7 @@ pub struct Cam;
 enum Bit {
     Car,
     Wheel(usize),
+    Under,
     Caliper(usize),
     Steering,
     Plane,
@@ -318,6 +319,7 @@ fn build_car(commands: &mut Commands, models: &Models, plain: &mut Assets<Standa
             c.spawn((Mesh3d(models.get(&format!("wheel_{n}"))), models.body.clone(), paint.clone(), Transform::default(), Bit::Wheel(i)));
             c.spawn((Mesh3d(models.get(if kind == 1 { "caliper_sport" } else { "caliper" })), models.body.clone(), paint.clone(), Transform::default(), Bit::Caliper(i)));
         }
+        c.spawn((models.under((s.half_len, s.half_wid), -s.cg), Bit::Under));
         let wheel = if kind == 1 { "steering_sport" } else { "steering" };
         c.spawn((Mesh3d(models.get(wheel)), models.body.clone(), paint.clone(), Transform::default(), Bit::Steering)).with_child(models.print(wheel));
         if let Some(m) = models.beams.get(&format!("t_{n}_low")) {
@@ -1005,6 +1007,11 @@ fn dress_up(mut commands: Commands, mut plain: ResMut<Assets<StandardMaterial>>,
             tag.set_if_neq(MeshTag::new(look.tag()));
         }
         match b {
+            Bit::Under => {
+                // 바퀴가 떠 있으면 그늘도 멀어지며 사라진다
+                let c = &p.car;
+                t.translation.y = (0..4).map(|i| c.hub(i).y).sum::<f32>() * 0.25 - c.spec.radius + if c.wheels.iter().any(|w| w.contact) { 0.035 } else { 60.0 };
+            }
             Bit::Wheel(i) => {
                 let w = &p.car.wheels[*i];
                 let turn = if *i < 2 { p.car.steer } else { 0.0 };

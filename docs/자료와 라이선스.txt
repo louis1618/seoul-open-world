@@ -114,6 +114,14 @@
    한 장 한 장의 저작자와 사용 조건, 사진을 구하지 못한 곳은 '참고 사진.txt'와 '지하철 출구.txt'에 있습니다.
 
 
+11. 방법을 참고한 공개 코드
+   코드를 옮겨 오지는 않고, 방법만 읽고 이 게임에 맞게 새로 썼습니다.
+   surface-cascades - aevyrie, MIT 또는 Apache-2.0 (벽과 바닥에서 튕긴 빛을 여러 간격의 표본으로 나누어 담는 방법)
+    https://github.com/aevyrie/surface-cascades
+   window-shader - sunsided, MIT 또는 Apache-2.0 등 (유리 너머의 방과 커튼, 비치는 하늘을 한 장의 면에서 그리는 방법)
+    https://github.com/sunsided/window-shader
+
+
 직접 만든 것
 
 차와 비행기의 겉과 속, 버스, 오토바이, 따릉이, 동상, 궁궐 문, 한옥, 나무, 거리 시설, 간판, 번호판, 아이콘,

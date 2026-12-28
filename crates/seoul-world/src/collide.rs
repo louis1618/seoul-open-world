@@ -21,6 +21,7 @@ pub struct Ground {
 }
 
 struct Block {
+    what: &'static str,
     pts: Vec<V2>,
     y0: f32,
     y1: f32,
@@ -32,13 +33,35 @@ struct Deck {
     b: V2,
     ya: f32,
     yb: f32,
-    half: f32,
+    half: [f32; 2],
+    /// 두 끝의 왼쪽과 오른쪽 가장자리 높이
+    sa: V2,
+    sb: V2,
     tunnel: bool,
     /// 사람만 다니는 다리와 계단
     foot: bool,
+    /// 몇째 길인지, 두 끝의 섞는 거리 (Rib.end)
+    e: u16,
+    end: [V2; 2],
+    /// 두 끝이 높이 없이 땅에 그대로 깔린 자리인지, 가로 기울기 (Rib.level과 같은 식으로 둥근 끝의 높이를 구한다)
+    bare: [bool; 2],
+    lean: [V2; 2],
+    /// 두 끝의 가로 방향 (Rib.n), 구간의 끝인지
+    n: [V2; 2],
+    tip: [bool; 2],
+    /// 두 끝에서 이어지는 노면의 방향 (끝에서 멀어지는 쪽). 없으면 0
+    join: [V2; 2],
+    /// 다리도 굴도 아니어서 땅에 닿을 수 있는 노면
+    tie: bool,
+    /// 땅에 닿는 노면(다리도 굴도 아님): 땅이 더 높으면 땅을 깎고 지나간다
+    cut: bool,
 }
 const M: f32 = 320.0;
+/// 타일 밖으로 이만큼까지 뻗은 것을 본다 (04_tiles.py가 길을 440 m보다 짧게 나눈다)
+const NEAR: f32 = 250.0;
 const GC: f32 = 16.0;
+/// 땅보다 낮은 길 옆으로 땅을 깎아 내는 너비 (terrain.rs의 graded와 같다)
+pub const CUT: f32 = 2.6;
 const GN: usize = 72;
 
 pub struct TileCollider {
@@ -47,11 +70,13 @@ pub struct TileCollider {
     blocks: Vec<Block>,
     decks: Vec<Deck>,
     walks: Vec<Poly>,
+    /// 뜬 교차로의 모퉁이와 그 둘레
+    fills: Vec<(Fill, V2, V2)>,
     waters: Vec<Water>,
     gb: Vec<Vec<u16>>,
     gd: Vec<Vec<u16>>,
     /// 가로수 줄기와 기둥: 자리, 반지름, 아래와 위
-    posts: Vec<(V2, f32, f32, f32)>,
+    posts: Vec<(V2, f32, f32, f32, &'static str)>,
     gp: Vec<Vec<u16>>,
 }
 /// 부딪히는 거리 시설의 반지름과 높이(m).
@@ -87,7 +112,7 @@ pub fn bounds(p: &[V2]) -> (V2, V2) {
 impl TileCollider {
     pub fn new(w: &World, t: &TileData) -> Self {
         let o = t.origin();
-        let mut c = TileCollider { o, cover: t.cover.clone(), blocks: vec![], decks: vec![], walks: t.sidewalks.clone(), waters: t.waters.clone(), gb: vec![vec![]; GN * GN], gd: vec![vec![]; GN * GN], posts: vec![], gp: vec![vec![]; GN * GN] };
+        let mut c = TileCollider { o, cover: t.cover.clone(), blocks: vec![], decks: vec![], walks: t.sidewalks.clone(), fills: t.fills.iter().map(|f| { let p: Vec<V2> = f.tris.iter().flatten().map(|v| [v[0], v[2]]).collect(); let (a, b) = bounds(&p); (f.clone(), a, b) }).collect(), waters: t.waters.clone(), gb: vec![vec![]; GN * GN], gd: vec![vec![]; GN * GN], posts: vec![], gp: vec![vec![]; GN * GN] };
         for b in &t.buildings {
             if b.kind == 12 {
                 continue;
@@ -96,7 +121,7 @@ impl TileCollider {
             for k in cells(min, max) {
                 c.gb[k].push(c.blocks.len() as u16);
             }
-            c.blocks.push(Block { pts: b.pts.clone(), y0: if b.lift > 0.1 { b.base + b.lift } else if b.open > 0.0 { b.base + b.open } else { b.low - 3.0 }, y1: b.base + b.height, min, max });
+            c.blocks.push(Block { what: "건물", pts: b.pts.clone(), y0: if b.lift > 0.1 { b.base + b.lift } else if b.open > 0.0 { b.base + b.open } else { b.low - 3.0 }, y1: b.base + b.height, min, max });
         }
         // 필로티의 계단실과 기둥, 닫힌 대문
         for h in &t.homes {
@@ -110,15 +135,16 @@ impl TileCollider {
                 for k in cells(min, max) {
                     c.gb[k].push(c.blocks.len() as u16);
                 }
-                c.blocks.push(Block { pts, y0, y1, min, max });
+                c.blocks.push(Block { what: "필로티·대문", pts, y0, y1, min, max });
             };
             match h.front {
                 crate::yard::Front::Piloti => {
                     let [cu, co, chu, cho] = h.core();
                     put(cu, co - cho, chu, cho, b.low - 3.0, b.base + b.open);
-                    for [u, o] in h.posts() {
+                    for [u, o] in h.posts.iter().copied() {
                         put(u, o, 0.24, 0.24, b.low - 3.0, b.base + b.open);
                     }
+                    if h.back { put(0.0, 0.10 - h.deep, h.half - 0.1, 0.12, b.low - 3.0, b.base + b.open) }
                 }
                 crate::yard::Front::Gate if h.half < 1.2 => {
                     let y = w.height(o[0] + h.at[0], o[1] + h.at[1]);
@@ -140,7 +166,7 @@ impl TileCollider {
             }
             let y = |p: V2| w.height(o[0] + p[0], o[1] + p[1]);
             let (a, b) = (y(f.a), y(f.b));
-            c.blocks.push(Block { pts, y0: a.min(b) - 2.0, y1: a.max(b) + f.h, min, max });
+            c.blocks.push(Block { what: "담장", pts, y0: a.min(b) - 2.0, y1: a.max(b) + f.h, min, max });
         }
         // 지하철 계단은 난간 둘레로 막는다
         for e in t.exits.iter().filter(|e| e.hole) {
@@ -155,7 +181,7 @@ impl TileCollider {
                     for k in cells(min, max) {
                         c.gb[k].push(c.blocks.len() as u16);
                     }
-                    c.blocks.push(Block { pts, y0: y + up, y1: y + if kind == 'O' { 1.6 } else { 3.4 }, min, max });
+                    c.blocks.push(Block { what: "역 계단", pts, y0: y + up, y1: y + if kind == 'O' { 1.6 } else { 3.4 }, min, max });
                 }
                 continue;
             }
@@ -165,14 +191,14 @@ impl TileCollider {
                 c.gb[k].push(c.blocks.len() as u16);
             }
             let y = w.height(o[0] + e.p[0], o[1] + e.p[1]);
-            c.blocks.push(Block { pts, y0: y - 3.0, y1: y + if kind == 'O' { 1.6 } else { 3.4 }, min, max });
+            c.blocks.push(Block { what: "역 계단", pts, y0: y - 3.0, y1: y + if kind == 'O' { 1.6 } else { 3.4 }, min, max });
         }
         for (pts, y0, y1) in crate::street::slab_blocks(w, t) {
             let (min, max) = bounds(&pts);
             for k in cells(min, max) {
                 c.gb[k].push(c.blocks.len() as u16);
             }
-            c.blocks.push(Block { pts, y0, y1, min, max });
+            c.blocks.push(Block { what: "정류장 섬", pts, y0, y1, min, max });
         }
         if let Some(b) = w.brook.as_ref().filter(|_| crate::brook::near(t)) {
             for (pts, y0, y1) in b.blocks(o) {
@@ -180,7 +206,7 @@ impl TileCollider {
                 for k in cells(min, max) {
                     c.gb[k].push(c.blocks.len() as u16);
                 }
-                c.blocks.push(Block { pts, y0, y1, min, max });
+                c.blocks.push(Block { what: "물길 벽", pts, y0, y1, min, max });
             }
         }
         for m in &w.monuments {
@@ -194,7 +220,7 @@ impl TileCollider {
                 for k in cells(min, max) {
                     c.gb[k].push(c.blocks.len() as u16);
                 }
-                c.blocks.push(Block { pts, y0: y + y0, y1: y + y1, min, max });
+                c.blocks.push(Block { what: "랜드마크", pts, y0: y + y0, y1: y + y1, min, max });
             }
         }
         for l in w.meta.landmarks.iter().filter(|l| !w.monuments.iter().any(|m| m.id == l.id as u32)) {
@@ -208,43 +234,54 @@ impl TileCollider {
                 for k in cells(min, max) {
                     c.gb[k].push(c.blocks.len() as u16);
                 }
-                c.blocks.push(Block { pts, y0, y1, min, max });
+                c.blocks.push(Block { what: "옛 랜드마크", pts, y0, y1, min, max });
             }
         }
-        for e in &t.edges {
+        // 마디마다 만나는 길: 몇째 길인지, 땅에 붙었는지, 마디에서 나가는 방향
+        let mut ends: std::collections::HashMap<u32, Vec<(usize, bool, V2)>> = Default::default();
+        for (i, e) in t.edges.iter().enumerate().filter(|(_, e)| e.k <= 7 && !e.low() && e.pts.len() > 1) {
+            let n = e.pts.len();
+            for (id, p, q) in [(e.a, e.pts[0], e.pts[1]), (e.b, e.pts[n - 1], e.pts[n - 2])] {
+                ends.entry(id).or_default().push((i, p[1].is_nan() && q[1].is_nan(), norm(sub([q[0], q[2]], [p[0], p[2]]))));
+            }
+        }
+        for (ei, e) in t.edges.iter().enumerate() {
             if e.k == 8 || e.low() || !e.pts.iter().any(|p| !p[1].is_nan()) {
                 continue;
             }
             let rb = ribbon(w, o, e, 8.0);
-            for s in rb.windows(2) {
-                if s[0].on_ground && s[1].on_ground {
+            // 두 길만 만나고 둘 다 높이가 적혀 있으면 이어진 한 길이다
+            let open = |id: u32| ends.get(&id).filter(|v| v.len() == 2 && v.iter().all(|q| !q.1)).and_then(|v| v.iter().find(|q| q.0 != ei)).map_or([0.0; 2], |q| q.2);
+            for (si, s) in rb.windows(2).enumerate() {
+                if s[0].bare && s[1].bare {
                     continue;
                 }
-                let h = e.width * 0.5;
+                let join = [if si == 0 { open(e.a) } else { [0.0; 2] }, if si + 2 == rb.len() { open(e.b) } else { [0.0; 2] }];
+                let h = (s[0].half * len(s[0].n)).max(s[1].half * len(s[1].n)) + CUT;
                 let (min, max) = bounds(&[s[0].p, s[1].p]);
                 for k in cells([min[0] - h, min[1] - h], [max[0] + h, max[1] + h]) {
                     c.gd[k].push(c.decks.len() as u16);
                 }
-                c.decks.push(Deck { a: s[0].p, b: s[1].p, ya: s[0].y, yb: s[1].y, half: h, tunnel: (s[0].vf | s[1].vf) & 2 != 0, foot: e.k >= 9 });
+                c.decks.push(Deck { a: s[0].p, b: s[1].p, ya: s[0].y, yb: s[1].y, half: [s[0].half, s[1].half], sa: s[0].side, sb: s[1].side, tunnel: (s[0].vf | s[1].vf) & 2 != 0, foot: e.k >= 9, e: ei as u16, end: [s[0].end, s[1].end], bare: [s[0].bare, s[1].bare], lean: [s[0].lean, s[1].lean], n: [s[0].n, s[1].n], tip: [si == 0, si + 2 == rb.len()], join, tie: (s[0].vf | s[1].vf) & 2 == 0, cut: e.k <= 7 && (s[0].vf | s[1].vf) & 3 == 0 });
             }
         }
         c
     }
     /// 가로수와 기둥을 세운다. 화면에 놓은 것과 같은 목록을 쓴다.
     pub fn plant(mut self, m: &crate::props::PropMesh) -> Self {
-        let mut stand = |p: V2, r: f32, y: f32, h: f32| {
+        let mut stand = |p: V2, r: f32, y: f32, h: f32, what: &'static str| {
             for k in cells([p[0] - r, p[1] - r], [p[0] + r, p[1] + r]) {
                 self.gp[k].push(self.posts.len() as u16);
             }
-            self.posts.push((p, r, y - 0.5, y + h));
+            self.posts.push((p, r, y - 0.5, y + h, what));
         };
         for p in &m.masts {
-            stand([p[0], p[2]], 0.15, p[1], 6.0);
+            stand([p[0], p[2]], 0.15, p[1], 6.0, "기둥");
         }
         for v in &m.cars {
             let [hl, hw] = crate::parked::size(v.kind);
             for k in [-1.0f32, 0.0, 1.0] {
-                stand([v.at[0] + v.dir[0] * (hl - hw) * k, v.at[2] + v.dir[1] * (hl - hw) * k], hw, v.at[1], 1.45);
+                stand([v.at[0] + v.dir[0] * (hl - hw) * k, v.at[2] + v.dir[1] * (hl - hw) * k], hw, v.at[1], 1.45, "세운 차");
             }
         }
         for i in &m.inst {
@@ -255,7 +292,7 @@ impl TileCollider {
                     None => continue,
                 },
             };
-            stand([i.at[0], i.at[2]], r, i.at[1], h);
+            stand([i.at[0], i.at[2]], r, i.at[1], h, (i.id as usize).checked_sub(crate::props::TREES as usize).map_or("나무", |k| crate::props::THINGS[k].0));
         }
         self
     }
@@ -295,7 +332,7 @@ impl Colliders {
         }
     }
     fn near(x: f32, z: f32) -> impl Iterator<Item = (i32, i32)> {
-        let f = |v: f32| ((v - 250.0) / TILE).floor() as i32..=((v + 250.0) / TILE).floor() as i32;
+        let f = |v: f32| ((v - NEAR) / TILE).floor() as i32..=((v + NEAR) / TILE).floor() as i32;
         let r = f(x);
         f(z).flat_map(move |j| r.clone().map(move |i| (i, j)))
     }
@@ -367,39 +404,105 @@ impl Colliders {
         let mut have = base <= step;
         // 구간 끝의 둥근 자리: 이어지는 면이 없을 때만 쓴다 (넓은 비탈에서 옆 구간 높이가 섞이지 않게)
         let mut cap: Option<Ground> = None;
+        // 길이 굽은 바깥쪽의 쐐기꼴 틈에서 가장 가까운 구간의 끝
+        let mut wedge: Option<(Ground, f32)> = None;
+        let (mut tcap, mut tube): (Option<(Ground, f32)>, bool) = (None, false);
+        // 이 자리에 겹친 노면들: 길 번호, 가운데에서 떨어진 거리, 높이, 법선, 몫. 겹친 곳은 섞어서 턱 없이 넘어간다
+        let mut laps: [((usize, u16), f32, f32, V3, f32, f32); 8] = [((0, 0), 0.0, 0.0, [0.0, 1.0, 0.0], 0.0, 0.0); 8];
+        let mut nl = 0;
+        let mut land = false;
+        let mut bank = f32::MAX;
+        let mut fill: Option<Ground> = None;
         self.each(x, z, |c, p| {
+            for (f, a, b) in &c.fills {
+                if p[0] < a[0] - 0.1 || p[1] < a[1] - 0.1 || p[0] > b[0] + 0.1 || p[1] > b[1] + 0.1 { continue }
+                if let Some((y, normal)) = f.at(p, 0.06).map(|v| (if f.bridge { v.0 } else { crate::roads::settle(v.0, ty + ROAD_LIFT) }, v.1)).filter(|v| v.0 <= step && fill.is_none_or(|f| v.0 > f.y)) {
+                    fill = Some(Ground { y, normal, surface: Surface::Road, deck: true });
+                }
+            }
+            let me = c as *const TileCollider as usize;
             for i in &c.gd[c.cell(p)] {
                 let d = &c.decks[*i as usize];
                 if d.foot && !foot || d.tunnel && bed.is_some() {
                     continue;
                 }
-                let (q, t) = closest(d.a, d.b, p);
-                let away = sub(p, q);
-                if len(away) > d.half + 0.05 {
+                let Some((t, x)) = crate::roads::foot(d.a, d.b, d.n[0], d.n[1], p) else { continue };
+                let far = (t > 0.5) as usize;
+                let end = !(-1e-3..=1.001).contains(&t);
+                if end && !d.tip[far] { continue }
+                let t = t.clamp(0.0, 1.0);
+                let half = lerp(d.half[0], d.half[1], t);
+                // 가운데에서 떨어진 거리. 구간 끝을 지난 둥근 자리에서는 끝점까지의 거리
+                let away = sub(p, [d.a, d.b][far]);
+                let u = norm(sub(d.b, d.a));
+                let off = if end { len(away) } else { x.abs() };
+                if off > half + if d.tunnel { 1.0 } else { 0.05 } {
+                    if d.cut && !end && off < half + CUT {
+                        let k = (x > 0.0) as usize;
+                        // 몇 cm 차이는 그대로 두고, 뚜렷이 낮은 길 옆만 깎는다
+                        let (e, g) = (lerp(d.sa[k], d.sb[k], t), ty + ROAD_LIFT);
+                        bank = bank.min(g - (g - e).max(0.0) * (1.0 - (off - half) / CUT) * smoothstep(0.25, 0.7, g - e));
+                    }
                     continue;
                 }
-                let end = (t <= 0.0 || t >= 1.0) && dot(away, norm(sub(d.b, d.a))).abs() > 0.06;
-                let y = lerp(d.ya, d.yb, t);
-                let cand = Ground {
+                let k = (if end { dot(away, right(u)) } else { x } > 0.0) as usize;
+                // 가로 기울기: 가운데에서 가장자리까지
+                let lean = (lerp(d.sa[k], d.sb[k], t) - lerp(d.ya, d.yb, t)) / half.max(0.5);
+                let y = lerp(d.ya, d.yb, t) + lean * off.min(half);
+                let mut cand = Ground {
                     y,
                     normal: {
                         let l = len(sub(d.b, d.a)).max(0.5);
-                        let u = norm(sub(d.b, d.a));
                         let s = (d.yb - d.ya) / l;
-                        norm3([-u[0] * s, 1.0, -u[1] * s])
+                        let (r, c) = (right(u), if k == 1 { lean } else { -lean });
+                        norm3([-u[0] * s - r[0] * c, 1.0, -u[1] * s - r[1] * c])
                     },
                     surface: Surface::Road,
                     deck: true,
                 };
+                let v = d.join[far];
+                let bent = end && v != [0.0; 2] && dot(away, v) <= 0.01;
+                if end && !bent {
+                    let v = dot(away, norm(d.n[far]));
+                    cand.y = if d.bare[far] { ty + ROAD_LIFT } else {
+                        let (y, l) = ([d.ya, d.yb][far] + d.lean[far][(v > 0.0) as usize] * v.abs(), len(sub(d.b, d.a)).max(0.5));
+                        let s = if far == 1 { 1.0 } else { -1.0 };
+                        if d.tunnel || d.end[far][1] >= 0.5 { y } else { crate::roads::beyond(y, (d.yb - d.ya) * s / l, (dot(away, u) * s).max(0.0), ty + ROAD_LIFT) }
+                    };
+                }
+                let y = cand.y;
+                if !d.foot {
+                    land |= d.tie;
+                    let key = (me, d.e);
+                    let i = laps[..nl].iter().position(|v| v.0 == key).unwrap_or(nl);
+                    if i < 8 && (i == nl || laps[i].1 > off) {
+                        nl = nl.max(i + 1);
+                        laps[i] = (key, off, y, cand.normal, crate::roads::share(half - off, [lerp(d.end[0][0], d.end[1][0], t), lerp(d.end[0][1], d.end[1][1], t)]), half - off);
+                    }
+                }
                 // 굴 입구에서는 덮인 땅이 아니라 굴 바닥을 따라간다
                 let inside_tunnel = d.tunnel && ty > y + 0.2 && ref_y - y < if ref_y < ty - 1.5 { TUNNEL_H } else { 1.3 } && ref_y - y > -TUNNEL_H;
                 if end && !inside_tunnel {
+                    if y <= step && bent && wedge.is_none_or(|w| off < w.1) {
+                        wedge = Some((cand, off));
+                    }
                     if y <= step && cap.is_none_or(|c| y > c.y) {
                         cap = Some(cand);
                     }
                     continue;
                 }
-                if inside_tunnel || (y <= step && (!have || y > best.y)) || (!have && y < best.y) {
+                if end && inside_tunnel {
+                    tcap = tcap.filter(|c| c.1 <= off).or(Some((cand, off)));
+                    continue;
+                }
+                if inside_tunnel {
+                    // 굴 위로 굴이 지나면 발밑에 가까운 쪽의 굴 바닥이다
+                    if tube && (y > step || best.y > y && best.y <= step) { continue }
+                    tube = true;
+                }
+                // 땅에 붙은 길은 땅보다 조금 낮아도 길이 이긴다: 그 밑의 땅은 그림에서도 내려간다 (terrain.rs의 graded)
+                let bed_ = !best.deck && !water && !d.foot && best.surface != Surface::Roof && y <= step && y > base - if d.tunnel { 0.26 } else if d.cut { 14.0 } else { 1.2 };
+                if inside_tunnel || bed_ || (y <= step && (!have || y > best.y)) || (!have && y < best.y) {
                     best = cand;
                     have = y <= step || inside_tunnel;
                 }
@@ -412,8 +515,33 @@ impl Colliders {
                 }
             }
         });
-        if let Some(c) = cap && (!have || c.y - best.y > 0.9) {
+        // 땅보다 낮은 길의 옆은 깎아 낸 비탈이다
+        if !best.deck && !water && best.surface != Surface::Roof && bank < best.y { (best.y, have) = (bank, have || bank <= step) }
+        if let Some((c, _)) = tcap && !tube {
             best = c;
+            have = true;
+            cap = None;
+        }
+        if let Some(f) = fill && best.surface != Surface::Roof && (!have || !best.deck && f.y > best.y - 0.5 || f.y > best.y + 0.5) {
+            return f;
+        }
+        if let Some((c, _)) = wedge && !best.deck && best.surface != Surface::Roof && c.y > best.y - 0.5 {
+            (best, have, cap) = (c, true, None);
+        }
+        if let Some(c) = cap && (!have || c.y - best.y > 0.9 || !best.deck && !water && best.surface != Surface::Roof && c.y > best.y - 1.2) {
+            best = c;
+        }
+        if best.deck && nl > 0 {
+            let wide = laps[..nl].iter().filter(|v| crate::roads::kin(v.2 - best.y) > 0.5).fold(0.0f32, |m, v| m.max(v.5));
+            let g = if land && !water { crate::roads::tie(best.y, ty + ROAD_LIFT, wide) } else { 0.0 };
+            let (mut y, mut n, mut s) = ((ty + ROAD_LIFT) * g, mul3(w.normal(x, z), g), g);
+            for v in &laps[..nl] {
+                let k = v.4 * crate::roads::kin(v.2 - best.y);
+                y += v.2 * k;
+                n = add3(n, mul3(v.3, k));
+                s += k;
+            }
+            if s > 0.0 { (best.y, best.normal) = (y / s, norm3(n)) }
         }
         best
     }
@@ -421,10 +549,53 @@ impl Colliders {
     pub fn push_out(&self, x: f32, z: f32, y: f32, h: f32, r: f32) -> Option<V2> {
         self.press(x, z, y, h, r, true)
     }
+    /// 이 자리를 막는 것의 이름 (점검용)
+    pub fn blocker(&self, x: f32, z: f32, y: f32, h: f32, r: f32) -> &'static str {
+        let mut best = ("벽", 0.0);
+        self.each(x, z, |c, p| {
+            for b in &c.blocks {
+                if b.min[0] > p[0] + r || b.max[0] < p[0] - r || b.min[1] > p[1] + r || b.max[1] < p[1] - r || y > b.y1 - 0.35 || y + h < b.y0 {
+                    continue;
+                }
+                let d = (0..b.pts.len()).map(|k| len(sub(closest(b.pts[k], b.pts[(k + 1) % b.pts.len()], p).0, p))).fold(f32::MAX, f32::min);
+                let v = if inside(&b.pts, p) { d + r } else { r - d };
+                if v > best.1 {
+                    best = (b.what, v);
+                }
+            }
+            for (q, pr, y0, y1, what) in &c.posts {
+                let v = r + pr - len(sub(p, *q));
+                if v > best.1 && y < y1 - 0.15 && y + h > *y0 { best = (what, v) }
+            }
+        });
+        best.0
+    }
+    /// 굴의 양옆 벽: 어느 굴의 안쪽도 아니면 가장 가까운 굴 안으로 밀어 넣는다
+    fn lining(&self, x: f32, z: f32, y: f32, r: f32) -> Option<V2> {
+        let mut best: Option<(f32, V2)> = None;
+        self.each(x, z, |c, p| {
+            for i in &c.gd[c.cell(p)] {
+                let d = &c.decks[*i as usize];
+                if !d.tunnel { continue }
+                let Some((t, q)) = crate::roads::foot(d.a, d.b, d.n[0], d.n[1], p) else { continue };
+                let u = t.clamp(0.0, 1.0);
+                if (lerp(d.ya, d.yb, u) - y).abs() > 3.0 { continue }
+                let end = !(-1e-3..=1.001).contains(&t);
+                if end && !d.tip[(t > 0.5) as usize] { continue }
+                let off = if end { len(sub(p, [d.a, d.b][(t > 0.5) as usize])) } else { q.abs() };
+                let room = lerp(d.half[0], d.half[1], u) + 0.85 - r - off;
+                if best.is_none_or(|b| room > b.0) {
+                    let to = if end { sub([d.a, d.b][(t > 0.5) as usize], p) } else { mul([lerp(d.n[0][0], d.n[1][0], u), lerp(d.n[0][1], d.n[1][1], u)], -q.signum()) };
+                    best = Some((room, norm(to)));
+                }
+            }
+        });
+        best.filter(|b| b.0 < 0.0).map(|b| mul(b.1, -b.0))
+    }
     fn press(&self, x: f32, z: f32, y: f32, h: f32, r: f32, posts: bool) -> Option<V2> {
         // 굴 속에서는 위에 선 건물에 부딪히지 않는다
         if y + h < self.world.height(x, z) - 1.2 && !self.world.brook.as_ref().is_some_and(|b| b.inside(x, z)) {
-            return None;
+            return self.lining(x, z, y, r);
         }
         let mut best: Option<V2> = None;
         self.each(x, z, |c, p| {
@@ -466,7 +637,7 @@ impl Colliders {
                     }
                     last = k;
                     for i in &c.gp[k] {
-                        let (q, pr, y0, y1) = c.posts[*i as usize];
+                        let (q, pr, y0, y1, _) = c.posts[*i as usize];
                         let d = sub(p, q);
                         let l = len(d);
                         if l >= r + pr || y > y1 - 0.15 || y + h < y0 {

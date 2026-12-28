@@ -247,8 +247,13 @@ fn slab(t: &TileData, p: V2, q: &Place) -> Option<Stop> {
     if [s - h - 6.0, s - h * 0.5, s + h * 0.5, s + h + 6.0].iter().any(|k| dot(at(*k).1, d) < 0.996) {
         return None;
     }
-    let w = e.width / e.lane_count() as f32;
-    let x = -e.width * 0.5 + w * 1.5;
+    // 폭이 바뀌는 자리에는 섬을 두지 않는다
+    if [s - h - 6.0, s - h, s + h, s + h + 6.0].iter().any(|k| (e.half_at(*k) - e.half_at(s)).abs() > 0.5) {
+        return None;
+    }
+    let half = e.half_at(s);
+    let w = 2.0 * half / e.lane_count() as f32;
+    let x = -half + w * 1.5;
     let o = local(m, d, 0.0, x);
     let edge = |k: f32| { let v = local(o, d, k, 0.0); v[0] > 4.0 && v[1] > 4.0 && v[0] < TILE - 4.0 && v[1] < TILE - 4.0 };
     if !edge(-h) || !edge(h) || t.stops.iter().any(|v| v.slab.is_some_and(|v| v.0 == i) || v.form == Form::Median && len(sub(v.p, o)) < 24.0) {
@@ -256,6 +261,10 @@ fn slab(t: &TileData, p: V2, q: &Place) -> Option<Stop> {
     }
     Some(Stop { p: local(o, d, 0.0, -0.50), d, form: Form::Median, name: q.name.clone(), slab: Some((i, s - h, s + h, (w * 0.5 + 0.11).min(1.85))) })
 }
+/// 승강장 섬의 둥근 두 끝이 차지하는 길이
+const NOSE: f32 = 1.5;
+/// 섬 끝의 둥근 외곽: (끝에서 안쪽으로 들어온 거리, 가운데에서 옆으로 잰 몫)
+fn nose() -> impl Iterator<Item = V2> { (0..=10).map(|i| { let (s, c) = (i as f32 / 10.0 * std::f32::consts::PI).sin_cos(); [NOSE * (1.0 - s), -c] }) }
 /// 승강장 위에 올라설 수 있게 하고 난간은 막는다: (바닥 모양, 아래, 위).
 pub fn slab_blocks(w: &World, t: &TileData) -> Vec<(Vec<V2>, f32, f32)> {
     let mut out = vec![];
@@ -263,7 +272,8 @@ pub fn slab_blocks(w: &World, t: &TileData) -> Vec<(Vec<V2>, f32, f32)> {
         let Some((i, a, b, hw)) = s.slab else { continue };
         let e = &t.edges[i];
         let rb = ribbon(w, t.origin(), e, 4.0);
-        let x = -e.width * 0.5 + e.width / e.lane_count() as f32 * 1.5;
+        let half = e.half_at((a + b) * 0.5);
+        let x = -half + half * 2.0 / e.lane_count() as f32 * 1.5;
         let n = ((b - a) / 4.0).ceil().max(1.0) as i32;
         for k in 0..n {
             let u = [a + (b - a) * k as f32 / n as f32, a + (b - a) * (k + 1) as f32 / n as f32];
@@ -275,8 +285,11 @@ pub fn slab_blocks(w: &World, t: &TileData) -> Vec<(Vec<V2>, f32, f32)> {
             };
             let y = (at(u[0], x).1 + at(u[1], x).1) * 0.5;
             for (x0, x1, h) in [(x - hw, x + hw, SLAB), (x + hw - 0.18, x + hw - 0.06, SLAB + 1.0)] {
-                out.push((vec![at(u[0], x0).0, at(u[1], x0).0, at(u[1], x1).0, at(u[0], x1).0], y - 0.5, y + h));
+                let v = [u[0].max(a + NOSE), u[1].min(b - NOSE)];
+                out.push((vec![at(v[0], x0).0, at(v[1], x0).0, at(v[1], x1).0, at(v[0], x1).0], y - 0.5, y + h));
             }
+            if k == 0 { out.push((nose().map(|q| at(a + q[0], x + hw * q[1]).0).collect(), y - 0.5, y + SLAB)) }
+            if k == n - 1 { out.push((nose().map(|q| at(b - q[0], x - hw * q[1]).0).collect(), y - 0.5, y + SLAB)) }
         }
     }
     out
@@ -285,7 +298,8 @@ pub fn slab_blocks(w: &World, t: &TileData) -> Vec<(Vec<V2>, f32, f32)> {
 fn island(c: &Ctx, m: &mut PropMesh, s: &Stop, (i, a, b, hw): (usize, f32, f32, f32)) {
     let e = &c.t.edges[i];
     let rb = ribbon(c.w, c.o, e, 4.0);
-    let x = -e.width * 0.5 + e.width / e.lane_count() as f32 * 1.5;
+    let half = e.half_at((a + b) * 0.5);
+    let x = -half + half * 2.0 / e.lane_count() as f32 * 1.5;
     let row = |k: f32, x: f32, up: f32| {
         let i = rb.partition_point(|r| r.s < k).clamp(1, rb.len() - 1);
         let (p, q) = (&rb[i - 1], &rb[i]);
@@ -298,7 +312,7 @@ fn island(c: &Ctx, m: &mut PropMesh, s: &Stop, (i, a, b, hw): (usize, f32, f32, 
     let (stone, tact) = ([0.40, 0.392, 0.375, 0.0], [0.52, 0.33, 0.055, 0.0]);
     let quad = |m: &mut PropMesh, p: [V3; 4], n: V3, class: f32, c: [f32; 4]| m.solid.quad_n(p, [n; 4], [[class, 0.0]; 4], c);
     for k in 0..n {
-        let (u, v) = (a + (b - a) * k as f32 / n as f32, a + (b - a) * (k + 1) as f32 / n as f32);
+        let (u, v) = ((a + (b - a) * k as f32 / n as f32).max(a + NOSE), (a + (b - a) * (k + 1) as f32 / n as f32).min(b - NOSE));
         let strip = |x0: f32, x1: f32, up: f32| [row(u, x0, up), row(u, x1, up), row(v, x1, up), row(v, x0, up)];
         quad(m, strip(x - hw, x + hw, SLAB), [0.0, 1.0, 0.0], 2.0, stone);
         quad(m, strip(x - hw + 0.35, x - hw + 0.65, SLAB + 0.006), [0.0, 1.0, 0.0], 8.0, tact);
@@ -308,14 +322,45 @@ fn island(c: &Ctx, m: &mut PropMesh, s: &Stop, (i, a, b, hw): (usize, f32, f32, 
         }
     }
     for (k, o) in [(a, -1.0f32), (b, 1.0)] {
-        let f = [row(k, x - hw, -0.1), row(k, x + hw, -0.1), row(k, x + hw, SLAB), row(k, x - hw, SLAB)];
-        quad(m, if o > 0.0 { [f[1], f[0], f[3], f[2]] } else { f }, [s.d[0] * o, 0.0, s.d[1] * o], 1.0, stone);
-        for z in [x - hw + 0.25, x + hw - 0.25] {
-            m.put("post", row(k - o * 0.3, z, SLAB), s.d);
+        // 둥근 끝
+        let q: Vec<V2> = nose().collect();
+        for w in q.windows(2) {
+            let (g, h) = (|up: f32| row(k - o * w[0][0], x + hw * w[0][1], up), |up: f32| row(k - o * w[1][0], x + hw * w[1][1], up));
+            let c = |v: V2| row(k - o * NOSE, x + hw * v[1], SLAB);
+            let top = [g(SLAB), h(SLAB), c(w[1]), c(w[0])];
+            quad(m, if o < 0.0 { top } else { [top[1], top[0], top[3], top[2]] }, [0.0, 1.0, 0.0], 2.0, stone);
+            let mid = [NOSE - (w[0][0] + w[1][0]) * 0.5, (w[0][1] + w[1][1]) * 0.5 * hw];
+            let d = norm(add(mul(s.d, o * mid[0]), mul(r, mid[1])));
+            let f = [g(-0.1), h(-0.1), h(SLAB), g(SLAB)];
+            quad(m, if o > 0.0 { [f[1], f[0], f[3], f[2]] } else { f }, [d[0], 0.0, d[1]], 1.0, stone);
+        }
+        for z in [x - hw * 0.62, x, x + hw * 0.62] {
+            m.put("post", row(k - o * if z == x { 0.35 } else { 0.75 }, z, SLAB), s.d);
+        }
+        // 다가오는 차가 미리 비켜 가도록 앞뒤 차로에 칠한 안전지대: 뾰족하게 좁아지는 테두리와 빗금
+        let (long, y) = (17.0f32, 0.026);
+        let paint = [0.62, 0.60, 0.55, 0.0];
+        let wide = |t: f32| hw * (1.0 - t / long).max(0.0);
+        let mut line = |p: [V2; 4]| {
+            let v = p.map(|q| row(k + o * q[0], x + q[1], y));
+            let up = cross(sub([v[1][0], v[1][2]], [v[0][0], v[0][2]]), sub([v[2][0], v[2][2]], [v[0][0], v[0][2]])) < 0.0;
+            quad(m, if up { v } else { [v[1], v[0], v[3], v[2]] }, [0.0, 1.0, 0.0], 1.0, paint);
+        };
+        for e in [-1.0f32, 1.0] {
+            for i in 0..4 {
+                let (t, u) = (0.4 + (long - 0.4) * i as f32 / 4.0, 0.4 + (long - 0.4) * (i + 1) as f32 / 4.0);
+                line([[t, e * wide(t)], [u, e * wide(u)], [u, e * (wide(u) - 0.16)], [t, e * (wide(t) - 0.16)]]);
+            }
+            let mut t = 1.6;
+            while t < long * 0.78 {
+                let w = wide(t + 1.3) - 0.1;
+                line([[t, 0.0], [t + w * 0.9, e * w], [t + w * 0.9 + 0.55, e * w], [t + 0.55, 0.0]]);
+                t += 2.1;
+            }
         }
     }
-    let mut k = a + 2.2;
-    while k < b - 1.6 {
+    let mut k = a + 2.6;
+    while k < b - 2.4 {
         m.put("fence", row(k, x + hw - 0.12, SLAB), s.d);
         k += 2.0;
     }
@@ -533,7 +578,7 @@ pub fn fixed(c: &Ctx, m: &mut PropMesh) {
             signs::letters(&mut m.letters, g, face(local(s.p, s.d, 0.0, -0.40), y + 2.855, front), if h > 6.0 { 0.17 } else { 0.115 }, &s.name, ink([0; 3], WHITE), 0.0, 1);
         }
         let pole = local(s.p, s.d, if id.is_empty() { 0.0 } else { h + 0.9 }, 0.1);
-        if s.form != Form::Median && open(c.t, pole) {
+        if s.form != Form::Median && open(c.t, pole) && (s.slab.is_some() || c.kerb(pole) > 0.1) {
             let y = c.y(pole) + WALK_LIFT;
             // 표지는 달려오는 차를 마주 본다
             m.put("stop_pole", [pole[0], y, pole[1]], n);
@@ -561,7 +606,8 @@ fn zebra(c: &Ctx, m: &mut PropMesh, p: &Point) {
         return;
     }
     for s in [-1.0f32, 1.0] {
-        let k = add([p.x, p.z], mul(n, s * (half + 0.55)));
+        // 폭이 바뀌거나 둥글린 모퉁이에서도 차도 밖에 선다
+        let Some(k) = c.off_road(add([p.x, p.z], mul(n, s * (half + 0.55))), mul(n, s), 0.32) else { continue };
         if !open(c.t, k) || cover(c.t, k) & 31 != 9 {
             continue;
         }
@@ -576,7 +622,7 @@ fn zebra(c: &Ctx, m: &mut PropMesh, p: &Point) {
         m.solid.quad_n(q, [[0.0, 1.0, 0.0]; 4], [[8.0, 0.0]; 4], [0.52, 0.33, 0.055, 0.0]);
         for x in [-2.75f32, 2.75] {
             let q = at(x, 0.1);
-            if open(c.t, q) && c.free(q, 0.8) {
+            if open(c.t, q) && c.free(q, 0.8) && c.kerb(q) > 0.2 {
                 m.put(if half > 7.0 { "bollard_g" } else { "bollard" }, [q[0], c.y(q) + WALK_LIFT, q[1]], d);
                 c.take(q, 0.5);
             }
@@ -636,7 +682,7 @@ fn boards(c: &Ctx, m: &mut PropMesh, me: usize, e: &Edge) {
         let d = norm(sub(b.p, a.p));
         let d = if end == 1 { d } else { mul(d, -1.0) };
         let r = right(d);
-        let post = add(add(a.p, mul(sub(b.p, a.p), u)), mul(r, e.width * 0.5 + 0.8));
+        let post = add(add(a.p, mul(sub(b.p, a.p), u)), mul(r, lerp(a.half, b.half, u) + 0.8));
         if !open(c.t, post) || !c.free(post, 1.0) {
             continue;
         }
@@ -672,7 +718,7 @@ pub fn signal_post(c: &Ctx, m: &mut PropMesh, e: &Edge, end: usize, q: V2, d: V2
     c.take(q, 1.0);
     m.masts.push([q[0], y, q[1]]);
     let grey = [0.075, 0.078, 0.083, 0.4];
-    m.tube([q[0], y - 0.4, q[1]], [q[0], y + 6.7, q[1]], 0.14, 0.10, 10, grey, true);
+    m.tube([q[0], (y - 0.4).min(c.y(q) - 0.3), q[1]], [q[0], y + 6.7, q[1]], 0.14, 0.10, 10, grey, true);
     m.tube([q[0], y, q[1]], [q[0], y + 0.05, q[1]], 0.24, 0.24, 10, grey, true);
     let reach = (if e.oneway() { half * 1.25 } else { half * 0.72 }).clamp(2.4, 9.5);
     let tip = add(q, mul(r, -reach));
@@ -726,13 +772,13 @@ pub fn loose(c: &Ctx, m: &mut PropMesh, rng: &mut Rng) {
             continue;
         }
         let total = rb[rb.len() - 1].s;
-        let half = e.width * 0.5;
         let mut s = e.trim[0] + rng.range(3.0, 9.0);
         while s < total - e.trim[1] - 3.0 {
             let i = rb.partition_point(|r| r.s < s).clamp(1, rb.len() - 1);
             let (a, b) = (rb[i - 1], rb[i]);
             let u = ((s - a.s) / (b.s - a.s).max(1e-3)).clamp(0.0, 1.0);
             let base = add(a.p, mul(sub(b.p, a.p), u));
+            let half = lerp(a.half, b.half, u);
             let dir = norm(sub(b.p, a.p));
             for side in [1.0f32, -1.0] {
                 let d = mul(dir, side);
@@ -746,7 +792,7 @@ pub fn loose(c: &Ctx, m: &mut PropMesh, rng: &mut Rng) {
                     // 골목: 벽에 붙여 세운 오토바이, 고깔, 쓰레기통
                     let q = add(base, mul(n, half - 0.05));
                     let id = match r { r if r < 0.10 => ["moto0", "moto1", "moto2", "moto3", "moto_plain"][(gap * 5.0) as usize], r if r < 0.13 => "cone", r if r < 0.15 => "bins", _ => continue };
-                    if !walled(c.t, add(q, mul(n, 0.4))) && cover(c.t, q) != 255 && c.free(q, 1.1) && e.width > 4.6 && c.kerb(q) > -0.3 {
+                    if !walled(c.t, add(q, mul(n, 0.4))) && cover(c.t, q) != 255 && c.free(q, 1.1) && half > 2.3 && c.kerb(q) > -0.3 {
                         c.take(q, 1.0);
                         m.put(id, [q[0], c.y(q) + ROAD_LIFT, q[1]], if gap < 0.5 { d } else { mul(d, -1.0) });
                     }
@@ -846,7 +892,7 @@ pub fn bikes(c: &Ctx, m: &mut PropMesh, p: &Point) {
             c.take(add(q, mul(d, (i * 2 - count / 2) as f32 * 0.62)), 1.2);
         }
         let k = add(q, mul(d, count as f32 * 0.31 + 0.9));
-        if open(c.t, k) {
+        if open(c.t, k) && c.kerb(k) > 0.1 {
             let y = c.y(k) + WALK_LIFT;
             m.put("bike_sign", [k[0], y, k[1]], d);
             for out in [n, mul(n, -1.0)] {

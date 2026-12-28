@@ -308,7 +308,7 @@ pub fn wheels(k: Kind) -> [(f32, f32, f32); 2] {
         Kind::Mini => [(0.70, 0.29, -1.15), (0.70, 0.29, 1.15)],
         Kind::Van => [(0.84, 0.34, -1.5), (0.84, 0.34, 1.5)],
         Kind::Truck => [(0.775, 0.32, -1.72), (0.70, 0.30, 1.25)],
-        Kind::Bus => [(1.13, 0.48, -2.95), (1.13, 0.48, 2.75)],
+        Kind::Bus => [(1.155, 0.48, -2.95), (1.155, 0.48, 2.75)],
         Kind::Bike => [(0.0, 0.25, -0.62), (0.0, 0.25, 0.62)],
     }
 }
@@ -354,6 +354,7 @@ fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
         let base = Transform::from_translation(o.local(c.pos.as_dvec3())).with_rotation(Quat::from_rotation_y(-c.yaw) * Quat::from_rotation_x(c.pitch) * Quat::from_rotation_z(c.roll));
         let v = cars.entry(c.id).or_insert_with(|| {
             let e = commands.spawn((Mesh3d(default()), models.body.clone(), MeshTag::new(tag), base)).id();
+            commands.spawn((models.under(c.kind.size(), 0.0), ChildOf(e)));
             let n = model(c.kind);
             let coat = models.beams.get(&format!("{n}_low")).or(models.beams.get(n)).map(|m| {
                 let coat = plain.add(crate::rays::coat(&look));

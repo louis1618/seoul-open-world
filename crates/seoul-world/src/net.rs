@@ -1,5 +1,5 @@
 //! 도로망: 가까운 곳은 차로까지 자세히(교통·시민), 전체는 가볍게(길 안내).
-use crate::{data::*, roads::{ribbon, ROAD_LIFT}, util::*};
+use crate::{data::*, roads::ribbon, util::*};
 use std::collections::{BinaryHeap, HashMap};
 
 /// 타일 번호와 타일 안 순서를 묶은 도로 번호.
@@ -31,6 +31,8 @@ pub struct NetEdge {
     pub pts: Vec<[f32; 4]>,
     /// 비탈을 가로지르는 넓은 길: 왼쪽과 오른쪽 가장자리가 가운데보다 얼마나 높은지
     pub side: Vec<[f32; 2]>,
+    /// 점마다의 반폭
+    pub wide: Vec<f32>,
     pub len: f32,
     /// 안쪽에서 둘째 차로를 막은 중앙정류장 승강장의 시작과 끝
     pub isle: Option<[f32; 2]>,
@@ -68,9 +70,21 @@ impl NetEdge {
         let (a, b) = (self.pts[i - 1][3], self.pts[i][3]);
         let t = ((s - a) / (b - a).max(1e-3)).clamp(0.0, 1.0);
         let k = (x > 0.0) as usize;
-        let h = lerp(self.side[i - 1][k], self.side[i][k], t) / self.half.max(0.5);
+        let half = lerp(self.wide[i - 1], self.wide[i], t);
+        let h = lerp(self.side[i - 1][k], self.side[i][k], t) / half.max(0.5);
         let d = if x > 0.0 { h } else { -h };
-        (h * x.abs().min(self.half + 1.0), if fwd { d } else { -d })
+        (h * x.abs().min(half + 1.0), if fwd { d } else { -d })
+    }
+    /// 거리 s에서의 실제 반폭.
+    pub fn half_at(&self, fwd: bool, s: f32) -> f32 {
+        let s = if fwd { s } else { self.len - s };
+        let i = self.pts.partition_point(|p| p[3] < s).clamp(1, self.pts.len() - 1);
+        lerp(self.wide[i - 1], self.wide[i], ((s - self.pts[i - 1][3]) / (self.pts[i][3] - self.pts[i - 1][3]).max(1e-3)).clamp(0.0, 1.0))
+    }
+    /// 대표 폭으로 셈한 옆거리를 이 자리의 폭에 맞춘다. 차로는 길과 함께 좁아지고, 길 밖의 거리는 그대로다.
+    pub fn shift(&self, fwd: bool, s: f32, lat: f32) -> f32 {
+        let h = self.half_at(fwd, s);
+        lat.signum() * (lat.abs().min(self.half) * h / self.half.max(0.5) + (lat.abs() - self.half).max(0.0))
     }
     /// 한쪽 방향으로 달릴 수 있는 차로 수.
     pub fn lanes_dir(&self) -> u32 {
@@ -109,12 +123,11 @@ pub fn tile_edges(w: &World, t: &TileData) -> Vec<(EdgeId, NetEdge)> {
                 return None;
             }
             let pts = rb.iter().map(|r| [r.p[0] + o[0], r.y, r.p[1] + o[1], r.s]).collect();
-            let half = e.width * 0.5;
-            let edge = |r: &crate::roads::Rib, c: f32| { let p = add(add(r.p, mul(r.n, c * half)), o); if r.on_ground { w.height(p[0], p[1]) + ROAD_LIFT - r.y } else { 0.0 } };
-            let side = rb.iter().map(|r| [edge(r, -1.0), edge(r, 1.0)]).collect();
+                        let side = rb.iter().map(|r| [r.side[0] - r.y, r.side[1] - r.y]).collect();
+            let wide = rb.iter().map(|r| r.half).collect();
             // 진출입로는 표시를 지운 구간이 길어서, 달리는 길로는 짧게만 비운다
             let cap = if e.link() { 7.0 } else { 40.0f32 }.min(len * 0.45);
-            Some((edge_id(&w.meta, t.tx, t.tz, i), NetEdge { k: e.k, lanes: e.lane_count(), oneway: e.oneway(), link: e.link(), bus: e.busway(), bridge: e.bridge(), tunnel: e.tunnel(), half: e.width * 0.5, name: e.name, node: [e.a, e.b], trim: [e.trim[0].min(cap), e.trim[1].min(cap)], sig: [e.signal(0), e.signal(1)], axis: [e.axis(0), e.axis(1)], pts, side, len, isle: t.stops.iter().find_map(|s| s.slab.filter(|v| v.0 == i)).map(|v| [v.1, v.2]) }))
+            Some((edge_id(&w.meta, t.tx, t.tz, i), NetEdge { k: e.k, lanes: e.lane_count(), oneway: e.oneway(), link: e.link(), bus: e.busway(), bridge: e.bridge(), tunnel: e.tunnel(), half: e.width * 0.5, name: e.name, node: [e.a, e.b], trim: [e.trim[0].min(cap), e.trim[1].min(cap)], sig: [e.signal(0), e.signal(1)], axis: [e.axis(0), e.axis(1)], pts, side, wide, len, isle: t.stops.iter().find_map(|s| s.slab.filter(|v| v.0 == i)).map(|v| [v.1, v.2]) }))
         })
         .collect()
 }
@@ -316,57 +329,58 @@ impl Graph {
         }
         let goal = self.pos[self.ends[t][0] as usize];
         let h = |n: u32| len(sub(self.pos[n as usize], goal)) / FAST;
-        let mut best: HashMap<u32, (f32, u32, bool)> = HashMap::new();
+        // 상태는 '어느 길을 어느 쪽으로 달리는 중인지'다. 갈림길에서 꺾을 수 있는 각을 정확히 따진다
+        let key = |e: usize, d: bool| (e as u32) << 1 | d as u32;
+        let mut best: HashMap<u32, (f32, u32)> = HashMap::new();
         let mut q = BinaryHeap::new();
         // 가던 방향이 먼저, 막히면 돌아서 간다
         for (dir, pen) in [(fwd, 0.0), (!fwd, 45.0)] {
             if !dir && self.oneway[f] {
                 continue;
             }
-            let n = self.ends[f][dir as usize];
-            if best.get(&n).is_none_or(|b| pen < b.0) {
-                best.insert(n, (pen, f as u32, dir));
-                q.push(Q(pen + h(n), n));
-            }
+            best.insert(key(f, dir), (pen, u32::MAX));
+            q.push(Q(pen + h(self.ends[f][dir as usize]), key(f, dir)));
         }
         let mut seen: std::collections::HashSet<u32> = Default::default();
-        while let Some(Q(_, n)) = q.pop() {
-            if !seen.insert(n) {
+        while let Some(Q(_, c)) = q.pop() {
+            if !seen.insert(c) {
                 continue;
             }
-            let (g, via, came) = best[&n];
-            let back = self.dir[via as usize][came as usize];
-            if self.ends[t].contains(&n) && (n == self.ends[t][0] || !self.oneway[t]) {
-                let mut out = vec![(to, n == self.ends[t][0])];
-                let mut c = n;
+            let (via, came) = ((c >> 1) as usize, c & 1 == 1);
+            if via == t {
+                let mut out = vec![];
+                let mut c = c;
                 loop {
-                    let (_, e, d) = best[&c];
-                    out.push((self.ids[e as usize], d));
-                    if e as usize == f {
-                        break;
+                    out.push((self.ids[(c >> 1) as usize], c & 1 == 1));
+                    match best[&c].1 {
+                        u32::MAX => break,
+                        p => c = p,
                     }
-                    c = self.ends[e as usize][!d as usize];
                 }
                 out.reverse();
                 return Some(out);
             }
+            let (g, _) = best[&c];
+            let n = self.ends[via][came as usize];
+            let back = self.dir[via][came as usize];
             for &e in &self.adj[self.start[n as usize] as usize..self.start[n as usize + 1] as usize] {
+                let e = e as usize;
                 if e == via {
                     continue;
                 }
-                let en = self.ends[e as usize];
+                let en = self.ends[e];
                 for d in [true, false] {
-                    if en[!d as usize] != n || (!d && self.oneway[e as usize]) {
+                    if en[!d as usize] != n || (!d && self.oneway[e]) || seen.contains(&key(e, d)) {
                         continue;
                     }
-                    let m = en[d as usize];
-                    // 좁은 자리에서 되돌아가는 길은 되도록 피하고, 좌회전은 조금 덜 고른다
-                    let out = self.dir[e as usize][!d as usize];
-                    let turn = if dot(back, out) > 0.85 { 150.0 } else if back[0] * out[1] - back[1] * out[0] > 0.6 { 4.0 } else { 0.0 };
-                    let c = g + self.cost[e as usize] + turn;
-                    if !seen.contains(&m) && best.get(&m).is_none_or(|b| c < b.0) {
-                        best.insert(m, (c, e, d));
-                        q.push(Q(c + h(m), m));
+                    // 뒤로 꺾어 되돌아가는 길은 다른 길이 없을 때만, 좌회전은 조금 덜 고른다
+                    let out = self.dir[e][!d as usize];
+                    let a = dot(back, out);
+                    let turn = if a > 0.8 { 900.0 } else if a > 0.5 { 240.0 } else if back[0] * out[1] - back[1] * out[0] > 0.6 { 4.0 } else { 0.0 };
+                    let v = g + self.cost[e] + turn;
+                    if best.get(&key(e, d)).is_none_or(|b| v < b.0) {
+                        best.insert(key(e, d), (v, c));
+                        q.push(Q(v + if e == t { 0.0 } else { h(en[d as usize]) }, key(e, d)));
                     }
                 }
             }
@@ -448,10 +462,10 @@ impl Route {
                 let (q, d2) = e2.along(f2, (e2.trim[!f2 as usize] + 1.0).min(e2.len * 0.45));
                 let n2 = e2.lanes_dir();
                 let cost = |l: u32| (0..n2).map(|m| {
-                    let x = e2.lane_x(m);
+                    let x = e2.shift(f2, (e2.trim[!f2 as usize] + 1.0).min(e2.len * 0.45), e2.lane_x(m));
                     let v = sub([q[0] - d2[1] * x, q[2] + d2[0] * x], [p[0], p[2]]);
                     let side = -v[0] * d[1] + v[1] * d[0] - (v[0] * d[0] + v[1] * d[1]) * bend.tan() * 0.5;
-                    (side - e.lane_x(l)).abs() + 0.5 * (m as f32 - (n2 / 2) as f32).abs()
+                    (side - e.shift(*fwd, e.len, e.lane_x(l))).abs() + 0.5 * (m as f32 - (n2 / 2) as f32).abs()
                 }).fold(f32::MAX, f32::min) + 0.6 * (l as f32 - (n / 2) as f32).abs() + if e.bus && l == 0 { 6.0 } else { 0.0 };
                 (0..n).min_by(|a, b| cost(*a).total_cmp(&cost(*b))).unwrap_or(l)
             });
@@ -468,7 +482,8 @@ impl Route {
             // 앞 길에서 달리던 자리에서 이어 간다
             let x_was = lane.last().filter(|_| turned < 0.6).map(|q| {
                 let (p, d) = e.along(*fwd, a);
-                (-(q[0] - p[0]) * d[1] + (q[1] - p[2]) * d[0]).clamp(-e.half + 1.3, e.half - 1.3)
+                let k = e.half / e.half_at(*fwd, a).max(0.5);
+                ((-(q[0] - p[0]) * d[1] + (q[1] - p[2]) * d[0]) * k).clamp(-e.half + 1.3, e.half - 1.3)
             });
             turned = bend.abs();
             // 교차로 안의 짧은 토막은 건너뛴다: 앞뒤 길을 바로 이은 선이 더 자연스럽다
@@ -482,6 +497,7 @@ impl Route {
                 // 차로는 천천히 옮긴다
                 let u = smoothstep(0.0, 1.0, ((s - a) / (b - a).clamp(1.0, e.isle.map_or(70.0, |r| (r[0] - a - 2.0).clamp(4.0, 70.0)))).min(1.0));
                 let x = x_was.filter(|q| (q - x).abs() < 7.5).map_or(x, |q| lerp(q, x, u));
+                let x = e.shift(*fwd, s, x);
                 lane.push([p[0] - d[1] * x, p[2] + d[0] * x, e.limit(), s0 + s]);
             }
             let end = *fwd as usize;

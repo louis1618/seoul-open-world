@@ -116,9 +116,9 @@ fn unpack565(t: u32) -> vec3<f32> { return vec3(f32((t >> 11u) & 31u) / 31.0, f3
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let tag = get_tag(vin.instance_index); let m = i32(round(vin.color.r * 255.0)); let wp = vin.world_position.xyz; let gp = wp.xz + w.origin;
     var N = normalize(vin.world_normal); if !front { N = -N; }
-    let V = normalize(view.world_position - wp); let sc = unpack565(tag & 0xffffu); let paint = sc * sc * mix(1.0, 0.64, smoothstep(0.35, 0.80, min(sc.r * sc.r, sc.b * sc.b))); let second = select(vec3(0.75), vec3(0.03, 0.12, 0.36), ((tag >> 23u) & 1u) != 0u);
+    let V = normalize(view.world_position - wp); let sc = unpack565(tag & 0xffffu); let paint = faded(sc * sc * mix(1.0, 0.64, smoothstep(0.35, 0.80, min(sc.r * sc.r, sc.b * sc.b))), 0.94); let second = select(vec3(0.75), vec3(0.03, 0.12, 0.36), ((tag >> 23u) & 1u) != 0u);
     let low = (tag & 0x10000u) != 0u; let brake = (tag & 0x20000u) != 0u; let bl = (tag & 0x40000u) != 0u; let br = (tag & 0x80000u) != 0u; let sign = (tag & 0x200000u) != 0u; let tick = step(0.45, fract(w.time * 1.45));
-    var s = surf(vec3(0.02), 0.5, N); let inside = vin.color.b > 0.5; let shut = vin.color.g; let uvd = fwidth(vin.uv); let grain = fwidth(vin.uv.x) + fwidth(vin.uv.y); let grime = fbm(wp.xy * 1.3 + wp.zz); var coat = 0.0; var alpha = 1.0; let lit = dim(6500.0, 190.0, w.night);
+    var s = surf(vec3(0.02), 0.5, N); let inside = vin.color.b > 0.5; let shut = vin.color.g; let uvd = fwidth(vin.uv); let grain = fwidth(vin.uv.x) + fwidth(vin.uv.y); let grime = fbm(wp.xy * 1.3 + wp.zz); var coat = 0.0; var crough = 0.06; var alpha = 1.0; let lit = dim(6500.0, 190.0, w.night);
     switch m {
         case 0, 16: { s.base = select(paint, second, m == 16); s.rough = 0.42; s.metal = 0.25; coat = 1.0; }
         case 1: { s.base = vec3(0.012); s.rough = 0.16; coat = 0.6; }
@@ -182,10 +182,16 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if inside { // 창으로 든 빛은 실내에서 여러 번 되비쳐 그늘까지 밝힌다. 밤에는 가로등빛과 은은한 실내등이 든다
         let bright = vin.color.b < 0.9; s.occ = pow(shut, select(0.75, 0.55, bright)); let soft = select(0.16 + 0.84 * shut, (0.34 + 0.66 * shut) * 1.7, bright); let day = w.sun * vec3(1.0, 0.96, 0.90) * 0.030 + w.amb * 0.55;
         s.glow += s.base * (1.0 - 0.5 * s.metal) * soft * (day * (1.0 - w.night) * 1.5 + vec3(1.0, 0.85, 0.66) * 6.0 * w.lamps); }
+    // 달린 차의 때: 지붕과 보닛에는 고운 먼지, 옆 아래로는 튄 흙물, 군데군데 닦인 자국. 먼지 앉은 곳은 덜 번쩍인다
+    if (coat > 0.0 || m == 5 || m == 4 || m == 2 || m == 41) && !inside && length(wp - view.world_position) < 90.0 {
+        let M = get_world_from_local(vin.instance_index); let Rl = mat3x3(normalize(M[0].xyz), normalize(M[1].xyz), normalize(M[2].xyz)); let lp = (wp - M[3].xyz) * Rl; let ln = N * Rl; let own = fract(f32(tag >> 24u) * 0.387 + f32(tag & 0xffu) * 0.113);
+        let uvl = select(select(lp.zy, lp.xy, abs(ln.z) > 0.7), lp.xz, abs(ln.y) > 0.6); let gr = textureSampleLevel(gcol, gsam, uvl * vec2(0.42, 0.55) + vec2(own * 7.0, own * 3.0), 16, max(log2(length(wp - view.world_position) * 420.0 / view.viewport.w), 0.0)).rgb; let flat_ = smoothstep(0.35, 0.85, ln.y); let low_ = exp(-max(lp.y - 0.22, 0.0) / 0.26) * (1.0 - flat_);
+        let dirty = (0.35 + 0.9 * own) * (1.0 - 0.8 * w.rain); let film_ = clamp(low_ * (0.30 + 0.75 * gr.b + 0.4 * grime) + flat_ * (0.05 + 0.24 * gr.b) + 0.10 * gr.b * gr.g, 0.0, 0.8) * dirty;
+        s.base = mix(s.base, vec3(0.19, 0.172, 0.148), film_ * select(0.55, 0.30, m == 5 || m == 41)); s.rough = mix(s.rough, 0.75, film_ * 0.8); crough = clamp(0.045 + 0.05 * gr.b + 0.55 * film_, 0.045, 0.7); coat *= 1.0 - 0.55 * film_; }
     if m != 6 && m != 7 && m != 14 && m != 20 && !inside { let q = weather(s, w, gp, up, -1.0, N); let keep = s.rough; s = q; if coat > 0.0 || m == 5 { s.rough = mix(min(keep, 0.33), 0.75, w.snow * step(0.7, up)); } }
     var q = pbr_input_from_standard_material(vin, front);
     q.material.base_color = vec4(max(s.base, vec3(0.0)), alpha); q.material.perceptual_roughness = clamp(s.rough, 0.045, 1.0); q.material.metallic = s.metal; q.material.reflectance = vec3(s.refl); q.material.emissive = vec4(s.glow, 1.0);
-    q.material.clearcoat = coat * (1.0 - w.snow * step(0.7, up)); q.material.clearcoat_perceptual_roughness = 0.06; q.N = s.n; q.clearcoat_N = s.n; 
+    q.material.clearcoat = coat * (1.0 - w.snow * step(0.7, up)); q.material.clearcoat_perceptual_roughness = crough; q.N = s.n; q.clearcoat_N = s.n; 
     if ext.x > 0.5 { // 비치는 유리
         let fr = pow(1.0 - abs(dot(N, V)), 4.0); q.material.base_color = vec4(vec3(0.012, 0.018, 0.018), clamp(0.10 + 0.75 * fr, 0.0, 0.92)); q.material.perceptual_roughness = 0.05; q.material.reflectance = vec3(0.6); q.material.clearcoat = 0.0; q.material.emissive = vec4(0.0);
         if m == 41 { let r = vin.uv.x; q.material.base_color = vec4(vec3(0.05, 0.05, 0.052), (0.06 + 0.07 * smoothstep(0.95, 0.3, r)) * smoothstep(0.955, 0.93, r)); q.material.reflectance = vec3(0.0); q.material.perceptual_roughness = 0.9; }

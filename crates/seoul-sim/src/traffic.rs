@@ -140,6 +140,7 @@ fn right(d: [f32; 2]) -> Vec3 {
 }
 fn spot(e: &NetEdge, fwd: bool, s: f32, lat: f32) -> Vec3 {
     let (p, d) = e.along(fwd, s);
+    let lat = e.shift(fwd, s, lat);
     v3(p) + right(d) * lat + Vec3::Y * e.tilt(fwd, s, lat).0
 }
 fn leave(e: &NetEdge, fwd: bool) -> f32 {
@@ -621,7 +622,7 @@ impl Vehicle {
             }
             let (_, b) = n.along(f, 0.1);
             let t = (d[0] * b[1] - d[1] * b[0]).atan2(d[0] * b[0] + d[1] * b[1]);
-            if t.abs() > 2.6 {
+            if t.abs() > if e.link || n.link || e.k.min(n.k) <= 3 { 2.0 } else { 2.4 } {
                 continue;
             }
             let n_lane = e.lanes_dir();

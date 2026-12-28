@@ -15,7 +15,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let w = world();
     let m = i32(round(vin.color.r * 16.0)); let lanes = round(vin.color.g * 16.0); let half = vin.color.b * 32.0; let fl = u32(round(vin.color.a * 255.0));
     let N = normalize(vin.world_normal); let wp = vin.world_position.xyz; let gp = wp.xz + w.origin;
-    let x = vin.uv.x; let y = vin.uv.y; let sa = vin.uv_b.x; let sb = vin.uv_b.y;
+    let x = vin.uv.x; let y = vin.uv.y; let sa = vin.uv_b.x; let sb = vin.uv_b.y; let seed = fract(floor(sa + sb + 0.37) * 0.0137) * 97.0;
     let dist = length(wp - view.world_position);
     let fx = min(length(vec2(dpdx(x), dpdy(x))), 20.0); let fy = min(length(vec2(dpdx(y), dpdy(y))), 60.0);
     let near = 1.0 - smoothstep(60.0, 220.0, dist);
@@ -86,7 +86,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if m == 6 || m == 7 { c = vec3(0.180, 0.176, 0.168) * mix(vec3(1.0), mix(tex(0, t), tex(15, gp * 0.21), 0.5), 0.85) * (0.7 + 0.6 * old); }
     // 바퀴 자국과 땜질
     let lw = 2.0 * half / max(lanes, 1.0); let lx = (x + half) / lw; let wlx = fx / lw;
-    if big && m != 11 { c *= 1.0 - 0.16 * smoothstep(0.17, 0.0, abs(abs(fract(lx) - 0.5) - 0.25)) * near; }
+    if big && m != 11 && lanes > 0.0 { c *= 1.0 - 0.16 * smoothstep(0.17, 0.0, abs(abs(fract(lx) - 0.5) - 0.25)) * near; }
     if near > 0.0 { let q = floor(vec2(lx, y / 7.0)); let h = hash1(q + floor(gp / 256.0)); c *= 1.0 - 0.18 * step(0.955, h) * near; }
     var rough_ = 0.88; var flat_n = 1.0; var glint = 0.0;
     if near > 0.0 && m >= 3 && m <= 7 {
@@ -97,8 +97,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let wq = gp * 0.55 + (vec2(vnoise(gp * 1.3), vnoise(gp * 1.3 + 9.0)) - 0.5) * 0.9; let cr = abs(vnoise(wq) - 0.5); let where_ = smoothstep(0.52, 0.66, fbm(gp * 0.09 + 5.0));
         c *= 1.0 - 0.55 * where_ * smoothstep(0.012 + fx * 0.5, 0.0, cr) * near;
         // 맨홀 뚜껑
-        let mq = vec2(x - (hash1(vec2(floor(y / 23.0), half)) - 0.5) * half * 0.9, (fract(y / 23.0) - 0.5) * 23.0); let mr = length(mq);
-        if mr < 0.42 && hash1(vec2(floor(y / 23.0), half + 3.0)) > 0.35 {
+        let mq = vec2(x - (hash1(vec2(floor(y / 23.0), seed)) - 0.5) * half * 0.9, (fract(y / 23.0) - 0.5) * 23.0); let mr = length(mq);
+        if mr < 0.42 && hash1(vec2(floor(y / 23.0), seed + 3.0)) > 0.35 {
             let cap = smoothstep(0.33 + fx, 0.33 - fx, mr); let rib_ = band(mq.x / 0.07, 0.0, 0.5, fx / 0.07) * band(mq.y / 0.07, 0.0, 0.5, fy / 0.07);
             c = mix(vec3(0.17, 0.165, 0.155), vec3(0.070, 0.066, 0.062) * (0.75 + 0.6 * rib_), cap) * (0.8 + 0.3 * old); rough_ = mix(0.8, 0.5, cap); flat_n = 0.2; glint = cap * 0.55;
         }
@@ -164,11 +164,11 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             if d > 40.0 || d < -1.0 { continue; }
             white = mix(white, 0.0, stripe(d, 0.5, 9.0, fy)); yellow = mix(yellow, 0.0, stripe(d, 0.5, 8.4, fy)); blue = mix(blue, 0.0, stripe(d, 0.5, 9.0, fy));
             // 자전거 횡단도: 횡단보도 옆의 검붉은 띠와 흰 점선 (종로3가 사진)
-            if m <= 3 && hash1(vec2(floor(half * 8.0), lanes)) > 0.35 { let lane_ = stripe(d, 6.25, 7.85, fy) * step(abs(x), e); bike = max(bike, lane_); white = max(white, (stripe(d, 6.25, 6.40, fy) + stripe(d, 7.70, 7.85, fy)) * band(x / 0.9, 0.0, 0.55, fx / 0.9) * step(abs(x), e)); }
+            if m <= 3 && hash1(vec2(seed, lanes)) > 0.35 { let lane_ = stripe(d, 6.25, 7.85, fy) * step(abs(x), e); bike = max(bike, lane_); white = max(white, (stripe(d, 6.25, 6.40, fy) + stripe(d, 7.70, 7.85, fy)) * band(x / 0.9, 0.0, 0.55, fx / 0.9) * step(abs(x), e)); }
             white = max(white, stripe(d, 8.4, 9.0, fy) * mine * step(abs(x), e));
             white = max(white, band(x / 0.95, 0.24, 0.76, fx / 0.95) * stripe(d, 1.8, 6.0, fy) * step(abs(x), e));
             // 노면 색깔 유도선: 갈라지는 차로 가운데의 분홍과 초록 줄
-            if d > 9.0 && mine > 0.5 && m <= 3 && lanes >= 4.0 { let q = select(sx / lw, (sx + half) / lw, oneway || fract(lanes * 0.5) > 0.1); let n = select(floor(lanes * 0.5), lanes, oneway); let hg = hash1(vec2(lanes * 3.0, floor(half * 8.0) + 5.0)); let pink = floor(q) == n - 1.0;
+            if d > 9.0 && mine > 0.5 && m <= 3 && lanes >= 4.0 { let q = select(sx / lw, (sx + half) / lw, oneway || fract(lanes * 0.5) > 0.1); let n = select(floor(lanes * 0.5), lanes, oneway); let hg = hash1(vec2(lanes * 3.0, seed + 5.0)); let pink = floor(q) == n - 1.0;
                 if (pink && hg > 0.45) || (floor(q) == 0.0 && hg > 0.80) { guide = vec4(select(vec3(0.10, 0.46, 0.20), vec3(0.70, 0.17, 0.27), pink), stripe((fract(q) - 0.5) * lw, -0.24, 0.24, fx) * stripe(d, 20.5, 39.0, fy)); } }
             if d > 14.0 && d < 20.0 && mine > 0.5 && m <= 4 {
                 let q = select(sx / lw, (sx + half) / lw, oneway || fract(lanes * 0.5) > 0.1); let id = floor(q); let n = select(floor(lanes * 0.5), lanes, oneway);
@@ -198,8 +198,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if m <= 4 && lanes >= 1.0 && dist > 420.0 && w.snow < 2.0 {
         let id = floor(lx); let dir = select(select(-1.0, 1.0, x > 0.0), 1.0, oneway);
         let v = mix(9.0, 21.0, f32(4 - m) / 4.0) * (0.85 + 0.3 * hash1(vec2(id, 3.0)));
-        let gap = mix(46.0, 27.0, step(f32(m), 2.5)); let q = (y - dir * v * w.time) / gap + hash1(vec2(id, half)) * 7.0;
-        let c0 = floor(q); let h = hash2(vec2(c0, id + half * 3.0)); let off = (fract(q) - 0.2 - 0.6 * h.x) * gap * dir;
+        let gap = mix(46.0, 27.0, step(f32(m), 2.5)); let q = (y - dir * v * w.time) / gap + hash1(vec2(id, seed)) * 7.0;
+        let c0 = floor(q); let h = hash2(vec2(c0, id + seed * 3.0)); let off = (fract(q) - 0.2 - 0.6 * h.x) * gap * dir;
         let on = step(h.y, mix(0.62, 0.86, w.night)) * smoothstep(420.0, 520.0, dist); let ax = (fract(lx) - 0.5) * lw;
         let grow = max(fx, 0.0) * 0.6; let gy = fy * 0.6;
         let body = stripe(off, -2.3, 2.3, fy) * stripe(ax, -0.95, 0.95, fx) * on;

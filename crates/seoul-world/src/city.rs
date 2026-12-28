@@ -2,7 +2,7 @@
 //!
 //! 정점 색: r=(종류*8+부위)/255, g=난수, b=높이/2/255, a=벽 길이*2/255. uv=(벽 중심에서 옆으로 m, 바닥에서 위로 m)
 use crate::{data::*, mesh::*, shine::Light, signs::{self, Face, Ink, Pen}, util::*};
-use crate::clutter::{Item, Side, Strew};
+use crate::{clutter::{Item, Side, Strew}, props::Lanes};
 
 pub const WALL: u8 = 0;
 pub const SHOP: u8 = 1;
@@ -123,9 +123,10 @@ pub(crate) fn walls(p: &[V2]) -> impl Iterator<Item = Wall> + '_ {
 
 pub fn build(w: &World, t: &TileData, detail: bool) -> CityMesh {
     let mut m = CityMesh { walls: MeshBuf { exact: true, ..Default::default() }, bays: MeshBuf { exact: true, ..Default::default() }, ..Default::default() };
+    let lanes = if detail { crate::props::Lanes::new(w, t) } else { Default::default() };
     let busy = if detail { bustle(t) } else { vec![0.0; t.buildings.len()] };
     for (b, busy) in t.buildings.iter().zip(busy) {
-        building(w, t, b, detail, busy, &mut m);
+        building(w, t, b, &lanes, detail, busy, &mut m);
         m.walls.uv1.resize(m.walls.pos.len(), [0.0; 2]);
     }
     if detail {
@@ -203,7 +204,7 @@ pub fn pack(style: u8, len: f32) -> f32 {
     style as f32 + (len / 1024.0).min(0.99)
 }
 
-fn building(world: &World, t: &TileData, b: &Building, detail: bool, busy: f32, m: &mut CityMesh) {
+fn building(world: &World, t: &TileData, b: &Building, lanes: &Lanes, detail: bool, busy: f32, m: &mut CityMesh) {
     let mut rng = Rng::new((b.pts[0][0] * 32.0) as u64 ^ ((b.pts[0][1] * 32.0) as u64) << 20 ^ (b.seed as u64) << 40 ^ ((t.tx + 500) as u64) << 48);
     let w = &mut m.walls;
     let (c, d, hx, hz) = obb(&b.pts);
@@ -314,7 +315,7 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, busy: f32, 
     fronts.sort_by(|a, b| b.len.total_cmp(&a.len));
     if detail {
         let mut pen = Pen { s: &mut m.signs, l: &mut m.letters, lit: &mut m.lit, base: b.base };
-        let mut named = shop_signs(&mut pen, world, t, b, &front, &fronts, busy, &mut rng);
+        let mut named = shop_signs(&mut pen, world, t, b, lanes, &front, &fronts, busy, &mut rng);
         // 간판이 없는 칸은 비었거나, 이름 없이 쓰는 사무실과 창고다
         for (at, q) in fronts.iter().enumerate().filter(|(_, q)| q.bays.is_some()) {
             for i in 0..bays(q.len) {
@@ -355,7 +356,7 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, busy: f32, 
             }
         }
         let own = Rng::new((b.pts[0][0] * 64.0) as u64 ^ ((b.pts[0][1] * 64.0) as u64) << 22 ^ 0x5EED);
-        let mut strew = Strew { w: world, t, rng: own, list: &mut m.items };
+        let mut strew = Strew { w: world, t, rng: own, list: &mut m.items, lanes };
         let side = |q: &Wall, a: f32, z: f32| Side { mid: add(q.l, mul(sub(q.r, q.l), (a + z) * 0.5)), right: norm(sub(q.r, q.l)), out: q.out, half: q.len * (z - a) * 0.5 };
         if b.kind < 6 && !b.hero {
             for (at, i, trade) in &open {
@@ -729,7 +730,7 @@ fn generic((name, trade): (&str, u8)) -> Shop {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout, fronts: &[Wall], busy: f32, rng: &mut Rng) -> Vec<(usize, usize, u8)> {
+fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lanes: &Lanes, lay: &Layout, fronts: &[Wall], busy: f32, rng: &mut Rng) -> Vec<(usize, usize, u8)> {
     let mut inside = vec![];
     if fronts.is_empty() || b.height < 2.8 || (b.hero && lay.gtype != 1) || (lay.gtype != 1 && b.shops.is_empty()) {
         return inside;
@@ -794,9 +795,10 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
             // 천막 차양: 밥집, 꽃집, 옷가게, 카페 앞에 색색으로 내건다
             if low && matches!(x.trade, 1..=6 | 8 | 9 | 11) && rng.chance(0.16 + 0.24 * busy) {
                 let f = q.face(c, y + drop - hh * 0.5 + 0.02, 0.0);
-                let d = rng.range(0.85, 1.35);
+                // 좁은 골목에서는 차도 위로 나오지 않을 만큼만 편다
+                let d = rng.range(0.85, 1.35).min(lanes.room([f.at[0], f.at[2]], q.out, 1.6) + 0.22);
                 let front = add([f.at[0], f.at[2]], mul(q.out, d + 0.25));
-                if t.cover_at(front[0], front[1]) & 128 == 0 {
+                if d > 0.45 && t.cover_at(front[0], front[1]) & 128 == 0 {
                     let hue = [[206, 30, 36], [24, 112, 70], [28, 78, 168], [240, 120, 26], [226, 60, 110], [120, 40, 44], [250, 196, 40], [40, 150, 150], [90, 60, 44], [30, 34, 40]][rng.below(10) as usize];
                     pen.awning(&f, wide, d, rng.range(0.28, 0.46), hue, rng.chance(0.42), bd.k.seed);
                 }
@@ -814,7 +816,7 @@ fn shop_signs(pen: &mut Pen, w: &World, t: &TileData, b: &Building, lay: &Layout
             // 먹고 마시는 가게는 길가에 불 켜진 입간판을 내놓는다
             if low && matches!(x.trade, 2 | 4 | 8) && rng.chance(0.18 + 0.34 * busy) {
                 let f = q.face(c + sw * rng.range(-0.4, 0.4), b.base + drop + 0.02, rng.range(0.7, 1.1));
-                if t.cover_at(f.at[0], f.at[2]) & 128 == 0 {
+                if t.cover_at(f.at[0], f.at[2]) & 128 == 0 && lanes.kerb([f.at[0], f.at[2]]) > 0.30 {
                     let a = rng.range(-0.5, 0.5);
                     let (s, k) = a.sin_cos();
                     let out = [f.out[0] * k - f.out[1] * s, f.out[0] * s + f.out[1] * k];

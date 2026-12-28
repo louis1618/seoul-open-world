@@ -13,6 +13,7 @@ pub mod metro;
 pub mod landmarks;
 pub mod mall;
 pub mod mesh;
+pub mod bounce;
 pub mod brook;
 pub mod palace;
 pub mod parked;

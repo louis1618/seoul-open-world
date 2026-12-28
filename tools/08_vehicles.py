@@ -29,7 +29,8 @@ class Body:
         for a in s.axle: x += 0.022*np.exp(-((np.hypot(z-a, y-s.rw)-s.arch-0.02)/0.055)**2)   # 펜더 볼륨
         return np.stack(np.broadcast_arrays(x, y, z), -1)
     def top(s, k, q):
-        zc, yc, zr, yr, xr = (k[..., i] for i in range(5)); return np.stack(np.broadcast_arrays(xr*q, yr+(yc-yr)*(1-np.abs(q)**2.3), zc+(zr-zc)*np.abs(q)**2.4), -1)
+        zc, yc, zr, yr, xr = (k[..., i] for i in range(5)); a = np.abs(q); f, c = s.f(0.)[0], s.f(float(s.marks["cowl"]))[0]; w = np.clip((c-zc)/.45, 0, 1)*np.clip((zc-f)/.30, 0, 1)   # 보닛: 양옆에서 앞으로 모이는 접힌 선과 그 안쪽의 얕은 골
+        m = .70-.16*np.clip((c-zc)/(c-f), 0, 1); y = yr+(yc-yr)*(1-a**2.3)+w*(.013*np.exp(-((a-m)/.075)**2)-.007*np.exp(-((a-m+.20)/.11)**2)); return np.stack(np.broadcast_arrays(xr*q, y, zc+(zr-zc)*a**2.4), -1)
     def green(s, k, t):
         a = k[..., [4, 3, 2]]; b = k[..., [7, 6, 5]]; p = a+(b-a)*t[..., None] if np.ndim(t) else a+(b-a)*t
         d = np.linalg.norm(b-a, axis=-1); p = p.copy(); p[..., 0] += np.sin(np.pi*np.asarray(t))*np.minimum(d, .5)*0.055; return p
@@ -68,11 +69,17 @@ def wheel(r, w, spokes, style=0):
     p.lathe(tyre if Q_ > .5 else tyre[::3], RUBBER, sg_); p.orient(0, np.zeros(3)*0)
     i = len(p.t); p.lathe([(h*0.80, R), (h*0.86, R-.004), (h*0.84, R-.016), (h*0.45, R-.028), (-h*0.80, R-.03)], ALLOY, sg_)
     t = p.t[i]; n = np.cross(t[:, 1]-t[:, 0], t[:, 2]-t[:, 0]); c = t.mean(1); rad = c*[0, 1, 1]; f = (n*np.where(c[:, :1] > h*.83, [1, 0, 0], -rad)).sum(1) < 0; t[f] = t[f][:, ::-1]
+    if spokes < 0:   # 화물차와 버스의 강철 휠: 우묵한 원반에 둥근 구멍과 바퀴 너트
+        j = len(p.t); p.lathe([(h*.66, R-.022), (h*.40, R*.90), (h*.26, R*.80), (h*.30, R*.62), (h*.52, R*.50), (h*.58, R*.36), (h*.58, .0)], ALLOY, 40 if Q_ > .5 else 14); p.orient(j, np.array([-h*2, 0, 0])); m_ = -spokes
+        for k in range(m_):
+            a = 2*np.pi*(k+.5)/m_; C = np.array([h*.285, np.cos(a)*R*.72, np.sin(a)*R*.72]); q = Part(); q.lathe([(.006, .001), (.006, R*.105), (.0, R*.125)], RUBBER, 14 if Q_ > .5 else 6); q.orient(0, np.array([-.1, 0, 0])); p.add(q, off=C)
+            if Q_ > .5: a = 2*np.pi*k/m_; q = Part(); q.lathe([(.0, .013), (.020, .012), (.024, .008), (.024, .001)], ALLOY, 6); q.orient(0, np.array([-.02, 0, 0])); p.add(q, off=(h*.58, np.cos(a)*R*.43, np.sin(a)*R*.43))
+        j = len(p.t); p.lathe([(h*.58, R*.27), (h*.86, R*.24), (h*.92, R*.17), (h*.92, .001)], PLASTIC, 24 if Q_ > .5 else 8); p.orient(j, np.array([0, 0, 0])); return p
     # 살
     for k in range(spokes):
         a = 2*np.pi*k/spokes
         for off in ((-.10, .10) if style == 1 else (0,)):
-            for (r0, r1, w0, w1, x0, x1) in ((0.035, R-.018, 0.030 if style != 2 else .040, 0.017 if style != 2 else .05, h*0.62, h*0.74),):
+            for (r0, r1, w0, w1, x0, x1) in ((0.035, R-.018, 0.030 if style != 2 else .036, 0.017 if style != 2 else .074, h*0.62, h*0.74),):
                 n = 6 if Q_ > .5 else 3; rr = np.linspace(r0, r1, n); ww = np.linspace(w0, w1, n)*(1-.25*np.sin(np.linspace(0, np.pi, n))); xx = np.linspace(x0, x1, n)-0.012*np.sin(np.linspace(0, np.pi, n)); aa = a+off*np.linspace(.2, 1, n)
                 er = np.stack([0*aa, np.cos(aa), np.sin(aa)], -1); et = np.stack([0*aa, -np.sin(aa), np.cos(aa)], -1); C = er*rr[:, None]+np.array([1, 0, 0])*xx[:, None]
                 sec = [C-et*ww[:, None]-[.030, 0, 0], C-et*ww[:, None]*.82, C+et*ww[:, None]*.82, C+et*ww[:, None]-[.030, 0, 0]]; j = len(p.t); p.grid(np.array(sec), ALLOY, smooth=25); p.orient(j, C.mean(0)-[.05, 0, 0])
@@ -115,6 +122,10 @@ def car(b, detail=1.0, opaque=False, inner=True, door=(-.78, .16, 1.02), windows
         # 옆 유리 둘레의 검은 고무
         for row, a_, b_ in ((G[-1], .0, .014), (G[0], -.004, .016)):
             c = np.r_[False, cab_] | np.r_[cab_, False]; r = row[c]; d = np.array([0, 1., 0]); N = np.array([.9, .35, 0]); p2 = np.stack([r+N*.004+d*(b_ if row is G[-1] else -a_), r+N*.004-d*(a_ if row is G[-1] else b_)]); o.grid(p2, GLOSS, flip=True)
+        # 창 아래와 위를 두르는 크롬 띠
+        if m.get("chrome"):
+            c = (u >= m["sw0"]) & (u <= m["sw1"]); N = np.array([.9, .35, 0])
+            for row, y0, y1 in ((G[-1], -.013, .001), (G[0], .0, .010)): q_ = row[c]; o.grid(np.stack([q_+N*.0075+[0, y1, 0], q_+N*.0095+[0, (y0+y1)/2, 0], q_+N*.0075+[0, y0, 0]]), ALLOY, flip=True, smooth=60)
         # 바퀴집
         for a in b.axle:
             c = np.abs(k[:, 5]-a) <= b.arch+1e-6; e = S[-1][c]; L = [e]; 
@@ -135,7 +146,7 @@ def car(b, detail=1.0, opaque=False, inner=True, door=(-.78, .16, 1.02), windows
         for z in door[1:]: uu = b.u_at(z-.10); P = s_(np.array([uu]), np.array([.235]))[0]; r.box(P+[.006, 0, 0], (.012, .013, .095), PAINT, .010)
         p.add(r, mirror=mir)
     # 앞뒤 면
-    aa = np.linspace(-1, 1, 37 if Q_ > .5 else 13 if not lo_ else 5); tt = np.unique(np.r_[np.linspace(0, 1, 23 if Q_ > .5 else 7), .02, .05]) if not lo_ else np.linspace(0, 1, 4)
+    ab = np.array([.93, .955, .975, .99, 1.0]); aa = np.r_[-ab[::-1], np.linspace(-.9, .9, 31), ab] if Q_ > .5 else np.r_[-1, -.97, np.linspace(-.9, .9, 11), .97, 1] if not lo_ else np.linspace(-1, 1, 5); tt = np.unique(np.r_[np.linspace(0, 1, 23 if Q_ > .5 else 7), .02, .05]) if not lo_ else np.linspace(0, 1, 4)
     for end in (-1, 1): patch(p, lambda a, t: b.face(end, a, t), *np.meshgrid(aa, tt, indexing="ij"), PAINT); q_ = b.face(end, aa, 1.0); f = q_.copy(); f[:, 1] = b.sill-.05; f[:, 2] -= end*.05; p.grid(np.array([q_, f]) if end > 0 else np.array([f, q_]), PLASTIC); h = f.copy(); h[:, 2] = b.axle[0]-b.arch if end < 0 else b.axle[1]+b.arch; p.grid(np.array([f, h]) if end > 0 else np.array([h, f]), PLASTIC)
     return p, g
 
@@ -144,17 +155,18 @@ def common(p, b, spec):
     F = lambda a, t: b.face(-1, a, t); R = lambda a, t: b.face(1, a, t)
     lo_ = Q_ < .15; big = lambda m: m in (HEAD, TAIL, BRAKE, GLOSS) or not lo_
     if lo_: spec = {**spec, "front": [x for x in spec["front"] if big(x[1])][:4], "rear": [x for x in spec["rear"] if big(x[1])][:4], "side": [], "plates": []}; spec.pop("mirror", None)
-    for poly, mat, off in spec["front"]:
-        for sg in ((1, -1) if poly[0][0] > 0 else (1,)): patch(p, F, [sg*q[0] for q in poly], [q[1] for q in poly], mat, off, n=(14, 6))
-    for poly, mat, off in spec["rear"]:
-        for sg in ((1, -1) if poly[0][0] > 0 else (1,)): patch(p, R, [sg*q[0] for q in poly], [q[1] for q in poly], (BL if sg < 0 else BR) if mat == BL else mat, off, n=(14, 6))
+    def stick(F, polys, rear):
+        for poly, mat, off in polys:   # 모서리까지 온 조각은 옆면의 등과 만나게 끝까지 늘이고, 굽은 끝은 촘촘히 나눈다
+            poly = [(np.sign(x)*(1.0 if mat in (GLOSS, PLASTIC, TAIL) else .992) if abs(x) > .95 else x, t) for x, t in poly]; w_ = max(abs(poly[1][0]-poly[0][0]), abs(poly[2][0]-poly[3][0])); n = (int(10+22*w_+(16 if max(abs(x) for x, _ in poly) > .9 else 0)), 7)
+            for sg in ((1, -1) if poly[0][0] > 0 else (1,)): patch(p, F, [sg*q[0] for q in poly], [q[1] for q in poly], (BL if sg < 0 else BR) if rear and mat == BL else mat, off+.0025, n=n)
+    stick(F, spec["front"], False); stick(R, spec["rear"], True)
     s_ = lambda a, t: b.side(b.f(np.clip(a, 0, b.K-1)), t)
     for poly, mat, off in spec["side"]:
         r = Part(); patch(r, lambda a, t: s_(b.u_at(a), t), [q[0] for q in poly], [q[1] for q in poly], mat, off, n=(8, 4)); p.add(r); p.add(r, mirror=True)
     for end, t, w in spec["plates"]:
         c = b.face(end, 0., t); f_ = [b.face(end, 0., q) for q in np.linspace(0, 1, 60)]; c = c*[1, 1, 0]+[0, 0, end*max(end*f[2] for f in f_ if c[1]-.13 < f[1] < c[1]+.02)]; q = np.array([[c+[s*w, -h, end*.010] for s in (-1, 1)] for h in (.0, .11)]); p.grid(q, PLATE, flip=end < 0, uv=[[[0, 0], [1, 0]], [[0, 1], [1, 1]]] if end > 0 else [[[1, 0], [0, 0]], [[1, 1], [0, 1]]], smooth=5); p.box(c+[0, -.055, -end*.012], (w+.01, .062, .020), PLASTIC, .004)
     if "mirror" in spec:
-        x, y, z = spec["mirror"]; r = Part(); r.box((x+.085, y, z), (.088, .058, .045), PAINT, .035); r.box((x-.005, y-.045, z), (.035, .014, .022), GLOSS, .01); r.grid(np.array([[[x+.012, y-.042, z+.0465], [x+.158, y-.042, z+.0465]], [[x+.012, y+.045, z+.0465], [x+.158, y+.045, z+.0465]]]), ALLOY, flip=True, smooth=5); r.box((x+.10, y-.02, z-.047), (.05, .006, .003), BR); p.add(r)
+        x, y, z = spec["mirror"]; r = Part(); r.box((x+.088, y+.002, z-.004), (.097, .069, .050), PAINT, .047); r.box((x+.088, y-.050, z-.004), (.080, .012, .040), GLOSS, .010); r.box((x-.005, y-.045, z), (.035, .014, .022), GLOSS, .01); r.grid(np.array([[[x+.012, y-.042, z+.0465], [x+.158, y-.042, z+.0465]], [[x+.012, y+.045, z+.0465], [x+.158, y+.045, z+.0465]]]), ALLOY, flip=True, smooth=5); r.box((x+.10, y-.02, z-.047), (.05, .006, .003), BR); p.add(r)
         l = Part(); l.add(r, mirror=True); l.m = [np.where(q == BR, BL, q) for q in l.m]; p.add(l)
 
 # ---------------------------------------------------------------- 승용차
@@ -163,7 +175,7 @@ sedan_k = [(-2.33, .735, -2.06, .700, .715, -2.02, .672, .800, .800), (-2.05, .8
            (-.62, 1.19, -.56, 1.165, .655, -.66, .905, .888, .908), (-.26, 1.355, -.16, 1.335, .575, -.36, .915, .890, .910), (.05, 1.425, .10, 1.392, .555, .10, .925, .892, .910), (.50, 1.442, .50, 1.405, .550, .56, .938, .890, .910), (.98, 1.405, .92, 1.375, .550, 1.02, .955, .882, .905),
            (1.36, 1.275, 1.30, 1.245, .580, 1.32, .972, .872, .900), (1.72, 1.105, 1.70, 1.065, .655, 1.66, .985, .858, .890), (2.02, 1.088, 1.97, 1.046, .690, 1.95, .990, .835, .870), (2.32, 1.075, 2.12, 1.030, .690, 2.08, .985, .800, .825)]
 def sedan(detail=1., opaque=False, taxi=False):
-    b = Body(sedan_k, dict(cowl=3, head0=5.36, head1=8, deck=10, sw0=3.35, sw1=9.62, pillars=[6.42, 8.62], pw=.10), (-1.42, 1.42), .335, .385, .215, ([0, .10, .3, .62, .8, 1], [-2.33, -2.375, -2.40, -2.42, -2.415, -2.34]), ([0, .06, .3, .55, .8, 1], [2.32, 2.345, 2.33, 2.40, 2.42, 2.34]))
+    b = Body(sedan_k, dict(cowl=3, head0=5.36, head1=8, deck=10, sw0=3.35, sw1=9.62, pillars=[6.42, 8.62], pw=.10, chrome=True), (-1.42, 1.42), .335, .385, .215, ([0, .10, .3, .62, .8, 1], [-2.33, -2.375, -2.40, -2.42, -2.415, -2.34]), ([0, .06, .3, .55, .8, 1], [2.32, 2.345, 2.33, 2.40, 2.42, 2.34]))
     p, g = car(b, detail, opaque, not opaque, door=(-.86, .20, 1.12))
     common(p, b, dict(front=[([(.52, .10), (.985, .16), (.985, .30), (.50, .24)], GLOSS, .003), ([(.55, .125), (.96, .18), (.95, .245), (.54, .20)], HEAD, .006), ([(-.50, .20), (.50, .20), (.44, .52), (-.44, .52)], GLOSS, .003), ([(-.60, .66), (.60, .66), (.70, .90), (-.70, .90)], PLASTIC, .003), ([(.72, .62), (.93, .60), (.93, .84), (.76, .84)], GLOSS, .003)] + [([(-.485+i*.004, .235+i*.05), (.485-i*.004, .235+i*.05), (.483-i*.004, .247+i*.05), (-.483+i*.004, .247+i*.05)], ALLOY, .010) for i in range(6)],
         rear=[([(-.985, .10), (.985, .10), (.985, .155), (-.985, .155)], GLOSS, .003), ([(-.95, .112), (.95, .112), (.95, .140), (-.95, .140)], TAIL, .006), ([(.60, .155), (.985, .155), (.985, .30), (.66, .28)], GLOSS, .003), ([(.66, .17), (.96, .17), (.96, .215), (.68, .21)], BRAKE, .006), ([(.68, .225), (.96, .23), (.95, .275), (.70, .265)], BL, .006), ([(-.62, .78), (.62, .78), (.70, .97), (-.70, .97)], PLASTIC, .003), ([(.40, .86), (.56, .86), (.56, .93), (.40, .93)], ALLOY, .006)],
@@ -172,7 +184,7 @@ def sedan(detail=1., opaque=False, taxi=False):
     for sg in (-1, 1): ribbon(p, F, np.linspace(.04, 2.92, 30), np.full(30, sg*.95), PLASTIC); ribbon(p, F, np.linspace(10.15, 11.95, 14), np.full(14, sg*.95), PLASTIC)
     if opaque: p.box((0, .62, .3), (.70, .28, 1.3), DARK)
     if taxi:
-        p.box((0, 1.485, .32), (.31, .062, .115), SIGN, .035); p.box((0, 1.43, .32), (.27, .012, .09), PLASTIC)
+        p.box((0, 1.512, .32), (.255, .076, .080), SIGN, .030); p.box((0, 1.436, .32), (.315, .013, .098), PLASTIC, .012); [p.box((x, 1.500, .32), (.036, .064, .086), PAINT, .032) for x in (-.285, .285)]
         s_ = lambda a, t: b.side(b.f(np.clip(a, 0, b.K-1)), t)
         for sd in (0, 1): r = Part(); patch(r, lambda a, t: s_(b.u_at(a), t), [-.80, 1.08, 1.08, -.80], [.50, .50, .56, .56], WHITE, .002, n=(30, 2)); p.add(r, mirror=bool(sd))
     return p, g
@@ -240,47 +252,102 @@ def sideband(p, x, y0, y1, z0, z1, mat, tum=0., yb=0., yt=1., lean=0.):
     """tum: 옆면이 안으로 눕는 정도, yb·yt: 차체 아래·위 높이, lean: 앞 모서리가 뒤로 눕는 길이"""
     ys = np.linspace(y0, y1, (7 if Q_ > .15 else 3) if tum else 2); xs = x-tum*np.clip((ys-yb)/(yt-yb), 0, 1)**3
     for s in (-1, 1): p.grid(np.array([[[s*a, y, z0+lean*(y-y0)/(y1-y0)], [s*a, y, z1]] for a, y in zip(xs, ys)]), mat, flip=s < 0, smooth=60)
+class Hull:
+    """둥근 상자 차체(rbox)와 그 위의 자리: 앞면 F(x,y), 뒷면 R(x,y), 옆면 S(z,y)"""
+    def __init__(s, p, w, z0, z1, y0, y1, r, mat, rf, slope, tumble):
+        s.a = (w, z0, z1, y0, y1, r, rf, slope, tumble); rbox(p, w, z0, z1, y0, y1, r, mat, rf=rf, n=8 if Q_ > .5 else 4, slope=slope, tumble=tumble)
+    def half(s, y):
+        w, z0, z1, y0, y1, r, rf, sl, tu = s.a; x = w-tu*np.clip((y-y0)/(y1-y0), 0, 1)**3; q = np.clip((y-(y1-r))/r, 0, 1); return x-r*(1-np.sqrt(np.maximum(1-q*q, 0)))
+    def end(s, x, y, rad, front):
+        w, z0, z1, y0, y1, r, rf, sl, tu = s.a; x, y = np.broadcast_arrays(np.asarray(x, float), np.asarray(y, float)); cy = (y0+y1)/2; t = np.linspace(0, np.pi/2, 300); d = rad*(1-np.sin(t)); z = rad*(1-np.cos(t)); out = np.zeros(x.shape)
+        for i in np.ndindex(x.shape):
+            yy = np.where(y[i] > cy, cy+(y[i]-cy)/(1-.8*d/(y1-cy)), y[i]); ok = (s.half(yy)*(w-d)/w >= abs(x[i])) & (yy <= y1); k = int(ok.argmax()) if ok.any() else len(t)-1; out[i] = z[k]
+        lean = sl*np.clip((y-cy)/(y1-cy), 0, 1)**1.3*np.maximum(0, 1-out/2.2) if front else 0
+        return np.stack([x, y, z0+out+lean if front else z1-out], -1)
+    def F(s, x, y): return s.end(x, y, s.a[6], True)
+    def R(s, x, y): return s.end(x, y, s.a[5], False)
+    def S(s, z, y):
+        w, z0, z1, y0, y1, r, rf, sl, tu = s.a; z, y = np.broadcast_arrays(np.asarray(z, float), np.asarray(y, float)); q = np.clip((z0+rf-z)/rf, 0, 1); g = np.clip((z-(z1-r))/r, 0, 1)
+        return np.stack([s.half(y)-rf*(1-np.sqrt(1-q*q))-r*(1-np.sqrt(1-g*g)), y, z], -1)
+def rr(p, F, a0, a1, b0, b1, r, mat, off, n=8):
+    """면 위에 붙이는 모서리 둥근 조각"""
+    if Q_ < .15: u = np.linspace(-1, 1, 3); b = np.array([b0, b1]); sh = np.zeros(2)
+    else:
+        r = min(r, (a1-a0)/2, (b1-b0)/2); th = np.linspace(0, np.pi/2, 6 if Q_ > .5 else 3); e = r*(1-np.cos(th)); mid = np.linspace(0, 1, 2+int((b1-b0)/.22))[1:-1]*(b1-b0-2*r)+b0+r if b1-b0-2*r > .05 else []
+        b = np.r_[b0+e, mid, (b1-e)[::-1]]; sh = np.r_[r*(1-np.sin(th)), np.zeros(len(mid)), (r*(1-np.sin(th)))[::-1]]; m = max(3, int(n*(1 if Q_ > .5 else .5))); u = np.linspace(-1, 1, m) if n < 14 else np.sin(np.linspace(-1.35, 1.35, m+m//3))/np.sin(1.35)
+        k = np.r_[True, np.diff(b) > 1e-6]; b, sh = b[k], sh[k]
+    U, B = np.meshgrid(u, b, indexing="ij"); patch(p, F, (a0+a1)/2+U*((a1-a0)/2-sh[None]), B, mat, off)
+def arch(p, x, y, z, R, mat):
+    """바퀴집: 어두운 안쪽과 도톰한 테"""
+    for s in (-1, 1):
+        th = np.linspace(0, np.pi, 25 if Q_ > .5 else 13); c = [s*x, y, z]; ring = np.stack([0*th, R*np.sin(th), R*np.cos(th)], -1)+c; T = [[c, a, b] for a, b in zip(ring, ring[1:])]; T = [t if np.cross(np.subtract(t[1], t[0]), np.subtract(t[2], t[0]))[0]*s > 0 else t[::-1] for t in T]; p.tris(T, PLASTIC, smooth=5)
+        if Q_ > .5: p.tube(ring+[s*.002, 0, 0], .020, PLASTIC, 8)
+def slab(p, F, lo, hi, mat, off):
+    """글자판: 왼쪽 위에서 시작하는 그림 좌표"""
+    patch(p, F, [lo[0], hi[0], hi[0], lo[0]], [hi[1], hi[1], lo[1], lo[1]], mat, off, n=(10, 3), uv=True)
 def bus():
-    p = Part(); W, L = 1.245, 5.45; rbox(p, W, -L, L, .34, 3.08, .16, PAINT, rf=.22, slope=.10)
-    sideband(p, W+.004, 1.16, 2.52, -4.55, 5.10, 41, .03, .34, 3.08)
-    for z in np.arange(-3.3, 5.0, 1.45): sideband(p, W+.007, 1.16, 2.52, z, z+.07, GLOSS, .03, .34, 3.08)
-    for z0, z1 in ((-4.95, -3.85), (-.55, .70)):   # 오른쪽 문
-        x = W+.010; panel(p, [[x, .42, z0], [x, .42, z1], [x-.01, 2.55, z0], [x-.01, 2.55, z1]], GLOSS, (1, 0, 0)); m = (z0+z1)/2
-        for a, b in ((z0+.05, m-.03), (m+.03, z1-.05)): panel(p, [[x+.004, .52, a], [x+.004, .52, b], [x-.006, 2.45, a], [x-.006, 2.45, b]], 41, (1, 0, 0))
-    zf = -L-.006; qz = lambda y: -L+.10*np.clip((y-1.71)/1.37, 0, 1)**1.3-.008; p.grid(np.array([[[x, y, qz(y)] for x in (-1.08, 0, 1.08)] for y in np.linspace(1.02, 2.50, 8)]), DGLASS, flip=False); panel(p, [[-1.0, 2.55, qz(2.55)], [1.0, 2.55, qz(2.55)], [-1.0, 2.82, qz(2.82)], [1.0, 2.82, qz(2.82)]], SIGN, (0, 0, -1), uv=[[[0, 1], [1, 1]], [[0, 0], [1, 0]]])
-    for s in (-1, 1): panel(p, [[s*.72, .62, zf], [s*1.08, .62, zf], [s*.72, .82, zf], [s*1.08, .82, zf]], HEAD, (0, 0, -1)); panel(p, [[s*.92, .74, L+.006], [s*1.12, .74, L+.006], [s*.92, 1.25, L+.006], [s*1.12, 1.25, L+.006]], BRAKE, (0, 0, 1)); panel(p, [[s*.92, 1.27, L+.006], [s*1.12, 1.27, L+.006], [s*.92, 1.42, L+.006], [s*1.12, 1.42, L+.006]], BL if s < 0 else BR, (0, 0, 1)); p.box((s*1.36, 2.15, -L-.12), (.09, .17, .05), GLOSS, .03); p.tube([(s*1.15, 2.72, -L+.05), (s*1.36, 2.5, -L-.10), (s*1.36, 2.3, -L-.12)], .018, PLASTIC, 6)
-    panel(p, [[-.95, 1.75, L+.006], [.95, 1.75, L+.006], [-.95, 2.55, L+.0], [.95, 2.55, L+.0]], 41, (0, 0, 1)); panel(p, [[-.80, .85, L+.007], [.80, .85, L+.007], [-.80, 1.55, L+.007], [.80, 1.55, L+.007]], PLASTIC, (0, 0, 1)); panel(p, [[-.26, .60, L+.01], [.26, .60, L+.01], [-.26, .72, L+.01], [.26, .72, L+.01]], PLATE, (0, 0, 1), uv=[[[0, 1], [1, 1]], [[0, 0], [1, 0]]])
+    p = Part(); W, L = 1.245, 5.45; h = Hull(p, W, -L, L, .34, 3.08, .20, PAINT, .34, .16, .035); r = Part(); l = Part()
+    # 앞: 검은 가면 속의 큰 앞유리와 행선판, 둥근 전조등
+    rr(p, h.F, -1.14, 1.14, 1.03, 2.90, .20, GLOSS, .006, 22); rr(p, h.F, -1.08, 1.08, 1.10, 2.48, .15, DGLASS, .011, 22); slab(p, h.F, (-.94, 2.56), (.94, 2.82), SIGN, .013)
+    rr(p, h.F, -1.17, 1.17, .36, .55, .06, PLASTIC, .006, 22); rr(p, h.F, -.60, .60, .66, .80, .06, PLASTIC, .004, 10); slab(p, h.F, (-.26, .40), (.26, .51), PLATE, .010)
+    for s in (-1, 1):
+        q = lambda a, b: (a, b) if s > 0 else (-b, -a)
+        rr(p, h.F, *q(.70, 1.19), .645, .835, .08, GLOSS, .004); rr(p, h.F, *q(.735, .875), .67, .81, .07, HEAD, .009); rr(p, h.F, *q(.905, 1.045), .67, .81, .07, HEAD, .009); rr(p, h.F, *q(1.07, 1.17), .67, .81, .045, BL if s < 0 else BR, .008); rr(p, h.F, *q(.82, .92), .41, .49, .04, HEAD, .008)
+        p.box((s*1.40, 2.14, -L-.10), (.095, .19, .055), GLOSS, .045); p.tube([(s*1.12, 2.80, -L+.20), (s*1.30, 2.72, -L-.02), (s*1.40, 2.55, -L-.10), (s*1.40, 2.3, -L-.10)], .020, PLASTIC, 8)
+        if Q_ > .15: a = h.F(np.array([s*.10, s*.40, s*.70]), np.array([1.06, 1.13, 1.17])); p.tube(a-[0, 0, .022], .013, PLASTIC, 6)
+    # 옆: 이어진 검은 띠 안에 창을 하나씩, 위쪽은 여닫는 창
+    for q, spans in ((l, [(-4.56, -3.36), (-3.30, -1.98), (-1.92, -.60), (-.54, .78), (.84, 2.16), (2.22, 3.54), (3.60, 4.96)]), (r, [(-3.66, -2.24), (-2.18, -.72), (.88, 2.22), (2.28, 3.60), (3.66, 4.96)])):
+        rr(q, h.S, -4.66, 5.06, 1.12, 2.56, .16, GLOSS, .003, 14)
+        for a, b in spans:
+            rr(q, h.S, a, b, 1.18, 2.50, .08, 41, .007, 4)
+            if Q_ > .5: rr(q, h.S, a+.05, b-.05, 2.12, 2.145, .01, GLOSS, .009, 3); rr(q, h.S, (a+b)/2-.012, (a+b)/2+.012, 2.145, 2.47, .008, GLOSS, .009, 3)
+        rr(q, h.S, -4.95, 5.12, .36, .59, .05, PLASTIC, .004, 12)
+        if Q_ > .15:
+            rr(q, h.S, -4.98, 5.16, .915, .965, .02, WHITE, .005, 12)
+            for z in (-3.72, -2.2, -.9, 1.0, 2.0, 3.55, 4.6): rr(q, h.S, z, z+.012, .60, 1.10, .004, PLASTIC, .004, 3)
+            for z in (-1.6, 1.6, 4.4): rr(q, h.S, z, z+.11, .66, .70, .02, BR, .006, 3)
+    for z0, z1 in ((-4.95, -3.83), (-.62, .78)):
+        m = (z0+z1)/2; rr(r, h.S, z0, z1, .40, 2.60, .10, GLOSS, .010, 4)
+        for a, b in ((z0+.05, m-.025), (m+.025, z1-.05)): rr(r, h.S, a, b, .50, 2.52, .07, 41, .014, 3)
+        if Q_ > .5:
+            for z in (m-.075, m+.075): r.tube([h.S(z, 1.05)+[.05, 0, 0], h.S(z, 1.65)+[.05, 0, 0]], .012, ALLOY, 8)
+    l.m = [np.where(q == BR, BL, q) for q in l.m]; p.add(r); p.add(l, mirror=True)
+    # 뒤: 위에 창, 아래에 엔진 덮개와 둥근 등 세 개씩
+    rr(p, h.R, -1.02, 1.02, 1.74, 2.60, .16, GLOSS, .003, 14); rr(p, h.R, -.95, .95, 1.80, 2.54, .12, 41, .007, 14); rr(p, h.R, -.84, .84, .82, 1.54, .06, PLASTIC, .003, 10); rr(p, h.R, -1.18, 1.18, .36, .57, .06, PLASTIC, .006, 22); slab(p, h.R, (-.26, .62), (.26, .74), PLATE, .008)
     if Q_ > .15:
-        panel(p, [[-1.12, .36, zf-.002], [1.12, .36, zf-.002], [-1.12, .56, zf-.002], [1.12, .56, zf-.002]], PLASTIC, (0, 0, -1)); panel(p, [[-.60, .64, zf-.002], [.60, .64, zf-.002], [-.60, .80, zf-.002], [.60, .80, zf-.002]], GLOSS, (0, 0, -1)); panel(p, [[-.26, .43, zf-.006], [.26, .43, zf-.006], [-.26, .54, zf-.006], [.26, .54, zf-.006]], PLATE, (0, 0, -1), uv=[[[1, 1], [0, 1]], [[1, 0], [0, 0]]])
-        for s in (-1, 1): p.tube([(s*.10, 1.02, zf-.02), (s*.62, 1.10, qz(1.10)-.03)], .013, PLASTIC, 5); panel(p, [[s*1.10, .62, zf+.012], [s*1.17, .62, zf+.03], [s*1.10, .82, zf+.012], [s*1.17, .82, zf+.03]], BL if s < 0 else BR, (0, 0, -1))
-        sideband(p, W+.006, .92, .97, -5.1, 5.15, WHITE)
-        for z in (-3.75, -2.2, -.9, 1.0, 2.0, 3.55, 4.6): sideband(p, W+.0045, .60, 1.10, z, z+.012, PLASTIC)
-    sideband(p, W+.005, .36, .60, -5.1, 5.1, PLASTIC); p.box((0, 3.12, -1.6), (.75, .11, 1.5), WHITE, .06); p.box((0, 3.12, 2.4), (.85, .13, 1.7), WHITE, .06)
-    for z in (-2.95, 2.75):
-        for s in (-1, 1): th = np.linspace(0, np.pi, 17); c = [s*(W+.012), .48, z]; ring = np.stack([0*th, .60*np.sin(th), .60*np.cos(th)], -1)+c; T = [[c, ring[i], ring[i+1]] for i in range(16)]; T = [t if np.cross(np.subtract(t[1], t[0]), np.subtract(t[2], t[0]))[0]*s > 0 else t[::-1] for t in T]; p.tris(T, PLASTIC, smooth=5)
+        for i in range(8): rr(p, h.R, -.78, .78, .87+i*.082, .905+i*.082, .015, GLOSS, .010, 6)
+    for s in (-1, 1):
+        q = lambda a, b: (a, b) if s > 0 else (-b, -a)
+        rr(p, h.R, *q(.93, 1.15), .68, 1.42, .11, GLOSS, .003)
+        for y, m in ((.71, BRAKE), (.95, BL if s < 0 else BR), (1.19, TAIL)): rr(p, h.R, *q(.945, 1.135), y, y+.19, .095, m, .008)
+    p.box((0, 3.13, -1.6), (.80, .13, 1.5), WHITE, .11); p.box((0, 3.13, 2.4), (.88, .15, 1.7), WHITE, .13)
+    if Q_ > .5:
+        for z in (1.5, 2.4, 3.3): p.lathe([(3.281, .30), (3.292, .29), (3.292, .06), (3.284, .0)], PLASTIC, 28, axis=1, c=(0, 0, z))
+    for z in (-2.95, 2.75): arch(p, W+.005, .48, z, .60, PLASTIC)
     return p
 def truck():
     """1톤 화물차"""
-    p = Part(); W = .85; rbox(p, W, -2.45, -.98, .42, 1.93, .10, PAINT, rf=.14, slope=.30, tumble=.05); zf = -2.456
-    q = lambda y: zf+.30*np.clip((y-1.175)/.755, 0, 1)**1.3
-    ys = np.linspace(1.16, 1.80, 8); P = np.array([[[x*(.76-.05*(y-1.16)), y, q(y)-.004] for x in np.linspace(-1, 1, 5)] for y in ys]); j = len(p.t); p.grid(P, DGLASS); p.orient(j, np.array([0, 1.4, 0]))
-    for s in (-1, 1): panel(p, [[s*.50, .72, zf], [s*.80, .72, zf], [s*.50, .92, zf], [s*.80, .92, zf]], HEAD, (0, 0, -1)); p.box((s*1.0, 1.42, -2.22), (.07, .15, .035), GLOSS, .02); p.tube([(s*.82, 1.5, -2.2), (s*.98, 1.5, -2.22)], .012, PLASTIC, 6); panel(p, [[s*.62, .62, 2.47], [s*.82, .62, 2.47], [s*.62, .74, 2.47], [s*.82, .74, 2.47]], BRAKE, (0, 0, 1))
-    sideband(p, W+.004, 1.17, 1.76, -2.14, -1.14, DGLASS, .05, .42, 1.93, .22)
-    panel(p, [[-.48, .74, zf], [.48, .74, zf], [-.48, .90, zf], [.48, .90, zf]], GLOSS, (0, 0, -1)); panel(p, [[-.80, .46, zf-.004], [.80, .46, zf-.004], [-.80, .64, zf-.004], [.80, .64, zf-.004]], PLASTIC, (0, 0, -1))
+    p = Part(); W = .85; h = Hull(p, W, -2.45, -.98, .42, 1.95, .17, PAINT, .24, .40, .06); r = Part()
+    rr(p, h.F, -.78, .78, 1.13, 1.77, .13, GLOSS, .003, 16); rr(p, h.F, -.74, .74, 1.17, 1.735, .11, DGLASS, .007, 16); rr(p, h.F, -.83, .83, .44, .64, .06, PLASTIC, .004, 16); rr(p, h.F, -.46, .46, .72, .90, .05, GLOSS, .004, 8); slab(p, h.F, (-.18, .49), (.18, .60), PLATE, .010)
     if Q_ > .15:
-        for s in (-1, 1):
-            panel(p, [[s*.815, .72, zf+.02], [s*.848, .72, zf+.10], [s*.815, .92, zf+.02], [s*.848, .92, zf+.10]], BL if s < 0 else BR, (0, 0, -1)); panel(p, [[s*.52, .50, zf-.008], [s*.66, .50, zf-.008], [s*.52, .57, zf-.008], [s*.66, .57, zf-.008]], HEAD, (0, 0, -1))
-            for z in (-2.18, -1.10): panel(p, [[s*(W+.003), .50, z], [s*(W+.003), .50, z+.012], [s*(W+.001), 1.17, z], [s*(W+.001), 1.17, z+.012]], PLASTIC, (s, 0, 0))
-            p.box((s*(W+.014), 1.05, -1.24), (.012, .016, .07), PLASTIC, .006); p.tube([(s*.08, 1.15, q(1.15)-.012), (s*.48, 1.22, q(1.22)-.020)], .009, PLASTIC, 5)
-        for s in (-1, 1): th = np.linspace(0, np.pi, 15); c = [s*(W+.004), .34, -1.72]; ring = np.stack([0*th, .40*np.sin(th), .40*np.cos(th)], -1)+c; T = [[c, ring[i], ring[i+1]] for i in range(14)]; T = [t if np.cross(np.subtract(t[1], t[0]), np.subtract(t[2], t[0]))[0]*s > 0 else t[::-1] for t in T]; p.tris(T, PLASTIC, smooth=5)
-        panel(p, [[-.76, 1.02, zf-.003], [.76, 1.02, zf-.003], [-.76, 1.10, zf-.003], [.76, 1.10, zf-.003]], PLASTIC, (0, 0, -1)); panel(p, [[-.80, .925, zf-.002], [.80, .925, zf-.002], [-.80, .935, zf-.002], [.80, .935, zf-.002]], PLASTIC, (0, 0, -1))
-        for i in range(3): panel(p, [[-.46, .765+i*.045, zf-.005], [.46, .765+i*.045, zf-.005], [-.46, .775+i*.045, zf-.005], [.46, .775+i*.045, zf-.005]], ALLOY, (0, 0, -1))
-        panel(p, [[-.18, .50, zf-.010], [.18, .50, zf-.010], [-.18, .61, zf-.010], [.18, .61, zf-.010]], PLATE, (0, 0, -1), uv=[[[1, 1], [0, 1]], [[1, 0], [0, 0]]])
-        for z in np.arange(-.55, 2.4, .62):
-            for s in (-1, 1): p.box((s*.885, 1.02, z), (.008, .19, .02), PLASTIC)
-    p.box((0, .80, .78), (.87, .06, 1.68), PLASTIC); p.box((0, .56, .7), (.38, .16, 1.75), PLASTIC)
-    for s in (-1, 1): p.box((s*.86, 1.02, .78), (.022, .19, 1.68), PAINT)
-    p.box((0, 1.02, 2.45), (.87, .19, .022), PAINT); p.box((0, 1.25, -.86), (.86, .42, .02), PAINT); p.box((-.2, 1.10, .1), (.52, .24, .62), WOOD, .01); p.box((.32, 1.02, 1.5), (.42, .16, .5), PAINT2, .01); p.box((-.42, 1.06, 1.45), (.28, .20, .42), WOOD, .01); panel(p, [[-.18, .60, 2.475], [.18, .60, 2.475], [-.18, .72, 2.475], [.18, .72, 2.475]], PLATE, (0, 0, 1), uv=[[[0, 1], [1, 1]], [[0, 0], [1, 0]]]); return p
+        for i in range(3): rr(p, h.F, -.43, .43, .752+i*.045, .764+i*.045, .006, ALLOY, .009, 6)
+        rr(p, h.F, -.80, .80, 1.00, 1.085, .03, PLASTIC, .004, 14)
+    for s in (-1, 1):
+        q = lambda a, b: (a, b) if s > 0 else (-b, -a)
+        rr(p, h.F, *q(.49, .835), .70, .925, .07, GLOSS, .004); rr(p, h.F, *q(.52, .71), .725, .90, .075, HEAD, .009); rr(p, h.F, *q(.735, .825), .73, .895, .04, BL if s < 0 else BR, .008); rr(p, h.F, *q(.53, .66), .50, .57, .035, HEAD, .009)
+        p.box((s*1.0, 1.42, -2.20), (.075, .16, .045), GLOSS, .035); p.tube([(s*.80, 1.56, -2.08), (s*.90, 1.60, -2.16), (s*.99, 1.52, -2.20)], .012, PLASTIC, 8); p.tube([(s*.82, 1.28, -2.12), (s*.99, 1.30, -2.20)], .010, PLASTIC, 6)
+        rr(p, lambda x, y: np.stack(np.broadcast_arrays(x, y, 2.471), -1), *q(.58, .84), .60, .76, .04, GLOSS, .002); rr(p, lambda x, y: np.stack(np.broadcast_arrays(x, y, 2.471), -1), *q(.60, .70), .62, .74, .03, BRAKE, .006); rr(p, lambda x, y: np.stack(np.broadcast_arrays(x, y, 2.471), -1), *q(.72, .82), .62, .74, .03, BL if s < 0 else BR, .006)
+        if Q_ > .15: a = h.F(np.array([s*.08, s*.30, s*.52]), np.array([1.15, 1.20, 1.23])); p.tube(a-[0, 0, .018], .009, PLASTIC, 6)
+    # 옆문: 앞 기둥을 따라 눕는 창
+    g = lambda z, y: h.S(z+np.clip((y-1.15)/.62, 0, 1)*.22*np.clip((-1.12-z)/1.0, 0, 1), y); rr(r, g, -2.13, -1.12, 1.15, 1.79, .08, GLOSS, .003); rr(r, g, -2.09, -1.15, 1.18, 1.76, .06, DGLASS, .007)
+    if Q_ > .15:
+        for z in (-2.16, -1.09): rr(r, h.S, z, z+.010, .50, 1.13, .004, PLASTIC, .003, 3)
+        r.box((W+.012, 1.05, -1.24), (.016, .020, .075), PLASTIC, .012); rr(r, h.S, -2.36, -2.24, .80, .84, .018, BR, .005, 3)
+        for z in np.arange(-.55, 2.4, .62): r.box((.885, 1.02, z), (.010, .19, .022), PLASTIC, .006)
+        r.tube([(.885, 1.20, -.86), (.885, 1.20, 2.44)], .014, PLASTIC, 8)
+    r.box((.86, 1.02, .78), (.022, .19, 1.68), PAINT, .012); p.add(r); p.add(r, mirror=True); arch(p, W+.004, .34, -1.72, .40, PLASTIC)
+    p.box((0, .80, .78), (.87, .06, 1.68), PLASTIC, .02); p.box((0, .56, .7), (.38, .16, 1.75), PLASTIC, .03); p.box((0, 1.02, 2.45), (.87, .19, .022), PAINT, .012); p.box((0, 1.25, -.86), (.86, .42, .02), PAINT, .012)
+    p.box((-.2, 1.10, .1), (.52, .24, .62), WOOD, .015); p.box((.32, 1.02, 1.5), (.42, .16, .5), PAINT2, .03); p.box((-.42, 1.06, 1.45), (.28, .20, .42), WOOD, .015); slab(p, lambda x, y: np.stack(np.broadcast_arrays(x, y, 2.476), -1), (-.18, .60), (.18, .72), PLATE, .003); return p
 def _vk():
     """승합차: 짧은 보닛, 크게 누운 앞유리, 곧게 선 뒤"""
     zz = lambda z: float(np.interp(z, [-2.31, -2.2, -1.42, -.92, -.62, -.26, .05, .6, 1.35, 1.9, 2.17, 2.31], [-2.58, -2.50, -2.06, -1.78, -1.42, -.94, -.52, .35, 1.65, 2.36, 2.52, 2.58]))
@@ -473,13 +540,13 @@ if __name__ == "__main__":
             for s in (0, 1):
                 for z in (-ax, ax): p.add(wheel(r, w, n), off=(tr, r, z), mirror=bool(s))
         if nm == "t_truck":
-            for s in (0, 1): p.add(wheel(.32, .19, 6), off=(.775, .32, -1.72), mirror=bool(s)); p.add(wheel(.30, .30, 6), off=(.70, .30, 1.25), mirror=bool(s))
+            for s in (0, 1): p.add(wheel(.32, .19, -8), off=(.775, .32, -1.72), mirror=bool(s)); p.add(wheel(.30, .30, -8), off=(.70, .30, 1.25), mirror=bool(s))
         if nm == "t_bus":
             for s in (0, 1):
-                for z in (-2.95, 2.75): p.add(wheel(.48, .28, 8), off=(1.13, .48, z), mirror=bool(s))
+                for z in (-2.95, 2.75): p.add(wheel(.48, .28, -10), off=(1.155, .48, z), mirror=bool(s))
         out[nm+"_far"] = p.bake()
     for nm, fn in (("t_sedan", lambda: sedan(.5, True)[0]), ("t_taxi", lambda: sedan(.5, True, True)[0]), ("t_sport", lambda: sport(.5, True)[0]), ("t_suv", suv), ("t_mini", mini), ("t_van", van), ("t_truck", truck), ("t_bus", bus), ("t_bike", bike)): out[nm] = fn().bake()
-    for nm, r, w, n in (("w_sedan", .335, .21, 5), ("w_taxi", .335, .21, 9), ("w_sport", .345, .24, 5), ("w_suv", .365, .23, 5), ("w_mini", .29, .17, 5), ("w_van", .34, .21, 6), ("w_truck", .32, .19, 6), ("w_bus", .48, .28, 8)): out[nm] = wheel(r, w, n).bake()
+    for nm, r, w, n in (("w_sedan", .335, .21, 5), ("w_taxi", .335, .21, 5), ("w_sport", .345, .24, 5), ("w_suv", .365, .23, 5), ("w_mini", .29, .17, 5), ("w_van", .34, .21, 6), ("w_truck", .32, .19, -8), ("w_bus", .48, .28, -10)): out[nm] = wheel(r, w, n).bake()
     Q_ = .3
     for nm, fn, ax in (("t_sedan", lambda: sedan(.22, True)[0], (1.42, .80, .335, .21, 5)), ("t_taxi", lambda: sedan(.22, True, True)[0], (1.42, .80, .335, .21, 5)), ("t_sport", lambda: sport(.22, True)[0], (1.30, .83, .345, .24, 5)), ("t_suv", lambda: suv(.22), (1.35, .80, .365, .23, 5)), ("t_mini", lambda: mini(.22), (1.15, .70, .29, .17, 5)), ("t_van", lambda: van(.22), (1.5, .84, .34, .21, 6))):
         p = fn(); a, tr, r, w, n = ax
@@ -493,7 +560,7 @@ if __name__ == "__main__":
             for z in (-a, a): p.add(wheel(r, w, n), off=(tr, r, z), mirror=bool(s))
         out[nm+"_low"] = p.bake()
     Q_ = 1.0; Part.round = True
-    out["wheel_sedan"] = wheel(.335, .225, 5, 1).bake(); out["wheel_sport"] = wheel(.345, .265, 7, 1).bake(); out["wheel_taxi"] = wheel(.335, .215, 9, 2).bake(); out["caliper"] = caliper(.24, .11, False).bake(); out["caliper_sport"] = caliper(.24, .13, True).bake(); out["steering"] = shade(steer["sedan"].bake(), (), 40); out["steering_sport"] = shade(steer["sport"].bake(), (), 40); out["steering_yoke"] = shade(cockpit.yoke().bake(), (), 40); out["steering_throttle"] = shade(cockpit.throttle().bake(), (), 40); out["steering_flap"] = shade(cockpit.flap().bake(), (), 40); out["prop"] = prop().bake(); out["spinner"] = spinner().bake(); out["disc_glass"] = disc().bake()
+    out["wheel_sedan"] = wheel(.335, .225, 5, 1).bake(); out["wheel_sport"] = wheel(.345, .265, 7, 1).bake(); out["wheel_taxi"] = wheel(.335, .215, 5, 2).bake(); out["caliper"] = caliper(.24, .11, False).bake(); out["caliper_sport"] = caliper(.24, .13, True).bake(); out["steering"] = shade(steer["sedan"].bake(), (), 40); out["steering_sport"] = shade(steer["sport"].bake(), (), 40); out["steering_yoke"] = shade(cockpit.yoke().bake(), (), 40); out["steering_throttle"] = shade(cockpit.throttle().bake(), (), 40); out["steering_flap"] = shade(cockpit.flap().bake(), (), 40); out["prop"] = prop().bake(); out["spinner"] = spinner().bake(); out["disc_glass"] = disc().bake()
     p, g, c_ = plane(); out["plane"] = p.bake(); out["plane_in"] = shade(c_.bake(), (out["plane"],), 144); out["plane_glass"] = g.bake(); out["umbrella"] = umbrella().bake(); out["phone"] = phone().bake()
     for nm, fn in (("tug", tug), ("cart", cart), ("stairs", stairs), ("tent", tent), ("mat", mat), ("lamp", lamp)): out[nm] = fn().bake()
     out["airliner"] = airliner().bake((0, 3.60, 0))

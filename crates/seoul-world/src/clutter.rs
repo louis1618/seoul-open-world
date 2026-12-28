@@ -26,6 +26,7 @@ pub struct Strew<'a> {
     pub t: &'a TileData,
     pub rng: Rng,
     pub list: &'a mut Vec<Item>,
+    pub lanes: &'a crate::props::Lanes,
 }
 /// 벽 한 면의 자리: 바깥에서 볼 때 u는 오른쪽, o는 앞으로.
 #[derive(Clone, Copy)]
@@ -56,6 +57,10 @@ impl Strew<'_> {
     }
     fn put(&mut self, name: &str, s: &Side, u: f32, o: f32, turn: f32, base: f32) -> bool {
         let p = s.p(u, o);
+        // 차도로 나오는 물건은 두지 않는다
+        if self.lanes.kerb(p) < 0.14 {
+            return false;
+        }
         let Some(y) = self.floor(p, o < 0.62, base) else { return false };
         let (sn, cs) = turn.sin_cos();
         let out = [s.out[0] * cs - s.out[1] * sn, s.out[0] * sn + s.out[1] * cs];

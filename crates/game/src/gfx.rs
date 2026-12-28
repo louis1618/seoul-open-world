@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 const H_LEAF_PRE: Handle<Shader> = uuid_handle!("5b1f4c02-6d0a-4a3e-9a51-0000000000f5");
 const H_SHOP_PRE: Handle<Shader> = uuid_handle!("5b1f4c02-6d0a-4a3e-9a51-0000000000f6");
-/// 화질 기법 스위치: 0 잡음, 1 법선 지도, 2 거칠기, 3 구석 그늘, 4 부드러운 그림자, 5 빛 스밈, 6 반사, 7 안개, 8 빛 번짐, 9 톤 매핑, 10 움직임 번짐, 11 렌즈. 견줄 때만 `SEOUL_FX`로 끈다.
+/// 화질 기법 스위치: 0 잡음, 1 법선 지도, 2 거칠기, 3 구석 그늘, 4 부드러운 그림자, 5 빛 스밈, 6 반사, 7 안개, 8 빛 번짐, 9 톤 매핑, 10 움직임 번짐, 11 렌즈, 12 간접광. 견줄 때만 `SEOUL_FX`로 끈다.
 pub fn fx() -> u32 {
     std::env::var("SEOUL_FX").ok().and_then(|v| v.parse().ok()).unwrap_or(u32::MAX)
 }
@@ -51,6 +51,8 @@ macro_rules! ext {
             pub lit: Handle<Image>,
             #[texture(107, sample_type = "float", filterable = false)]
             pub beam: Handle<Image>,
+            #[texture(108, dimension = "2d_array")]
+            pub warm: Handle<Image>,
         }
         const $h: Handle<Shader> = uuid_handle!($id);
         impl MaterialExtension for $n {
@@ -69,7 +71,7 @@ macro_rules! ext {
         }
         impl $n {
             pub fn new(s: &Shared, ext: Vec4) -> Self {
-                Self { par: s.par.clone(), gcol: s.gcol.clone(), gnor: s.gnor.clone(), cover: s.cover.clone(), ext, lit: s.lit.clone(), beam: s.rays.clone() }
+                Self { par: s.par.clone(), gcol: s.gcol.clone(), gnor: s.gnor.clone(), cover: s.cover.clone(), ext, lit: s.lit.clone(), beam: s.rays.clone(), warm: s.glow.clone() }
             }
             fn load(shaders: &mut Assets<Shader>) {
                 shaders.insert(&$h, compose(concat!(include_str!("shaders/common.wesl"), include_str!("shaders/leaf_cut.wesl"), include_str!(concat!("shaders/", $file))), concat!("seoul/", $file))).unwrap();
@@ -119,6 +121,8 @@ pub struct Shared {
     pub lit: Handle<Image>,
     /// 광선으로 구한 반사 (rays.rs)
     pub rays: Handle<Image>,
+    /// 카메라 둘레의 간접광 (bounce.rs)
+    pub glow: Handle<Image>,
     /// 외벽 양식표와 글자판
     pub looks: Handle<Image>,
     pub glyphs: Handle<Image>,
@@ -196,10 +200,12 @@ pub struct WorldState {
     pub under: f32,
     /// 계기판에 더 쓰는 값: 택시 요금, 옆으로 미끄러지는 정도, 시동
     pub more: [f32; 3],
+    /// 간접광의 두 단: 창의 한가운데(세상 좌표)와 켜졌는지
+    pub glow: [[f32; 4]; 2],
 }
 impl Default for WorldState {
     fn default() -> Self {
-        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, high: 40.0, drift: Vec4::ZERO, hour: 12.0, town: 0.0, dash: [0.0; 8], rays: 0.0, more: [0.0; 3], haze: 2.7, above: 0.0, deck: [1250.0, 1000.0, 0.3, 0.04], high_sun: Vec3::ZERO, under: 0.0 }
+        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, high: 40.0, drift: Vec4::ZERO, hour: 12.0, town: 0.0, dash: [0.0; 8], rays: 0.0, more: [0.0; 3], haze: 2.7, above: 0.0, deck: [1250.0, 1000.0, 0.3, 0.04], high_sun: Vec3::ZERO, under: 0.0, glow: [[0.0; 4]; 2] }
     }
 }
 
@@ -251,7 +257,7 @@ impl Plugin for GfxPlugin {
 
 fn upload(s: Res<WorldState>, shared: Res<Shared>, mut images: ResMut<Assets<Image>>) {
     let Some(mut img) = images.get_mut(&shared.par) else { return };
-    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, s.high, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7], s.town, s.more[0], s.more[1], s.more[2], s.rays, s.haze, s.above, 0.0, s.deck[0], s.deck[1], s.deck[2], s.deck[3], s.high_sun.x, s.high_sun.y, s.high_sun.z, s.under];
+    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, s.high, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7], s.town, s.more[0], s.more[1], s.more[2], s.rays, s.haze, s.above, 0.0, s.deck[0], s.deck[1], s.deck[2], s.deck[3], s.high_sun.x, s.high_sun.y, s.high_sun.z, s.under, s.glow[0][0] - s.origin.x, s.glow[0][1] - s.origin.y, s.glow[0][2], 0.0, s.glow[1][0] - s.origin.x, s.glow[1][1] - s.origin.y, s.glow[1][2], 0.0];
     img.data = Some(v.iter().flat_map(|f| f.to_le_bytes()).collect());
 }
 
@@ -266,7 +272,7 @@ pub fn assets_dir() -> PathBuf {
 pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: Res<crate::stream::Map>, m: (ResMut<Assets<Mat<Facade>>>, ResMut<Assets<Mat<Road>>>, ResMut<Assets<Mat<Water>>>, ResMut<Assets<Mat<Leaf>>>, ResMut<Assets<Mat<Sign>>>, ResMut<Assets<Mat<Glow>>>, ResMut<Assets<Mat<Prop>>>, ResMut<Assets<Mat<Ground>>>, ResMut<Assets<Mat<FarGround>>>, ResMut<Assets<Mat<Beacon>>>, ResMut<Assets<Mat<Wire>>>, ResMut<Assets<StandardMaterial>>, ResMut<Assets<Mat<Mono>>>, ResMut<Assets<Mat<Jet>>>, ResMut<Assets<Mat<Shop>>>, (ResMut<Assets<Mat<Spray>>>, ResMut<Assets<Mat<Grass>>>))) {
     let dir = assets_dir().join("textures");
     let w = &world.0;
-    let mut par = Image::new(Extent3d { width: 12, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 192], TextureFormat::Rgba32Float, RenderAssetUsages::all());
+    let mut par = Image::new(Extent3d { width: 14, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; 224], TextureFormat::Rgba32Float, RenderAssetUsages::all());
     par.sampler = ImageSampler::nearest();
     let (cols, nors) = std::thread::scope(|s| {
         let (a, b) = (dir.clone(), dir.clone());
@@ -280,6 +286,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
     let sh = Shared {
         trees: trees.clone(),
         rays: images.add(crate::rays::canvas(crate::rays::on())),
+        glow: images.add(crate::bounce::blank()),
         looks: images.add(looks(&w.looks)),
         glyphs: images.add(glyphs(&dir.join("glyphs.png"))),
         lit: images.add(Image::new(Extent3d { width: LIT as u32, height: LIT as u32, depth_or_array_layers: 1 }, TextureDimension::D2, vec![0; LIT * LIT * 4], TextureFormat::Rgba8Unorm, RenderAssetUsages::all())),
@@ -322,7 +329,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
         jet: MeshMaterial3d(jet.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, ..base() }, extension: Jet::new(&sh, Vec4::ZERO) })),
         mono: MeshMaterial3d(mono.add(Mat { base: base(), extension: Mono::new(&sh, Vec4::ZERO) })),
         ground: MeshMaterial3d(ground.add(Mat { base: base(), extension: Ground::new(&sh, Vec4::new(o.x, o.y, 16.0, 1.0)) })),
-        far: MeshMaterial3d(far.add(Mat { base: base(), extension: FarGround { par: sh.par.clone(), gcol: sh.gcol.clone(), gnor: sh.gnor.clone(), cover: sh.loaded.clone(), lit: sh.lit.clone(), beam: sh.rays.clone(), ext: Vec4::new(o.x, o.y, 512.0, 2.0) } })),
+        far: MeshMaterial3d(far.add(Mat { base: base(), extension: FarGround { par: sh.par.clone(), gcol: sh.gcol.clone(), gnor: sh.gnor.clone(), cover: sh.loaded.clone(), lit: sh.lit.clone(), beam: sh.rays.clone(), warm: sh.glow.clone(), ext: Vec4::new(o.x, o.y, 512.0, 2.0) } })),
     });
     commands.insert_resource(sh);
 }

@@ -1,7 +1,7 @@
 """한강과 바다의 큰 다리: 상판 중심선을 뽑아 상부 구조(아치·트러스·케이블)를 세울 자리를 만든다."""
 from common import *
 import pickle, json, re, shapely
-E = pickle.load(open(OUT+"roads.pkl", "rb"))["E"]
+E = pickle.load(open(OUT+"roads2.pkl", "rb"))["E"]
 # 이름, 대략 위치, 도로 이름, 찾는 반경, 구조, 색, 높이
 B = [
  ("영종대교", -29735, -2739, "인천국제공항고속도로", 1500, "suspension", [0.62, 0.66, 0.70], 107),
@@ -36,7 +36,7 @@ for name, cx, cz, road, rad, kind, col, h in B:
         if e["link"] or not re.search(road, e["nm"] or "-") or (not e["nm"] and e["k"] > 3) or (e["k"] == 8) != ("rail" in kind): continue
         s = np.r_[0, np.cumsum(np.hypot(np.diff(e["x"]), np.diff(e["z"])))]; q = np.arange(0, s[-1], 4.)
         br = np.interp(q, s, e["br"].astype(float)) > .5
-        p = np.column_stack([np.interp(q, s, e[k]) for k in "xzy"] + [np.full(len(q), e["w"])])[br]; P.append(p)
+        p = np.column_stack([np.interp(q, s, e[k]) for k in "xzy"] + [np.interp(q, s, e["wv"])])[br]; P.append(p)
     if not P: print("못 찾음", name, sorted(near, key=str)[:14]); continue
     P = np.concatenate(P); P = P[np.isfinite(P[:, 2]) & (np.hypot(P[:, 0]-cx, P[:, 1]-cz) < rad*1.6)]
     c = P[:, :2].mean(0); u = np.linalg.svd(P[:, :2]-c)[2][0]; u = u if u[1] > 0 else -u; v = np.array([-u[1], u[0]])   # 북 → 남

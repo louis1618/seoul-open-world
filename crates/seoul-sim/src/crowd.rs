@@ -118,6 +118,7 @@ fn no_walk(e: &NetEdge, fwd: bool, lat: f32) -> bool {
 }
 fn place(e: &NetEdge, fwd: bool, s: f32, lat: f32) -> Vec3 {
     let (p, d) = e.along(fwd, s);
+    let lat = e.shift(fwd, s, lat);
     Vec3::new(p[0] - d[1] * lat, p[1], p[2] + d[0] * lat)
 }
 

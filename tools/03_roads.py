@@ -159,7 +159,7 @@ for turn in range(2):
     width = nd.maximum_filter(nd.uniform_filter(WM.astype(np.float32), 9), 5); bigw = samp(width, X, Z) > 0.75
     typ[over & (typ == 0)] = 1
     B = typ == 1; T = typ == 2; G = ~B & ~T
-    if turn: H = embank(H); np.save(OUT+"height.npy", H); hg = samp(H, X, Z)
+    if turn: H = embank(H); np.save(OUT+"height.npy", H); np.save(OUT+"height_base.npy", H); hg = samp(H, X, Z)
     z = hg+0.0
     base = laplace(~G, hg); log("vertices", N, "bridge", B.sum(), "tunnel", T.sum())
     # 얕은 지하차도는 지상으로 처리하고 산을 뚫는 터널만 남긴다

@@ -39,6 +39,10 @@ pub fn add(a: V2, b: V2) -> V2 {
 pub fn mul(a: V2, s: f32) -> V2 {
     [a[0] * s, a[1] * s]
 }
+/// 평면에서 a에서 b로 도는 방향의 크기
+pub fn cross(a: V2, b: V2) -> f32 {
+    a[0] * b[1] - a[1] * b[0]
+}
 pub fn dot(a: V2, b: V2) -> f32 {
     a[0] * b[0] + a[1] * b[1]
 }
@@ -66,6 +70,9 @@ pub fn cross3(a: V3, b: V3) -> V3 {
 pub fn norm3(a: V3) -> V3 {
     let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
     if l > 1e-9 { [a[0] / l, a[1] / l, a[2] / l] } else { [0.0, 1.0, 0.0] }
+}
+pub fn add3(a: V3, b: V3) -> V3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 pub fn sub3(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]

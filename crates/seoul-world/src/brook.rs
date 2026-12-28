@@ -316,7 +316,7 @@ impl Brook {
                     if run.len() > 2 {
                         let pts: Vec<V3> = run.iter().map(|i| { let s = *i as f32 * self.step; let k = self.side(s, q); let p = sub(self.at(s, sg * (k.walk + 0.85)), o); [p[0], k.yp + 0.02, p[1]] }).collect();
                         let id = |i: usize| 0xF000_0000 | (q as u32) << 20 | (i as u32) << 6;
-                        t.edges.push(Edge { k: 9, lanes: 0, flags: 0, width: 1.5, name: Edge::LOW, a: id(run[0]), b: id(run[run.len() - 1]), trim: [0.0; 2], vflags: vec![2; pts.len()], pts });
+                        t.edges.push(Edge { k: 9, lanes: 0, flags: 0, width: 1.5, name: Edge::LOW, a: id(run[0]), b: id(run[run.len() - 1]), trim: [0.0; 2], vflags: vec![2; pts.len()], wide: vec![1.5; pts.len()], pts });
                     }
                     run.clear();
                 }

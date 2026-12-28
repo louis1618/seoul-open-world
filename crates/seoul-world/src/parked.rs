@@ -95,7 +95,7 @@ impl<'a, 'b> Lot<'a, 'b> {
         }
         let v = self.c.t.cover_at(p[0], p[1]);
         // 지표 칸은 2 m라서 찻길 옆 칸도 차도로 적혀 있다: 찻길인지는 실제 가장자리에서 잰다
-        if v & 128 != 0 || v & 32 == 0 && !matches!(v & 31, 0 | 6 | 7 | 8 | 11 | 12) || self.c.kerb(p) < 0.05 {
+        if v & 128 != 0 || v & 32 == 0 && !matches!(v & 31, 0 | 6 | 7 | 8 | 11 | 12) || self.c.kerb(p) < 0.12 {
             return false;
         }
         if v & 32 != 0 && self.c.t.sidewalks.iter().any(|q| crate::collide::in_poly(q, p)) {
@@ -116,7 +116,7 @@ impl<'a, 'b> Lot<'a, 'b> {
         let r = right(d);
         self.open(m)
             && self.cross.iter().all(|q| len(sub(*q, m)) > 9.5)
-            && [-1.0f32, 0.0, 1.0].iter().all(|i| [-1.0f32, 1.0].iter().all(|j| self.open(add(m, add(mul(d, i * hx), mul(r, j * hz))))))
+            && [-1.0f32, -0.5, 0.0, 0.5, 1.0].iter().all(|i| [-1.0f32, 1.0].iter().all(|j| self.open(add(m, add(mul(d, i * hx), mul(r, j * hz))))))
             && [-1.4f32, 1.4].iter().all(|k| self.c.free(add(m, mul(d, *k)), 0.95))
     }
 }
@@ -185,7 +185,6 @@ pub fn build(c: &Ctx, m: &mut PropMesh, detail: bool) {
             continue;
         }
         let total = rb[rb.len() - 1].s;
-        let half = e.width * 0.5;
         let at = |s: f32| {
             let i = rb.partition_point(|r| r.s < s).clamp(1, rb.len() - 1);
             let (a, b) = (rb[i - 1], rb[i]);
@@ -199,14 +198,15 @@ pub fn build(c: &Ctx, m: &mut PropMesh, detail: bool) {
             let mut run = 3 + rng.below(9) as i32;
             while s < total - e.trim[1] - 9.0 {
                 let (p, d, ground) = at(s);
-                if !ground || bend(s) {
+                let half = crate::roads::half_at(&rb, s);
+                if !ground || bend(s) || half < 1.4 {
                     s += 6.0;
                     continue;
                 }
                 let n = mul(right(d), side);
                 let flat = near_home(&homes, p);
                 // 단지 안길과 넓은 앞마당: 길에 직각으로
-                let q = add(p, mul(n, half + 0.35 + 2.5));
+                let q = add(p, mul(n, half + 0.45 + 2.5));
                 if (flat || e.k == 7) && run > 0 && lot.fits(q, n, 2.5, 1.2) {
                     let r = right(n);
                     if detail {
@@ -230,7 +230,7 @@ pub fn build(c: &Ctx, m: &mut PropMesh, detail: bool) {
                     continue;
                 }
                 // 골목: 벽을 따라 나란히
-                let q = add(p, mul(n, half + 0.15 + 0.97));
+                let q = add(p, mul(n, half + 0.28 + 0.97));
                 if rng.f() < if flat { 0.65 } else { 0.55 } && lot.fits(q, d, 2.5, 0.95) && (!c.shops(q) || rng.f() < 0.30) {
                     stand(m, c, q, mul(d, if rng.f() < 0.8 { side } else { -side }), e.k == 6, detail, &mut rng);
                     s += 5.7;

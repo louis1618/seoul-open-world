@@ -6,6 +6,7 @@ use std::{collections::HashMap, sync::{Arc, Mutex, atomic::{AtomicI32, Ordering:
 struct Strip {
     id: (i32, i32, usize),
     k: u8,
+    /// 가장 넓은 곳의 반폭
     half: f32,
     bridge: bool,
     tunnel: bool,
@@ -19,7 +20,7 @@ struct Strip {
     len: f32,
 }
 #[derive(Clone)]
-struct Hit { what: &'static str, sub: String, at: V3, dy: f32, k: u8, name: String }
+struct Hit { n: usize, what: &'static str, sub: String, at: V3, dy: f32, k: u8, name: String }
 
 const G: f32 = 8.0;
 struct Field { o: V2, n: usize, strips: Vec<Strip>, grid: Vec<Vec<(u32, u32)>> }
@@ -35,7 +36,7 @@ impl Field {
                 let mut rb = ribbon(w, to, e, 4.0);
                 if rb.len() < 2 { continue }
                 for r in &mut rb { r.p = add(r.p, to) }
-                let half = e.width * 0.5;
+                let half = rb.iter().fold(0.0f32, |m, r| m.max(r.half));
                 let (min, max) = bounds(&rb.iter().map(|r| r.p).collect::<Vec<_>>());
                 if max[0] + half < o[0] || max[1] + half < o[1] || min[0] - half > o[0] + TILE + 192.0 || min[1] - half > o[1] + TILE + 192.0 { continue }
                 let id = f.strips.len() as u32;
@@ -64,9 +65,10 @@ impl Field {
             let (a, b) = (&s.rb[*j as usize], &s.rb[*j as usize + 1]);
             let (q, t) = closest(a.p, b.p, p);
             let d = len(sub(q, p));
-            if d > s.half { continue }
+            let half = lerp(a.half, b.half, t);
+            if d > half { continue }
             let cap = (t <= 0.0 && *j == 0 || t >= 1.0 && *j as usize + 2 == s.rb.len()) && dot(sub(p, q), norm(sub(b.p, a.p))).abs() > 0.05;
-            let y = if a.on_ground && b.on_ground { w.height(p[0], p[1]) + ROAD_LIFT } else { lerp(a.y, b.y, t) };
+            let y = level(w, a, b, t, p);
             let u = lerp(a.s, b.s, t);
             match out.iter_mut().find(|q| q.0 == *i) {
                 Some(q) => if d < q.1 { *q = (*i, d, y, u, cap) },
@@ -76,6 +78,14 @@ impl Field {
     }
 }
 
+/// 두 갈비 사이 t, 자리 p에서의 노면 높이.
+fn level(w: &World, a: &Rib, b: &Rib, t: f32, p: V2) -> f32 {
+    if a.on_ground && b.on_ground { return w.height(p[0], p[1]) + ROAD_LIFT }
+    let x = dot(sub(p, add(a.p, mul(sub(b.p, a.p), t))), right(norm(sub(b.p, a.p))));
+    let k = (x > 0.0) as usize;
+    let y = lerp(a.y, b.y, t);
+    y + (lerp(a.side[k], b.side[k], t) - y) * (x.abs() / lerp(a.half, b.half, t).max(0.5)).min(1.0)
+}
 fn main() {
     let a: Vec<i32> = std::env::args().skip(1).map(|v| v.parse().unwrap()).collect();
     let w = Arc::new(World::load(std::path::Path::new("assets/world")).unwrap());
@@ -108,7 +118,16 @@ fn main() {
                     let mut out = vec![];
                     let mut l = [0.0f64; 8];
                     tile(&w, &ts, tx, tz, mesh, deg, &mut out, &mut l);
-                    hits.lock().unwrap().append(&mut out);
+                    // 같은 자리의 같은 문제는 하나로 모은다
+                    let mut one: HashMap<(&str, String, i32, i32), Hit> = HashMap::new();
+                    for h in out {
+                        let k = (h.what, h.sub.clone(), (h.at[0] / 25.0).floor() as i32, (h.at[2] / 25.0).floor() as i32);
+                        match one.get_mut(&k) {
+                            Some(q) => { let n = q.n + 1; if h.dy.abs() > q.dy.abs() { *q = h } q.n = n }
+                            None => { one.insert(k, h); }
+                        }
+                    }
+                    hits.lock().unwrap().extend(one.into_values());
                     let mut k = km.lock().unwrap();
                     for i in 0..8 { k[i] += l[i] }
                 }
@@ -132,7 +151,7 @@ fn main() {
         c.sort_by(|a, b| (a.k, -a.dy.abs()).partial_cmp(&(b.k, -b.dy.abs())).unwrap());
         let big = c.iter().filter(|h| h.k <= 3).count();
         let mid = c.iter().filter(|h| h.k == 4 || h.k == 5).count();
-        println!("{k}: 표본 {} · 곳 {} (큰길 {big}, 길 {mid}, 골목 {})", v.len(), c.len(), c.len() - big - mid);
+        println!("{k}: 표본 {} · 곳 {} (큰길 {big}, 길 {mid}, 골목 {})", v.iter().map(|h| h.n).sum::<usize>(), c.len(), c.len() - big - mid);
         let mut sub: HashMap<&str, usize> = HashMap::new();
         for h in &c { *sub.entry(&h.sub).or_default() += 1 }
         let mut sub: Vec<_> = sub.into_iter().collect();
@@ -149,7 +168,7 @@ fn tile(w: &World, ts: &[Arc<TileData>], tx: i32, tz: i32, mesh: bool, deg: &Has
     let me = ts.iter().find(|t| t.tx == tx && t.tz == tz).unwrap();
     let mut ov = vec![];
     let mine = |s: &Strip| s.id.0 == tx && s.id.1 == tz;
-    let hit = |out: &mut Vec<Hit>, what, sub: String, p: V2, y: f32, dy: f32, s: &Strip| out.push(Hit { what, sub, at: [p[0], y, p[1]], dy, k: s.k, name: w.name(s.name).into() });
+    let hit = |out: &mut Vec<Hit>, what, sub: String, p: V2, y: f32, dy: f32, s: &Strip| out.push(Hit { n: 1, what, sub, at: [p[0], y, p[1]], dy, k: s.k, name: w.name(s.name).into() });
     for (si, s) in f.strips.iter().enumerate().filter(|q| mine(q.1)) {
         km[s.k as usize] += s.len as f64;
         // 급한 꺾임: 도로 가운데에서 꺾이는 각도 (끝 마디 말고)
@@ -179,11 +198,12 @@ fn tile(w: &World, ts: &[Arc<TileData>], tx: i32, tz: i32, mesh: bool, deg: &Has
             let t = ((u - a.s) / (b.s - a.s).max(1e-3)).clamp(0.0, 1.0);
             let (c, n) = ([lerp(a.p[0], b.p[0], t), lerp(a.p[1], b.p[1], t)], norm(right(norm(sub(b.p, a.p)))));
             let ground = a.on_ground && b.on_ground;
-            let m = (s.half * 2.0 / 1.5).ceil().max(2.0) as i32;
+            let half = lerp(a.half, b.half, t);
+            let m = (half * 2.0 / 1.5).ceil().max(2.0) as i32;
             for i in 0..=m {
-                let x = (i as f32 / m as f32 * 2.0 - 1.0) * (s.half - 0.25);
+                let x = (i as f32 / m as f32 * 2.0 - 1.0) * (half - 0.25);
                 let p = add(c, mul(n, x));
-                let y = if ground { w.height(p[0], p[1]) + ROAD_LIFT } else { lerp(a.y, b.y, t) };
+                let y = level(w, a, b, t, p);
                 // 땅이 노면 위로 솟음
                 if !ground && !s.tunnel && (a.vf | b.vf) & 2 == 0 {
                     let g = w.height(p[0], p[1]);
@@ -209,20 +229,21 @@ fn tile(w: &World, ts: &[Arc<TileData>], tx: i32, tz: i32, mesh: bool, deg: &Has
         let mut run: HashMap<u32, f32> = HashMap::new();
         for r in s.rb.windows(2) {
             let (p, d) = (r[0].p, norm(sub(r[1].p, r[0].p)));
-            for x in [-s.half * 0.9, s.half * 0.9] {
+            for x in [-r[0].half * 0.9, r[0].half * 0.9] {
                 let q = add(p, mul(right(d), x));
                 f.over(w, q, &mut ov);
                 for o in ov.iter().filter(|q| q.0 != si as u32 && !q.4 && (q.2 - r[0].y).abs() < 1.0) {
                     let e = &f.strips[o.0 as usize];
                     let j = e.rb.partition_point(|q| q.s < o.3).clamp(1, e.rb.len() - 1);
                     let d2 = norm(sub(e.rb[j].p, e.rb[j - 1].p));
-                    if dot(d, d2).abs() > 0.96 && o.1 < e.half - 0.8 { *run.entry(o.0).or_default() += r[1].s - r[0].s; if run[&o.0] > 14.0 && s.k <= 5 && e.k <= 5 { hit(out, "나란히 겹침", if e.link || s.link { "진출입로" } else if s.oneway && e.oneway { "상·하행" } else { "그 밖" }.into(), q, r[0].y, e.half - o.1, s) } }
+                    if dot(d, d2).abs() > 0.96 && o.1 < e.rb[j].half - 0.8 { *run.entry(o.0).or_default() += r[1].s - r[0].s; if run[&o.0] > 14.0 && s.k <= 5 && e.k <= 5 { hit(out, "나란히 겹침", if e.link || s.link { "진출입로" } else if s.oneway && e.oneway { "상·하행" } else { "그 밖" }.into(), q, r[0].y, e.rb[j].half - o.1, s) } }
                 }
             }
         }
     }
     if !mesh { return }
     // 그리는 것 모두: 차가 지나는 부피 안에 있는 조각
+    let detail = std::env::var("FINE").is_ok();
     let o = me.origin();
     let c = city::build(w, me, true);
     let rd = roads::build(w, me, 0);
@@ -232,8 +253,20 @@ fn tile(w: &World, ts: &[Arc<TileData>], tx: i32, tz: i32, mesh: bool, deg: &Has
         f.over(w, v, ov);
         for h in ov.iter() {
             let s = &f.strips[h.0 as usize];
-            if h.4 || h.1 > s.half - gap { continue }
-            if q[1] > h.2 + low && q[1] < h.2 + high { out.push(Hit { what: "차도 안 물체", sub: name.into(), at: [v[0], q[1], v[1]], dy: q[1] - h.2, k: s.k, name: w.name(s.name).into() }); return }
+            let j = s.rb.partition_point(|q| q.s < h.3).clamp(1, s.rb.len() - 1);
+            let half = s.rb[j].half.min(s.rb[j - 1].half);
+            if h.4 || h.1 > half - gap { continue }
+            // 길을 반으로 가르는 울타리와 경계봉은 제자리다
+            if h.1 < 0.45 && s.k <= 5 && !s.oneway && matches!(name, "post" | "fence" | "거리 시설") { continue }
+            if q[1] > h.2 + low && q[1] < h.2 + high {
+                let name = if detail && matches!(name, "벽" | "간판" | "거리 시설" | "글자") {
+                    let p = [q[0], q[2]];
+                    let b = me.buildings.iter().map(|b| (if inside(&b.pts, p) { 0.0 } else { (0..b.pts.len()).map(|i| len(sub(closest(b.pts[i], b.pts[(i + 1) % b.pts.len()], p).0, p))).fold(9.0, f32::min) }, b)).min_by(|a, b| a.0.total_cmp(&b.0));
+                    let hi = if q[1] > h.2 + 2.3 { "높이" } else if q[1] > h.2 + 0.6 { "가운데" } else { "바닥" };
+                    b.map_or(name.to_string(), |(d, b)| if d > 2.5 { format!("{name} 집에서 멂 {hi}") } else { format!("{name} 종류{}{} {} {hi}", b.kind, if b.hero { "*" } else { "" }, if d == 0.0 { "안" } else if d < 0.5 { "겉" } else { "밖" }) })
+                } else { name.to_string() };
+                out.push(Hit { n: 1, what: "차도 안 물체", sub: name, at: [v[0], q[1], v[1]], dy: half - h.1, k: s.k, name: w.name(s.name).into() }); return
+            }
         }
     };
     let conc = |col: &[f32; 4]| (col[0] * 16.0).round() as u8 == M_CONC;
@@ -267,10 +300,21 @@ fn tile(w: &World, ts: &[Arc<TileData>], tx: i32, tz: i32, mesh: bool, deg: &Has
     }
     for i in &p.inst {
         let n = (i.id as usize).checked_sub(props::TREES as usize).map_or("나무", |k| props::THINGS[k].0);
-        look(n, [i.at[0], i.at[1] + 0.3, i.at[2]], out, &mut ov, -1.0, 3.5, 0.25);
+        look(n, [i.at[0], i.at[1] + 0.3, i.at[2]], out, &mut ov, -1.0, 3.5, if n.starts_with("pole") { 0.36 } else { 0.25 });
     }
     for q in &p.masts { look("기둥", [q[0], q[1] + 0.3, q[2]], out, &mut ov, -1.0, 3.5, 0.25) }
     for q in &c.items { look("가게 물건", [q.at[0], q.at[1] + 0.3, q.at[2]], out, &mut ov, -1.0, 3.5, 0.25) }
     for q in &p.cars { look("세운 차", [q.at[0], q.at[1] + 0.3, q.at[2]], out, &mut ov, -1.0, 3.5, 1.8) }
+    // 랜드마크 덩이의 바닥 둘레
+    let oo = add(o, [TILE * 0.5, TILE * 0.5]);
+    for m in &w.monuments { for (pts, y0, y1) in &m.blocks {
+        if *y1 < 0.3 || *y0 > 3.0 { continue }
+        for i in 0..pts.len() {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            if len(sub(a, oo)) > TILE * 1.2 { break }
+            let n = (len(sub(b, a)) / 1.0).ceil() as i32;
+            for k in 0..n { let q = add(a, mul(sub(b, a), k as f32 / n as f32)); let v = sub(q, o); if v[0] >= 0.0 && v[1] >= 0.0 && v[0] < TILE && v[1] < TILE { let y = w.height(q[0], q[1]) + 0.5; look("랜드마크", [v[0], y, v[1]], out, &mut ov, -1.0, 3.5, 0.25) } }
+        }
+    } }
 }
 fn len3(a: V3) -> f32 { dot3(a, a).sqrt() }

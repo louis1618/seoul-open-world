@@ -8,8 +8,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let m = vin.uv * 8.0; let fm = max(max(fwidth(m.x), fwidth(m.y)), 1e-4); let fu = vec2(length(dpdx(vin.uv)), length(dpdy(vin.uv)));
     // 때: 위에서 흘러내린 물자국과 가장자리에 낀 먼지
     let along = dot(gp, normalize(vec2(-N.z, N.x) + vec2(1e-5, 0.0))); let run = fbm(vec2(along * 5.0 + r * 40.0, wp.y * 0.35)); let grit = fbm(vec2(along, wp.y) * 1.7 + r * 9.0); let old = fract(r * 5.7);
-    let raw = pow(vin.color.rgb, vec3(2.2)); let faded = mix(raw, vec3(dot(raw, vec3(0.35, 0.5, 0.15))), 0.22 * old);
-    let bg = faded * (0.80 + 0.28 * grit) * (1.0 - (0.10 + 0.34 * old) * smoothstep(0.46, 0.80, run));
+    let raw = pow(vin.color.rgb, vec3(2.2)); let bleached = faded(mix(raw, vec3(dot(raw, vec3(0.35, 0.5, 0.15))), 0.32 * old), 0.955);
+    let bg = bleached * (0.80 + 0.28 * grit) * (1.0 - (0.10 + 0.34 * old) * smoothstep(0.46, 0.80, run));
     // 가게가 닫는 늦은 밤에는 하나씩 꺼진다. 열에 하나는 고장 나 어둡다
     let h = select(w.sky, w.sky + 24.0, w.sky < 5.0); let open = step(fract(r * 7.3) * 0.97, mix(0.14, 1.0, smoothstep(26.0, 22.6, h)) * smoothstep(5.0, 6.5, h)) * step(0.09, fract(r * 17.0));
     let k = w.night * w.dusk * open * mix(0.55, 1.30, fract(r * 3.1));
@@ -35,7 +35,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     } else if mode == 5 { base = raw * 0.6 + 0.2; glow = mix(raw, vec3(1.0), 0.35) * 62.0 * k; rough = 0.3; // 네온관
     } else if mode == 6 { base = photo * (0.80 + 0.2 * grit) * 0.85; glow = photo * 15.0 * k; rough = 0.38; // 사진 배너
     } else if mode == 8 { // 천막 차양: 햇볕과 가게 불빛이 천을 비쳐 나온다
-        let sw_ = band(m.x / 0.44, 0.0, 0.5, fm / 0.44) * f32(code % 64 > 0); let fold = 0.88 + 0.18 * vnoise(vec2(m.x * 3.1 + r * 40.0, m.y * 1.3)); base = mix(raw * (1.0 - 0.18 * old), vec3(0.72, 0.70, 0.66), sw_) * fold * (1.0 - 0.22 * smoothstep(0.45, 0.80, grit) * old); rough = 0.86;
+        let sw_ = band(m.x / 0.44, 0.0, 0.5, fm / 0.44) * f32(code % 64 > 0); let fold = 0.88 + 0.18 * vnoise(vec2(m.x * 3.1 + r * 40.0, m.y * 1.3)); base = mix(raw * (1.0 - 0.18 * old), vec3(0.72, 0.70, 0.66), sw_) * fold * (1.0 - 0.22 * smoothstep(0.45, 0.80, grit) * old); base = mix(base, vec3(0.16, 0.15, 0.13), (0.10 + 0.34 * smoothstep(0.42, 0.78, vnoise(vec2(m.x * 6.5 + r * 90.0, m.y * 0.7)))) * (0.35 + 0.65 * old)); rough = 0.86; // 빗물이 끌고 내려온 때
         glow = base * (w.amb * 0.16 * (1.0 - w.night) + vec3(1.0, 0.82, 0.60) * 5.5 * k * select(0.55, 1.0, N.y < 0.2));
     } else { // 위쪽 등이 쓸어내리는 나무나 금속 판
         let slat = fract(m.y / 0.12); let wood = step(raw.b * 1.25, raw.r); let line_ = 1.0 - 0.5 * band(m.y / 0.12, 0.0, 0.12, fm / 0.12); base = bg * line_ * mix(1.0, 0.72 + 0.6 * fbm(vec2(m.x * 1.2 + floor(m.y / 0.12) * 7.0, m.y * 22.0)), wood); rough = mix(0.45, 0.6, wood); metal = 0.35 * (1.0 - wood);

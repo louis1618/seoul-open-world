@@ -2,6 +2,7 @@
 use crate::gfx::*;
 use bevy::{
     asset::RenderAssetUsages,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
     mesh::{Indices, MeshAttributeCompressionFlags, MeshCompressionArgs, PrimitiveTopology},
     prelude::*,
 };
@@ -15,10 +16,17 @@ pub struct Models {
     pub body: M3<Vehicle>,
     pub glass: M3<Vehicle>,
     print: M3<Vehicle>,
+    shade: MeshMaterial3d<StandardMaterial>,
+    quad: Mesh3d,
 }
 impl Models {
     pub fn get(&self, name: &str) -> Handle<Mesh> {
         self.parts.get(name).unwrap_or_else(|| panic!("모형이 없습니다: {name}")).clone()
+    }
+    /// 차 밑 그늘 한 장. half: 차 길이와 폭의 절반, y: 바닥 높이
+    pub fn under(&self, half: (f32, f32), y: f32) -> impl Bundle + use<> {
+        let t = Transform::from_xyz(0.0, y + 0.035, 0.0).with_scale(Vec3::new((half.1 + 0.02) / 0.80, 1.0, (half.0 + 0.02) / 0.86));
+        (self.quad.clone(), self.shade.clone(), t, bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver)
     }
     /// 단추 글씨와 바느질 땀: 바탕이 비쳐야 하므로 비치는 재질로 따로 그린다
     pub fn print(&self, name: &str) -> impl Bundle + use<> {
@@ -87,7 +95,7 @@ pub fn split(v: &[f32]) -> V8 {
     o
 }
 
-pub fn load(mut commands: Commands, shared: Res<Shared>, screens: Res<crate::dash::Screens>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<Mat<Vehicle>>>, mut images: ResMut<Assets<Image>>) {
+pub fn load(mut commands: Commands, shared: Res<Shared>, screens: Res<crate::dash::Screens>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<Mat<Vehicle>>>, mut plain: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let plate = Some(images.add(crate::gfx::picture(&crate::gfx::assets_dir().join("textures/plate.png"), true)));
     let dash = Some(images.add(crate::gfx::picture(&crate::gfx::assets_dir().join("textures/dash.png"), true)));
     let (h, b) = pack("models/vehicles.bin");
@@ -130,5 +138,21 @@ pub fn load(mut commands: Commands, shared: Res<Shared>, screens: Res<crate::das
     let print = mats.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, depth_bias: 4.0, base_color_texture: plate.clone(), emissive_texture: dash.clone(), metallic_roughness_texture: Some(screens.map.clone()), occlusion_texture: Some(screens.over.clone()), ..default() }, extension: Vehicle::new(&shared, Vec4::ZERO) });
     let body = mats.add(Mat { base: StandardMaterial { clearcoat: 1.0, base_color_texture: plate, emissive_texture: dash, metallic_roughness_texture: Some(screens.map.clone()), occlusion_texture: Some(screens.over.clone()), ..default() }, extension: Vehicle::new(&shared, Vec4::ZERO) });
     let glass = mats.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, clearcoat: 0.5, ..default() }, extension: Vehicle::new(&shared, Vec4::X) });
-    commands.insert_resource(Models { parts, beams, body: MeshMaterial3d(body), glass: MeshMaterial3d(glass), print: MeshMaterial3d(print) });
+    // 차 밑: 해가 없어도 바닥에 닿을 듯한 차체가 하늘빛을 가려 어둡다. 가운데가 짙고 둘레로 옅어지는 판 한 장
+    let n = 48;
+    let soft = Image::new(
+        Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        (0..n * n).flat_map(|i| {
+            // 판은 차보다 넓다. 차 둘레(0.80)에서 절반이 되고 바깥에서 사라진다
+            let q = [i % n, i / n].map(|v| ((v as f32 + 0.5) / n as f32 * 2.0 - 1.0).abs());
+            let e = q.map(|v| 1.0 - ((v - 0.55) / 0.45).clamp(0.0, 1.0)).map(|v| v * v * (3.0 - 2.0 * v));
+            [0, 0, 0, (e[0] * e[1] * 200.0) as u8]
+        }).collect(),
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    let shade = plain.add(StandardMaterial { base_color_texture: Some(images.add(soft)), unlit: true, fog_enabled: false, alpha_mode: AlphaMode::Blend, depth_bias: 40.0, ..default() });
+    let quad = meshes.add(Plane3d::new(Vec3::Y, Vec2::ONE).mesh().build());
+    commands.insert_resource(Models { shade: MeshMaterial3d(shade), quad: Mesh3d(quad), parts, beams, body: MeshMaterial3d(body), glass: MeshMaterial3d(glass), print: MeshMaterial3d(print) });
 }

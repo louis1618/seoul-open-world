@@ -53,6 +53,8 @@ pub struct Slot {
     task: Option<(u8, Task<Built>)>,
     /// 이 타일의 간판과 가게가 뿌리는 빛
     shine: Option<Arc<Vec<u8>>>,
+    /// 간접광을 구할 높이 지도
+    slab: Option<Arc<seoul_world::bounce::Slab>>,
     /// 숲 속 나무 자리
     wild: Vec<props::Inst>,
     cars: Vec<Parked>,
@@ -60,6 +62,11 @@ pub struct Slot {
     pub shops: Option<crate::shops::Row>,
     /// 가게 앞과 골목에 놓인 물건
     pub items: Vec<seoul_world::clutter::Item>,
+}
+impl Stream {
+    pub fn slabs(&self) -> impl Iterator<Item = (&(i32, i32), &Arc<seoul_world::bounce::Slab>)> {
+        self.slots.iter().filter_map(|(k, s)| Some((k, s.slab.as_ref()?)))
+    }
 }
 /// 둘레 3x3 타일의 빛을 더해 둔 빛 지도.
 #[derive(Resource, Default)]
@@ -146,6 +153,7 @@ struct Built {
     wild: Vec<props::Inst>,
     lamps: Vec<[f32; 3]>,
     shine: Option<Vec<u8>>,
+    slab: Option<Arc<seoul_world::bounce::Slab>>,
     tile: Option<Arc<TileData>>,
     collider: Option<Arc<TileCollider>>,
     edges: Vec<(EdgeId, NetEdge)>,
@@ -271,11 +279,12 @@ fn garage(mut commands: Commands, eye: Res<Eye>, st: Res<Stream>, models: Res<Mo
             let n = crate::town::model(kind);
             if k.2 & 1 == 1 {
                 let range = VisibilityRange { start_margin: GARAGE[0]..GARAGE[0], end_margin: GARAGE[1]..GARAGE[1], use_aabb: false };
-                return commands.spawn((Mesh3d(models.get(&format!("{n}_far"))), models.body.clone(), t, tag, range, WorldPos(p))).id();
+                return commands.spawn((Mesh3d(models.get(&format!("{n}_far"))), models.body.clone(), t, tag, range.clone(), WorldPos(p))).with_child((models.under(kind.size(), 0.0), range)).id();
             }
             let range = VisibilityRange { start_margin: 0.0..0.0, end_margin: GARAGE[0]..GARAGE[0], use_aabb: false };
             let wheel = models.get(&n.replace("t_", "w_"));
             commands.spawn((Mesh3d(models.get(n)), models.body.clone(), t, tag.clone(), range.clone(), WorldPos(p))).with_children(|c| {
+                c.spawn((models.under(kind.size(), 0.0), range.clone()));
                 for (x, y, z) in crate::town::wheels(kind).into_iter().flat_map(|(x, y, z)| [(-x, y, z), (x, y, z)]) {
                     let flip = if x < 0.0 { std::f32::consts::PI } else { 0.0 };
                     c.spawn((Mesh3d(wheel.clone()), models.body.clone(), tag.clone(), Transform::from_xyz(x, y, z).with_rotation(Quat::from_rotation_y(flip)), range.clone()));
@@ -374,18 +383,21 @@ fn place(o: Res<Origin>, mut q: Query<(&WorldPos, &mut Transform)>) {
 }
 
 /// 타일 지형. n칸으로 나누고 가장자리에 치마를 둘러 단계가 다른 이웃과의 틈을 막는다.
-fn ground_mesh(w: &World, tx: i32, tz: i32, n: usize) -> MeshBuf {
+fn ground_mesh(w: &World, t: &seoul_world::data::TileData, tx: i32, tz: i32, n: usize) -> MeshBuf {
     let mut m = MeshBuf::default();
     let (ox, oz) = (tx as f32 * TILE, tz as f32 * TILE);
     let s = TILE / n as f32;
     let c = [1.0; 4];
+    let low = w.graded(t, n);
     for j in 0..=n {
         for i in 0..=n {
             let (x, z) = (i as f32 * s, j as f32 * s);
             let d = s * 0.5;
             let h = |a: f32, b: f32| w.height(ox + x + a, oz + z + b);
             let nr = seoul_world::util::norm3([h(-d, 0.0) - h(d, 0.0), 2.0 * d, h(0.0, -d) - h(0.0, d)]);
-            m.v([x, h(0.0, 0.0), z], nr, [x / TILE, z / TILE], c);
+            // 넓은 찻길 밑의 땅은 조금 내려 노면 위로 비치지 않게 한다
+            let under = n >= 64 && [(0.0, 0.0), (6.0, 0.0), (-6.0, 0.0), (0.0, 6.0), (0.0, -6.0), (4.3, 4.3), (-4.3, 4.3), (4.3, -4.3), (-4.3, -4.3)].iter().all(|q: &(f32, f32)| { let (a, b) = (x + q.0, z + q.1); a > 0.0 && b > 0.0 && a < TILE && b < TILE && t.cover_at(a, b) & 63 == 40 });
+            m.v([x, low[j * (n + 1) + i].min(h(0.0, 0.0) - if under { 0.30 } else { 0.0 }), z], nr, [x / TILE, z / TILE], c);
         }
     }
     let k = (n + 1) as u32;
@@ -471,7 +483,7 @@ fn thicket(w: &World, t: &seoul_world::data::TileData, m: &mut MeshBuf) {
 
 fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
     let t = w.tile(tx, tz).unwrap();
-    let mut ground = ground_mesh(w, tx, tz, [32, 32, 16, 8][lod as usize]);
+    let mut ground = ground_mesh(w, &t, tx, tz, [128, 64, 32, 16][lod as usize]);
     if lod == 2 {
         thicket(w, &t, &mut ground);
     }
@@ -489,7 +501,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         seoul_world::brook::soil(w, &t, &mut ground);
     }
     let ground = to_mesh(ground);
-    let mut b = Built { shops: None, items: vec![], cars: vec![], ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, mono: None, leaf: None, wire: None, glow: None, beacon: None, beams: None, cover: None, inst: vec![], wild: vec![], lamps: vec![], shine: None, tile: None, collider: None, edges: vec![] };
+    let mut b = Built { shops: None, items: vec![], cars: vec![], ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, mono: None, leaf: None, wire: None, glow: None, beacon: None, beams: None, cover: None, inst: vec![], wild: vec![], lamps: vec![], shine: None, slab: None, tile: None, collider: None, edges: vec![] };
     if lod == 3 {
         b.walls = to_mesh(city::build_far(&t, 24.0));
         let r = roads::build(w, &t, 2);
@@ -524,6 +536,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         b.cars = p.cars;
         b.wild = p.wild;
         b.cover = Some(footing(&t.cover));
+        b.slab = Some(Arc::new(seoul_world::bounce::slab(w, &t)));
     }
     if lod == 0 {
         let lamp = |p: &[f32; 3]| seoul_world::shine::Light { p: [p[0], p[2]], y: 8.0, n: [0.0; 2], rgb: [125.0, 102.0, 76.0] };
@@ -694,6 +707,7 @@ fn stream(
         s.items = b.items;
         s.have = Some(lod);
         s.shine = b.shine.map(Arc::new);
+        s.slab = b.slab;
         s.wild = b.wild;
         s.cars = if lod == 0 { b.cars } else { vec![] };
         if let Some(t) = b.tile {

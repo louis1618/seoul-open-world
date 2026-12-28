@@ -1,5 +1,5 @@
 //! `assets/world` 자료 형식.
-use crate::util::{V2, add, dot, len, lerp, mul, right, sub};
+use crate::util::*;
 use flate2::read::ZlibDecoder;
 use serde::Deserialize;
 use std::{io::Read, path::Path};
@@ -115,6 +115,8 @@ pub struct World {
     pub metro: std::sync::Arc<crate::metro::Metro>,
     index: Vec<(u32, u32)>,
     blob: Vec<u8>,
+    /// 타일 밖으로 걸치는 길 (terrain.rs의 rims)
+    pub(crate) rims: std::sync::Mutex<std::collections::HashMap<(i32, i32), std::sync::Arc<Vec<Edge>>>>,
 }
 
 /// models/monuments.bin에 든 랜드마크 모형을 놓는 자리와 충돌 윤곽 (tools/19_landmarks.py가 적는다).
@@ -231,12 +233,26 @@ pub struct Edge {
     /// 타일 안의 좌표와 높이. 높이가 NaN이면 지형을 따른다.
     pub pts: Vec<[f32; 3]>,
     pub vflags: Vec<u8>,
+    /// 점마다 다른 포장 폭. width는 이 길의 대표 폭이다.
+    pub wide: Vec<f32>,
 }
 impl Edge {
     /// 땅보다 낮은 물가 산책로: 사람만 다니고 따로 그리지 않는다
     pub const LOW: u16 = u16::MAX;
     pub fn low(&self) -> bool {
         self.name == Self::LOW
+    }
+    /// 시작에서 s(m) 떨어진 자리의 반폭.
+    pub fn half_at(&self, s: f32) -> f32 {
+        let mut left = s;
+        for (p, w) in self.pts.windows(2).zip(self.wide.windows(2)) {
+            let l = crate::util::len([p[1][0] - p[0][0], p[1][2] - p[0][2]]).max(1e-3);
+            if left <= l {
+                return crate::util::lerp(w[0], w[1], (left / l).max(0.0)) * 0.5;
+            }
+            left -= l;
+        }
+        self.wide.last().map_or(self.width, |w| *w) * 0.5
     }
     pub fn oneway(&self) -> bool {
         self.flags & 1 != 0
@@ -269,6 +285,37 @@ impl Edge {
     }
     pub fn drivable(&self) -> bool {
         self.k <= 7
+    }
+}
+/// 땅에서 뜬 교차로에서 두 길 사이를 메우는 둥근 모퉁이. 세모마다 점 높이가 있다.
+#[derive(Clone, Debug)]
+pub struct Fill {
+    pub k: u8,
+    pub bridge: bool,
+    pub tris: Vec<[V3; 3]>,
+    /// 길에 닿지 않는 바깥 변 (안쪽이 한 방향으로 놓인다)
+    pub rims: Vec<Vec<V3>>,
+}
+impl Fill {
+    /// 위에서 본 p가 이 면에 들면(여유 r) 그 자리의 높이와 법선. 가장 깊이 품은 세모를 쓰고, 바깥으로 뻗은 자리는 가장자리 높이를 그대로 쓴다
+    pub fn at(&self, p: V2, r: f32) -> Option<(f32, V3)> {
+        let mut best: Option<(f32, [f32; 3], &[V3; 3])> = None;
+        for t in &self.tris {
+            let q = t.map(|v| [v[0], v[2]]);
+            let d = cross(sub(q[1], q[0]), sub(q[2], q[0]));
+            if d.abs() < 1e-4 { continue }
+            let edge = |i: usize| { let (a, b) = (q[(i + 1) % 3], q[(i + 2) % 3]); let c = cross(sub(b, a), sub(p, a)); (c / d, c * d.signum() / len(sub(b, a)).max(1e-3)) };
+            let e = [edge(0), edge(1), edge(2)];
+            let m = e.iter().fold(f32::MAX, |m, v| m.min(v.1));
+            if m < -r || best.as_ref().is_some_and(|b| b.0 >= m) { continue }
+            best = Some((m, e.map(|v| v.0), t));
+        }
+        best.map(|(_, e, t)| {
+            let e = e.map(|v| v.max(0.0));
+            let s = (e[0] + e[1] + e[2]).max(1e-6);
+            let n = cross3(sub3(t[1], t[0]), sub3(t[2], t[0]));
+            ((e[0] * t[0][1] + e[1] * t[1][1] + e[2] * t[2][1]) / s, norm3(if n[1] < 0.0 { mul3(n, -1.0) } else { n }))
+        })
     }
 }
 #[derive(Clone, Debug)]
@@ -360,6 +407,12 @@ pub struct TileData {
     pub buildings: Vec<Building>,
     pub edges: Vec<Edge>,
     pub sidewalks: Vec<Poly>,
+    /// 모퉁이의 굽은 경계석 안쪽: (길 등급, 모양)
+    pub corners: Vec<(u8, Poly)>,
+    /// 땅에서 뜬 교차로의 둥근 모퉁이
+    pub fills: Vec<Fill>,
+    /// 이웃 타일의 길이 이 타일로 뻗은 토막: 두 끝, 반폭, 높이 (땅 위면 NaN)
+    pub beside: Vec<(V2, V2, f32, f32)>,
     pub waters: Vec<Water>,
     pub points: Vec<Point>,
     pub exits: Vec<crate::street::Exit>,
@@ -508,7 +561,7 @@ impl World {
         let brook = rd("stream.json")?;
         let metro = std::sync::Arc::new(crate::metro::Metro::load(dir)?);
         let malls = crate::mall::load(dir)?;
-        let mut w = World { malls, metro, brook: None, places, walls, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, far, cover16, bridges, monuments, campus, index, blob: rd("tiles.bin")? };
+        let mut w = World { malls, metro, brook: None, places, walls, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, far, cover16, bridges, monuments, campus, index, blob: { let mut b = rd("tiles.bin")?; if let Ok(r) = rd("tiles.bin.2") { b.extend(r) } b }, rims: Default::default() };
         for i in 0..w.monuments.len() {
             let (x, z) = (w.monuments[i].x, w.monuments[i].z);
             let y = w.height(x, z);
@@ -582,15 +635,15 @@ impl World {
                 while i < on.len() {
                     let j = (i..on.len()).find(|j| on[*j]).unwrap_or(on.len());
                     if j - i > 2 {
-                        out.push(Edge { pts: e.pts[i..j].to_vec(), vflags: e.vflags[i..j].to_vec(), trim: [if i == 0 { e.trim[0] } else { 0.0 }, if j == on.len() { e.trim[1] } else { 0.0 }], ..e.clone() });
+                        out.push(Edge { pts: e.pts[i..j].to_vec(), vflags: e.vflags[i..j].to_vec(), wide: e.wide[i..j].to_vec(), trim: [if i == 0 { e.trim[0] } else { 0.0 }, if j == on.len() { e.trim[1] } else { 0.0 }], ..e.clone() });
                     }
                     i = j + 1;
                 }
                 continue;
             }
-            let clear = e.width * 0.5 + 2.95;
             if e.k < 10 {
-                for p in e.pts.iter_mut().filter(|p| !p[1].is_nan()) {
+                for (p, w) in e.pts.iter_mut().zip(&e.wide).filter(|p| !p.0[1].is_nan()) {
+                    let clear = w * 0.5 + 2.95;
                     if let Some((v, y)) = near(p, clear) {
                         let l = len(v);
                         if (y - p[1]).abs() < 2.0 && l > 0.3 {
@@ -656,7 +709,8 @@ impl World {
                     })
                     .collect();
                 let vflags = (0..n).map(|_| r.u8()).collect();
-                Edge { k, lanes, flags, width: w as f32 / 32.0, name, a, b, trim: [t0 as f32 / 4.0, t1 as f32 / 4.0], pts, vflags }
+                let wide = (0..n).map(|_| r.u16() as f32 / 128.0).collect();
+                Edge { k, lanes, flags, width: w as f32 / 32.0, name, a, b, trim: [t0 as f32 / 4.0, t1 as f32 / 4.0], pts, vflags, wide }
             })
             .collect();
         let mut edges = self.beside_rails([tx as f32 * TILE, tz as f32 * TILE], edges);
@@ -675,6 +729,23 @@ impl World {
                 Point { t, x: x as f32 / 32.0, z: z as f32 / 32.0, ang: a as f32 / 256.0 * std::f32::consts::TAU, par }
             })
             .collect();
+        let nc = r.u16();
+        let corners = (0..nc).map(|_| (r.u8(), r.poly())).collect();
+        let nf = r.u16();
+        let fills = (0..nf)
+            .map(|_| {
+                let (k, bridge, n) = (r.u8(), r.u8() != 0, r.u16());
+                let v = |r: &mut Rd| -> V3 {
+                    let (x, z) = (r.i16() as f32 / 32.0, r.i16() as f32 / 32.0);
+                    [x, r.f32(), z]
+                };
+                let tris = (0..n).map(|_| [v(&mut r), v(&mut r), v(&mut r)]).collect();
+                let nr = r.u8();
+                Fill { k, bridge, tris, rims: (0..nr).map(|_| { let n = r.u16(); (0..n).map(|_| v(&mut r)).collect() }).collect() }
+            })
+            .collect();
+        let nb = r.u32();
+        let beside: Vec<(V2, V2, f32, f32)> = (0..nb).map(|_| { let v: [f32; 6] = std::array::from_fn(|_| r.i16() as f32); ([v[0] / 16.0, v[1] / 16.0], [v[2] / 16.0, v[3] / 16.0], v[4] / 128.0, if v[5] < -32700.0 { f32::NAN } else { v[5] / 32.0 }) }).collect();
         if r.1 != raw.len() {
             return None;
         }
@@ -693,13 +764,23 @@ impl World {
         }
         // 길이 지나는 곳은 문으로 보고 비운다
         let road = |p: V2| cover[((p[1] * 0.5) as usize).min(COVER - 1) * COVER + ((p[0] * 0.5) as usize).min(COVER - 1)] & 32 != 0;
-        let walls = self.walls.get(&(tx, tz)).map_or(vec![], |v| v.iter().filter(|f| !road(mul(add(f.a, f.b), 0.5)) && !road(f.a) && !road(f.b)).copied().collect());
-        let mut t = TileData { walls, homes: vec![], tx, tz, cover, buildings, edges, sidewalks, waters, points, exits: vec![], stops: vec![] };
+        // 낮은 고가나 다리목이 위로 지나는 자리에서 담장이 노면을 뚫고 올라오지 않게 한다
+        let above = |p: V2, h: f32| {
+            let g = self.height(tx as f32 * TILE + p[0], tz as f32 * TILE + p[1]);
+            let hit = |a: V2, b: V2, w: f32, y: f32| y > g - 0.5 && y < g + h + 1.2 && len(sub(closest(a, b, p).0, p)) < w + 0.4;
+            edges.iter().filter(|e| e.k <= 8).any(|e| (1..e.pts.len()).any(|i| {
+                let (a, b) = (e.pts[i - 1], e.pts[i]);
+                !a[1].is_nan() && !b[1].is_nan() && hit([a[0], a[2]], [b[0], b[2]], e.wide[i - 1].max(e.wide[i]) * 0.5, a[1].min(b[1]))
+            })) || beside.iter().any(|q| !q.3.is_nan() && hit(q.0, q.1, q.2, q.3))
+        };
+        let walls = self.walls.get(&(tx, tz)).map_or(vec![], |v| v.iter().filter(|f| { let (d, r) = (sub(f.b, f.a), right(norm(sub(f.b, f.a)))); let n = (len(d) / 1.5).ceil().max(1.0); (0..=n as i32).all(|i| { let p = add(f.a, mul(d, i as f32 / n)); [-0.8, 0.0, 0.8].iter().all(|o| !road(add(p, mul(r, *o)))) && !above(p, f.h) }) }).copied().collect());
+        let mut t = TileData { walls, homes: vec![], tx, tz, cover, buildings, edges, sidewalks, corners, fills, beside, waters, points, exits: vec![], stops: vec![] };
         crate::hero::patch(self, &mut t);
         crate::street::locate(self, &mut t);
         if let Some(b) = self.brook.as_ref().filter(|_| crate::brook::near(&t)) {
             b.patch(&mut t);
         }
+        crate::roads::mend(self, t.origin(), &t.edges, &mut t.fills);
         crate::yard::plan(self, &mut t);
         Some(t)
     }

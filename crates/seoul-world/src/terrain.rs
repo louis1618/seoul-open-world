@@ -1,5 +1,8 @@
-//! 지형 높이. 물리와 화면이 같은 삼각형을 쓰도록 대각선 방향까지 맞춘다.
-use crate::{data::*, util::*};
+//! 지형 높이. 16 m 격자를 이차 B-스플라인으로 이어 꺾이는 금이 없는 곡면으로 쓴다.
+use crate::{data::*, roads::ROAD_LIFT, util::*};
+
+/// 이웃 타일의 길이 이 타일의 땅을 누를 수 있는 거리 (가장 성긴 격자 한 칸)
+const REACH: f32 = 17.0;
 
 impl World {
     #[inline]
@@ -19,21 +22,94 @@ impl World {
         }
         let u = (x - self.meta.tx0 as f32 * TILE) / CELL;
         let v = (z - self.meta.tz0 as f32 * TILE) / CELL;
-        let (i, j) = (u.floor(), v.floor());
-        let (fx, fz) = (u - i, v - j);
-        let (i, j) = (i as i32, j as i32);
-        // 대각선은 (i+1,j)–(i,j+1)
-        if fx + fz <= 1.0 {
-            let h = self.node(i, j);
-            h + (self.node(i + 1, j) - h) * fx + (self.node(i, j + 1) - h) * fz
-        } else {
-            let h = self.node(i + 1, j + 1);
-            h + (self.node(i, j + 1) - h) * (1.0 - fx) + (self.node(i + 1, j) - h) * (1.0 - fz)
+        // 가장 가까운 격자점을 가운데에 둔 아홉 점
+        let (i, j) = (u.round(), v.round());
+        let k = |t: f32| [0.5 * (0.5 - t) * (0.5 - t), 0.75 - t * t, 0.5 * (0.5 + t) * (0.5 + t)];
+        let (a, b) = (k(u - i), k(v - j));
+        let (i, j, nx) = (i as i32, j as i32, self.meta.nx);
+        if i > 0 && j > 0 && i + 1 < nx as i32 && j + 1 < self.meta.nz as i32 {
+            let o = (j as usize - 1) * nx + i as usize - 1;
+            let row = |q: usize| { let h = &self.heights[o + q * nx..o + q * nx + 3]; h[0] * a[0] + h[1] * a[1] + h[2] * a[2] };
+            return row(0) * b[0] + row(1) * b[1] + row(2) * b[2];
         }
+        (0..9).map(|q| self.node(i + q % 3 - 1, j + q / 3 - 1) * a[(q % 3) as usize] * b[(q / 3) as usize]).sum()
     }
     pub fn normal(&self, x: f32, z: f32) -> V3 {
         let e = 4.0;
         norm3([self.height(x - e, z) - self.height(x + e, z), 2.0 * e, self.height(x, z - e) - self.height(x, z + e)])
+    }
+    /// 이 타일의 길 가운데 이웃 타일의 땅에도 걸치는 것들 (타일 테두리에서 REACH 안으로 드는 것까지). 한 번 센 것은 적어 둔다
+    fn rims(&self, tx: i32, tz: i32) -> std::sync::Arc<Vec<Edge>> {
+        if let Some(v) = self.rims.lock().unwrap().get(&(tx, tz)) { return v.clone() }
+        let list = self.tile(tx, tz).map_or(vec![], |t| t.edges.into_iter().filter(|e| e.k <= 7 && !e.low() && e.pts.iter().zip(&e.wide).any(|(p, w)| {
+            let r = w * 0.5 + REACH;
+            p[0].min(p[2]).min(TILE - p[0]).min(TILE - p[2]) < r
+        })).collect());
+        let list = std::sync::Arc::new(list);
+        self.rims.lock().unwrap().insert((tx, tz), list.clone());
+        list
+    }
+    /// 타일 땅의 (n+1)² 격자점 높이. 길 밑과 바로 옆의 땅은 노면보다 낮게 눌러 길 위로 비치지 않게 한다.
+    /// 이웃 타일에서 넘어온 길도 함께 본다: 그러지 않으면 타일 테두리마다 땅이 차도를 덮는다
+    pub fn graded(&self, t: &TileData, n: usize) -> Vec<f32> {
+        let (o, s, k) = (t.origin(), TILE / n as f32, n + 1);
+        let mut h: Vec<f32> = (0..k * k).map(|q| self.height(o[0] + (q % k) as f32 * s, o[1] + (q / k) as f32 * s)).collect();
+        if n < 32 {
+            return h;
+        }
+        let raw = h.clone();
+        self.press_roads(&t.edges, [0.0; 2], o, n, &raw, &mut h);
+        for (i, j) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+            self.press_roads(&self.rims(t.tx + i, t.tz + j), [i as f32 * TILE, j as f32 * TILE], o, n, &raw, &mut h);
+        }
+        h
+    }
+    /// 길 edges(타일에서 d만큼 옮긴 좌표)에 맞추어 격자점을 누른다
+    fn press_roads(&self, edges: &[Edge], d: V2, o: V2, n: usize, raw: &[f32], h: &mut [f32]) {
+        let (s, k) = (TILE / n as f32, n + 1);
+        for e in edges.iter().filter(|e| e.k <= 7 && !e.low()) {
+            for i in 1..e.pts.len() {
+                let (a, b) = (e.pts[i - 1], e.pts[i]);
+                let vf = e.vflags[i - 1] | e.vflags[i];
+                if a[1].is_nan() && b[1].is_nan() || vf & 2 != 0 {
+                    continue;
+                }
+                let (p, q) = ([a[0] + d[0], a[2] + d[1]], [b[0] + d[0], b[2] + d[1]]);
+                let w = e.wide[i - 1].max(e.wide[i]) * 0.5 + s.max(3.0);
+                let (lo, hi) = ([p[0].min(q[0]) - w, p[1].min(q[1]) - w], [p[0].max(q[0]) + w, p[1].max(q[1]) + w]);
+                if hi[0] < 0.0 || hi[1] < 0.0 || lo[0] > TILE || lo[1] > TILE { continue }
+                let at = |p: V2, y: f32| if y.is_nan() { self.height(o[0] + p[0], o[1] + p[1]) + ROAD_LIFT } else { y };
+                let (ya, yb) = (at(p, a[1]), at(q, b[1]));
+                let cam = crate::roads::CAMBER[e.k as usize];
+                // 다리로 적힌 자리는 땅에 묻힌 곳만 누른다
+                let deep = if vf & 1 != 0 { 3.0 } else { 14.0 };
+                let f = |v: f32| ((v / s).ceil().max(0.0) as usize).min(n + 1);
+                for z in f(lo[1])..f(hi[1] + s).min(k) {
+                    for x in f(lo[0])..f(hi[0] + s).min(k) {
+                        let v = [x as f32 * s, z as f32 * s];
+                        let (c, t) = closest(p, q, v);
+                        let half = lerp(e.wide[i - 1], e.wide[i], t) * 0.5;
+                        let (off, r) = (sub(v, c), len(sub(v, c)));
+                        let out = r - half;
+                        let (y, g) = (lerp(ya, yb, t), raw[z * k + x]);
+                        if y > g + 0.45 + cam * half || y < g - deep {
+                            continue;
+                        }
+                        // 노면은 가로로 한도까지만 기운다. 그 노면보다 낮게 누른다
+                        let edge = y + (g - y).clamp(-cam * (half + out).clamp(0.0, half), 0.0);
+                        let at = &mut h[z * k + x];
+                        if out <= 2.6 {
+                            *at = at.min(lerp(edge - 0.24, g, ((out + 0.4) / 3.0).clamp(0.0, 1.0)));
+                        }
+                        // 노면에 걸친 칸의 바깥 귀퉁이가 높으면 그 칸의 땅이 노면을 뚫고 올라온다
+                        let m = out / r.max(0.01);
+                        if out > 0.0 && (off[0] * m).abs() < s && (off[1] * m).abs() < s {
+                            *at = at.min(edge - 0.03);
+                        }
+                    }
+                }
+            }
+        }
     }
     pub fn far_node(&self, i: i32, j: i32) -> f32 {
         let n = self.meta.far_n as i32;
