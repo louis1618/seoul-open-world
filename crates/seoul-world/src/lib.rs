@@ -7,6 +7,7 @@ pub mod collide;
 pub mod data;
 pub mod hanok;
 pub mod hero;
+pub mod metro;
 pub mod landmarks;
 pub mod mesh;
 pub mod brook;
