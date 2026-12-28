@@ -120,7 +120,7 @@ impl<'a, 'b> Lot<'a, 'b> {
             && [-1.4f32, 1.4].iter().all(|k| self.c.free(add(m, mul(d, *k)), 0.95))
     }
 }
-fn line(m: &mut PropMesh, c: &Ctx, a: V2, b: V2) {
+pub fn line(m: &mut PropMesh, c: &Ctx, a: V2, b: V2) {
     let d = norm(sub(b, a));
     let r = mul(right(d), 0.05);
     let l = len(sub(b, a));
@@ -143,7 +143,7 @@ fn lerp2(a: V2, b: V2, t: f32) -> V2 {
     [lerp(a[0], b[0], t), lerp(a[1], b[1], t)]
 }
 /// 차 한 대를 세운다. nose=1이면 d쪽을 본다
-fn stand(m: &mut PropMesh, c: &Ctx, p: V2, d: V2, work: bool, detail: bool, rng: &mut Rng) {
+pub fn stand(m: &mut PropMesh, c: &Ctx, p: V2, d: V2, work: bool, detail: bool, rng: &mut Rng) {
     let k = rng.f();
     let kind = match k {
         k if k < 0.38 => 0,

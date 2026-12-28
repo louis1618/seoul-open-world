@@ -92,7 +92,36 @@ impl TileCollider {
             for k in cells(min, max) {
                 c.gb[k].push(c.blocks.len() as u16);
             }
-            c.blocks.push(Block { pts: b.pts.clone(), y0: if b.lift > 0.1 { b.base + b.lift } else { b.low - 3.0 }, y1: b.base + b.height, min, max });
+            c.blocks.push(Block { pts: b.pts.clone(), y0: if b.lift > 0.1 { b.base + b.lift } else if b.open > 0.0 { b.base + b.open } else { b.low - 3.0 }, y1: b.base + b.height, min, max });
+        }
+        // 필로티의 계단실과 기둥, 닫힌 대문
+        for h in &t.homes {
+            let b = &t.buildings[h.b];
+            let mut put = |u: f32, o: f32, hu: f32, ho: f32, y0: f32, y1: f32| {
+                let mut pts: Vec<V2> = [(-hu, -ho), (hu, -ho), (hu, ho), (-hu, ho)].iter().map(|(a, z)| h.p(u + a, o + z)).collect();
+                if area(&pts) < 0.0 {
+                    pts.reverse();
+                }
+                let (min, max) = bounds(&pts);
+                for k in cells(min, max) {
+                    c.gb[k].push(c.blocks.len() as u16);
+                }
+                c.blocks.push(Block { pts, y0, y1, min, max });
+            };
+            match h.front {
+                crate::yard::Front::Piloti => {
+                    let [cu, co, chu, cho] = h.core();
+                    put(cu, co - cho, chu, cho, b.low - 3.0, b.base + b.open);
+                    for [u, o] in h.posts() {
+                        put(u, o, 0.24, 0.24, b.low - 3.0, b.base + b.open);
+                    }
+                }
+                crate::yard::Front::Gate if h.half < 1.2 => {
+                    let y = w.height(o[0] + h.at[0], o[1] + h.at[1]);
+                    put(0.0, 0.0, h.half + 0.4, 0.20, y - 2.0, y + 2.0);
+                }
+                _ => {}
+            }
         }
         for f in &t.walls {
             let (d, h) = (norm(sub(f.b, f.a)), crate::walls::half(f.k));

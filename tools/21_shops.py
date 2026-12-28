@@ -251,10 +251,9 @@ def store(W, r, v):
         for s in (-1, 1):
             for z in (-1.6, -2.8, -4.0): [pack(q_, 0, 0, .08, int(r.integers(16)), .13, .13, .1) or g.add(q_, s*(W/2-.28), z+a, 90*-s, y) for y in (.42, .80, 1.18) for a in (-.34, -.12, .12, .34) for q_ in [Kit()]]
     c = counter(1.4, r, WOOD, PALE, (1, 1, 1)); c.item("CashRegister_01", .2, 0, 180, 1.0); g.add(c, 0, -4.35); g.box(-W/2+1, W/2-1, 1.5, 1.53, Z1+.02, Z1+.28, WOOD); [pack(g, x, 1.53, Z1+.22, int(r.integers(16)), .15, .18, .1) for x in np.arange(-W/2+1.1, W/2-1.1, .19)]; frame(g, 0, 1.95, Z1+.03, .9, .6, cell(2, 9)); door(g, W, 1, r); return g
-@trade("empty")
+@trade("lobby")
 def lobby(W, r, v):
-    """큰 건물의 로비: 0 안내대, 1 쉬는 자리, 2 출입 개찰구, 3 비어 있는 상가"""
-    if v == 3: return vacant(W, r, v)
+    """큰 건물의 로비: 0 안내대, 1 쉬는 자리, 2 출입 개찰구"""
     g = Kit(); shell(g, W, [TILE, PALE, TILE][v], WHITE, WHITE, [WOOD, WHITE, CONC][v], tf=[(.62, .60, .57), (.80, .78, .74), (.34, .34, .35)][v], tw=(.60, .58, .54), tc=(.80, .79, .77), tb=[(.85, .74, .60), (.44, .41, .37), (.55, .54, .52)][v], sf=1.4)
     for x in np.arange(-W/2+.6, W/2-.3, 1.1): [(g.lathe(x, z, [(.06, H-.012), (0, H-.013)], 10, tint=(1.0, .90, .74), k=LAMP), g.lamp(x, z, H-.05, .28)) for z in (-1.0, -2.6, -4.2)]
     g.box(-W/2+.1, W/2-.1, H-.10, H-.07, Z1+.10, Z1+.14, tint=(1.0, .84, .60), k=LAMP); [g.lamp(x, Z1+.30, H-.25, .45) for x in np.linspace(-W/2+.6, W/2-.6, 4)]   # 뒷벽을 훑는 간접등
@@ -272,6 +271,7 @@ def lobby(W, r, v):
             if i < n: [g.box(x+.10+.40*s, x+.44+.40*s, .22, .92, -2.83, -2.815, tint=(.40, .50, .50), k=GLOSS) for s in (0, 1)]
         [g.box(x-.42, x+.42, 0, 2.2, Z1+.02, Z1+.06, tint=(.42, .42, .43), k=METAL) for x in np.arange(-W/2+.9, W/2-.6, 1.25)]; [g.box(x-.005, x+.005, 0, 2.2, Z1+.061, Z1+.065, tint=(.03, .03, .03)) for x in np.arange(-W/2+.9, W/2-.6, 1.25)]; [g.box(x+.52, x+.58, 1.10, 1.22, Z1+.02, Z1+.04, tint=(1.0, .55, .20), k=LAMP) for x in np.arange(-W/2+.9, W/2-.9, 1.25)]; [g.add(plant(r, 1.6, (.16, .16, .17)), s*(W/2-.40), -1.05) for s in (-1, 1)]
     door(g, W, 1, r); return g
+@trade("empty")
 def vacant(W, r, v):
     g = Kit(); shell(g, W, CONC, CONC, CONC, tf=(.55, .55, .54), tw=(.62, .62, .60), tc=(.42, .42, .42), sf=1.2); g.lamp(0, -2.5, 2.7, .6); g.item("wooden_ladder", -W/4, -3.6, 25); [g.item("cardboard_box_01", x, z, a, y) for x, z, a, y in ((W/4, -4.3, 10, 0), (W/4+.5, -4.4, -20, 0), (W/4+.2, -4.35, 40, .34), (-W/3, -1.6, 70, 0))]; g.item("trashbag", W/3, -3.4, 0); g.item("cement_bag" if "cement_bag" in ITEMS else "compost_bags", -W/3, -4.4, 0); g.item("plastic_broom", W/2-.5, -2.2, 60); [g.tube((x, H, z), (x+.1, 2.2, z+.05), .006, (.05, .05, .05), 0, 3) for x, z in ((-W/5, -2), (W/6, -3.2))]; g.item("plastic_crate_03", 0, -2.6, 30); return g
 
@@ -301,7 +301,7 @@ def job(a):
     q["p"] = np.round(P.reshape(-1, 3)*2000); q["n"] = np.round(N*127); q["k"] = np.repeat(K, 3); q["l"] = np.repeat(L, 3); q["u"] = np.round(np.clip(U.reshape(-1, 2), 0, 1)*65535); q["e"] = np.clip(E/3*255, 0, 255); q["f"] = np.clip(F*255, 0, 255); q["c"] = np.round(np.clip(np.repeat(C, 3, 0), 0, 1)**(1/2.2)*255)
     u, i = np.unique(q, return_inverse=True); return a, u, i.reshape(-1).astype("<u4")
 def main():
-    w = sys.argv[1:]; J = [(n, W, v) for n in G for W in (3.6, 4.6, 5.8) for v in {"mart": (0,), "empty": (0, 1, 2, 3)}.get(n, (0, 1)) if not w or n in w]
+    w = sys.argv[1:]; J = [(n, W, v) for n in G for W in (3.6, 4.6, 5.8) for v in {"mart": (0,), "empty": (0,), "lobby": (0, 1, 2)}.get(n, (0, 1)) if not w or n in w]
     with Pool(4) as p: R = p.map(job, J, 1)
     head = {}; data = b""
     for (n, W, v), u, i in R: head[f"{n}_{int(W*10)}_{v}"] = [len(data), len(u), len(i)]; data += u.tobytes(); data += i.tobytes(); print(n, W, v, "꼭짓점", len(u), "삼각형", len(i)//3)

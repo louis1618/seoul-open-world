@@ -22,5 +22,6 @@ pub mod terrain;
 pub mod trees;
 pub mod util;
 pub mod walls;
+pub mod yard;
 
 pub use data::{Building, Edge, Point, TileData, World};

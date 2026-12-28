@@ -17,7 +17,7 @@ use bevy::{
 
 /// 자리 지도 한 변(m)과 칸 수 (cloud.wesl의 TILE과 짝을 맞춘다)
 pub const TILE: f32 = 17_000.0;
-const MAP: usize = 512;
+const MAP: usize = 1024;
 const H_CLOUD: Handle<Shader> = uuid_handle!("5b1f4c02-6d0a-4a3e-9a51-00000000000a");
 
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
@@ -68,9 +68,15 @@ impl Seats {
             self.px[(y * MAP + x) * 4 + k] as f32 / 255.0
         };
         let mix = |k| (at(0, 0, k) * (1.0 - f.x) + at(1, 0, k) * f.x) * (1.0 - f.y) + (at(0, 1, k) * (1.0 - f.x) + at(1, 1, k) * f.x) * f.y;
-        let c = ((mix(0) - (1.0 - cover)) / 0.35).clamp(0.0, 1.0);
-        let c = c * c * (3.0 - 2.0 * c);
-        c * (0.22 + 0.78 * mix(1) * c)
+        let s = |a: f32, b: f32, x: f32| {
+            let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        let m = ((mix(0) - (1.0 - cover)) / (0.12 + cover * 0.70) + 0.10).clamp(0.0, 1.0);
+        let g = mix(1);
+        let c = s(0.0, 1.0, (mix(0) - (1.0 - cover)) / 0.35);
+        let (calm, over) = (s(0.12, 0.50, m) * (0.10 + 0.90 * m.powf(0.8) * (0.06 + 0.94 * g * g)), c * (0.22 + 0.78 * g * c));
+        calm + (over - calm) * s(0.45, 1.0, cover)
     }
 }
 
@@ -83,7 +89,7 @@ pub fn deck(now: [f32; 4]) -> [f32; 4] {
     let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
     let (c, rain, snow) = (now[1], now[2].clamp(0.0, 1.0), now[3].clamp(0.0, 1.0));
     let over = s(0.45, 0.90, c);
-    let pts = [(0.0, 0.0), (0.10, 0.05), (0.30, 0.27), (0.86, 1.08), (1.0, 1.7)];
+    let pts = [(0.0, 0.0), (0.10, 0.05), (0.30, 0.25), (0.86, 1.08), (1.0, 1.7)];
     let mut cover = 1.7;
     for w in pts.windows(2) {
         if c >= w[0].0 && c <= w[1].0 {

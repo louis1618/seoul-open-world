@@ -96,12 +96,12 @@ fn gap(w: &World, b: &Building, len: f32, u: f32, ground: bool) -> f32 {
     (((u + len * 0.5 - e) / cw).round() * cw + e - len * 0.5).clamp(-len * 0.5 + 0.3, len * 0.5 - 0.3)
 }
 
-struct Wall {
+pub(crate) struct Wall {
     /// 바깥에서 볼 때 왼쪽/오른쪽 끝.
-    l: V2,
-    r: V2,
-    out: V2,
-    len: f32,
+    pub l: V2,
+    pub r: V2,
+    pub out: V2,
+    pub len: f32,
     /// 네 칸 묶음마다 벽 메시의 꼭짓점 자리. 가게 앞면만 쓴다
     groups: Vec<[usize; 2]>,
     /// 뚫어 둔 유리 자리의 첫 번호
@@ -109,7 +109,7 @@ struct Wall {
     /// 비탈에 선 가게: 칸마다 앞길에 맞춰 바닥을 내린 만큼 (0 또는 음수)
     drops: Vec<f32>,
 }
-fn walls(p: &[V2]) -> impl Iterator<Item = Wall> + '_ {
+pub(crate) fn walls(p: &[V2]) -> impl Iterator<Item = Wall> + '_ {
     (0..p.len()).filter_map(move |i| {
         let (a, b) = (p[i], p[(i + 1) % p.len()]);
         let d = sub(b, a);
@@ -128,11 +128,56 @@ pub fn build(w: &World, t: &TileData, detail: bool) -> CityMesh {
         building(w, t, b, detail, busy, &mut m);
         m.walls.uv1.resize(m.walls.pos.len(), [0.0; 2]);
     }
+    if detail {
+        for h in &t.homes {
+            porch(w, t, h, &mut m);
+        }
+        m.walls.uv1.resize(m.walls.pos.len(), [0.0; 2]);
+    }
     crate::walls::build(w, t, detail, &mut m.walls);
     crate::hero::build(t, &mut m);
     crate::brook::stone(w, t, detail, &mut m.walls);
     m.walls.uv1.resize(m.walls.pos.len(), [0.0; 2]);
     m
+}
+
+/// 공동현관 위로 튀어나온 계단실과 문등의 불빛.
+fn porch(world: &World, t: &TileData, h: &crate::yard::Home, m: &mut CityMesh) {
+    use crate::yard::Front;
+    let b = &t.buildings[h.b];
+    let lit = |m: &mut CityMesh, p: V2, y: f32, k: f32| m.lit.push(Light { p, y, n: [0.0; 2], rgb: [1.0 * k, 0.84 * k, 0.62 * k] });
+    match h.front {
+        Front::Piloti => {
+            lit(m, h.p(-h.half * 0.45, -2.2), 2.3, 1.5);
+            lit(m, h.p(h.half * 0.45, -2.2), 2.3, 1.5);
+        }
+        Front::Hall => lit(m, h.p(0.0, 0.7), 2.4, 1.1),
+        _ if h.seed % 5 < 3 => lit(m, h.p(0.0, 0.5), 2.2, 0.5),
+        _ => {}
+    }
+    if h.front != Front::Hall || b.floors < 3 || h.seed % 4 == 0 {
+        return;
+    }
+    let lay = layout(world, b.style, b.height, false);
+    let (hw, out, shift) = (1.22, 0.46, lay.fh * 0.5);
+    let (y0, top) = (b.base + 2.80, b.base + b.height + 0.55);
+    let r = h.right();
+    let q = |u: f32, o: f32| h.p(u, o);
+    let w = &mut m.walls;
+    let mut face = |l: V2, z: V2, n: V2, part: u8| {
+        let l_ = len(sub(z, l));
+        let f = Wall { l, r: z, out: n, len: l_, groups: vec![], bays: None, drops: vec![] };
+        w.uv1.resize(w.pos.len(), [0.0; 2]);
+        wall_part(w, &f, y0, top, b.base - shift, code(b.kind, part, b.seed, b.height + shift, l_), 0.0, 1.0);
+        w.uv1.resize(w.pos.len(), [pack(b.style, l_), b.height + shift]);
+    };
+    face(q(-hw, out), q(hw, out), h.out, WALL);
+    face(q(hw, out), q(hw, -0.02), r, BLANK);
+    face(q(-hw, -0.02), q(-hw, out), mul(r, -1.0), BLANK);
+    let c = code(b.kind, ROOF, b.seed, b.height, 0.0);
+    let p = |u: f32, o: f32, y: f32| { let v = q(u, o); [v[0], y, v[1]] };
+    w.quad([p(-hw, out, top), p(hw, out, top), p(hw, -0.02, top), p(-hw, -0.02, top)], [[-hw, 0.0], [hw, 0.0], [hw, 0.5], [-hw, 0.5]], c);
+    w.quad([p(-hw, -0.02, y0), p(hw, -0.02, y0), p(hw, out, y0), p(-hw, out, y0)], [[-hw, 0.0], [hw, 0.0], [hw, 0.5], [-hw, 0.5]], code(b.kind, PLANT, b.seed, 1.0, 1.0));
 }
 
 /// 아주 먼 타일: 눈에 띄는 건물만 네 면짜리 상자로.
@@ -164,7 +209,7 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, busy: f32, 
     let (c, d, hx, hz) = obb(&b.pts);
     let fill = area(&b.pts).abs() / (4.0 * hx * hz).max(1.0);
     let top = b.base + b.height;
-    let y0 = if b.lift > 0.1 { b.base + b.lift } else { b.low - 1.2 };
+    let y0 = if b.lift > 0.1 { b.base + b.lift } else if detail && b.open > 0.0 { b.base + b.open } else { b.low - 1.2 };
     let canopy = b.kind == 12;
     if b.kind == 9 {
         if b.hero {
@@ -274,7 +319,9 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, busy: f32, 
         for (at, q) in fronts.iter().enumerate().filter(|(_, q)| q.bays.is_some()) {
             for i in 0..bays(q.len) {
                 if !named.iter().any(|x| (x.0, x.1) == (at, i)) {
-                    named.push((at, i, [12, 7, 12, 11, 5, 7][(b.seed as usize * 7 + i * 5 + at) % 6]));
+                    // 큰 사무 건물의 1층은 로비다
+                    let tall = matches!(b.kind, 4 | 5 | 10) && b.height > 26.0;
+                    named.push((at, i, if tall { 14 } else { [12, 7, 12, 11, 5, 7][(b.seed as usize * 7 + i * 5 + at) % 6] }));
                 }
             }
         }
@@ -287,7 +334,7 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, busy: f32, 
             let f = q.face((bay as f32 + 0.5) * sw - q.len * 0.5, b.base + 1.5, 0.0);
             let c = match trade {
                 12 => [0.0; 3],
-                1 | 5 | 6 | 7 | 10 => [0.55, 0.58, 0.60],
+                1 | 5 | 6 | 7 | 10 | 14 => [0.55, 0.58, 0.60],
                 8 => [0.46, 0.27, 0.13],
                 _ => [0.55, 0.40, 0.25],
             };
@@ -317,10 +364,13 @@ fn building(world: &World, t: &TileData, b: &Building, detail: bool, busy: f32, 
             }
         }
         if matches!(b.kind, 0..=2) && !b.hero {
-            for q in backs.iter().take(8) {
+            for q in backs.iter().take(if b.open > 0.0 { 0 } else { 8 }) {
                 strew.back(&side(q, 0.0, 1.0), b.kind, b.base, b.height, busy, |u| gap(world, b, q.len, u, true));
             }
             clutter(w, b, &lay, &backs, &mut rng, &mut strew);
+        }
+        if matches!(b.kind, 1 | 2) && !b.hero && b.lift < 0.1 {
+            homely(world, b, &lay, fronts.iter().filter(|q| q.bays.is_none()).chain(&backs), &mut strew);
         }
     }
     marks(&mut m.letters, world, b, &lay, &fronts, &ends, top, detail);
@@ -554,7 +604,11 @@ fn roof_props(w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y: 
             let a = rng.range(-0.45, 0.45) * hx;
             let s = rng.range(-0.3, 0.3) * hz;
             if ok(a, s) && hx > 3.2 && hz > 2.6 {
-                w.block2(at(a, s), d, 2.1f32.min(hx * 0.45), 1.7f32.min(hz * 0.5), 2.7, plant(4.0), code(b.kind, ROOF, b.seed, 3.0, 0.0), false);
+                let (px, pz, tall) = (rng.range(1.5, 2.5).min(hx * 0.45), rng.range(1.35, 1.9).min(hz * 0.5), rng.range(2.45, 2.95));
+                w.block2(at(a, s), d, px, pz, tall, plant(4.0), code(b.kind, ROOF, b.seed, 3.0, 0.0), false);
+                // 처마처럼 조금 내민 지붕판
+                let p = at(a, s);
+                w.block2([p[0], p[1] + tall, p[2]], d, px + 0.18, pz + 0.18, 0.14, plant(20.0), code(b.kind, ROOF, b.seed, 3.0, 0.0), true);
             }
             // 물탱크
             if b.kind != 7 && rng.chance(0.6) {
@@ -562,7 +616,12 @@ fn roof_props(w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y: 
                 if ok(a2, s2) && (a2 - a).abs() > 3.0 {
                     let p = at(a2, s2);
                     let k = if rng.chance(0.62) { TANK_Y } else { TANK_B };
-                    w.tube(p, [p[0], p[1] + 1.7, p[2]], 0.8, 0.72, 9, code(b.kind, k, b.seed, 1.0, 1.0), true);
+                    // 가운데가 부른 통에 테 두 줄, 어깨, 뚜껑
+                    let c = code(b.kind, k, b.seed, 1.0, 1.0);
+                    let big = rng.range(0.85, 1.15);
+                    for (y0, y1, r0, r1, cap) in [(0.0, 0.62, 0.72, 0.80, false), (0.62, 0.70, 0.85, 0.85, false), (0.70, 1.24, 0.80, 0.74, false), (1.24, 1.32, 0.79, 0.79, false), (1.32, 1.62, 0.74, 0.34, false), (1.62, 1.76, 0.31, 0.29, true)] {
+                        w.tube([p[0], p[1] + y0 * big, p[2]], [p[0], p[1] + y1 * big, p[2]], r0 * big, r1 * big, 12, c, cap);
+                    }
                 }
             }
             for _ in 0..rng.below(4) {
@@ -579,7 +638,10 @@ fn roof_props(w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y: 
             for i in 0..4 {
                 let (a, s) = ((i as f32 - 1.5) * hx * 0.4, hz * 0.68);
                 if ok(a, s) {
-                    w.tube(at(a, s), [at(a, s)[0], y + 2.2, at(a, s)[2]], 1.3, 1.3, 12, code(b.kind, METAL, b.seed, 1.0, 1.0), true);
+                    let p = at(a, s);
+                    w.block2(p, d, 1.55, 1.40, 2.3, metal(1.0), metal(0.5), false);
+                    w.tube([p[0], y + 2.3, p[2]], [p[0], y + 2.85, p[2]], 1.05, 1.15, 16, metal(0.5), false);
+                    w.tube([p[0], y + 2.40, p[2]], [p[0], y + 2.45, p[2]], 1.02, 1.02, 16, metal(0.0), true);
                 }
             }
         }
@@ -952,17 +1014,17 @@ fn clutter(w: &mut MeshBuf, b: &Building, lay: &Layout, backs: &[Wall], rng: &mu
     for q in backs.iter().take(6) {
         let d = norm(sub(q.r, q.l));
         // 홈통은 모서리에, 노란 가스관은 창 옆에
-        if rng.chance(0.55) {
+        if b.open == 0.0 && rng.chance(0.55) {
             pipe(w, q.face(q.len * 0.5 - 0.25, 0.0, 0.0), b.base, b.base + b.height - 0.1, 0.05, code(b.kind, METAL, b.seed, 1.0, 1.0));
         }
-        if rng.chance(0.6) && matches!(b.kind, 1 | 2) && lay.floors < 7.0 {
+        if b.open == 0.0 && rng.chance(0.6) && matches!(b.kind, 1 | 2) && lay.floors < 7.0 {
             let u = -(q.len * 0.5 - 0.35);
             pipe(w, q.face(u, 0.0, 0.0), b.low - 0.2, b.base + b.height - 1.6, 0.022, code(b.kind, TANK_Y, b.seed, 1.0, 1.0));
         }
         let n = (q.len / 3.4).floor() as i32;
         for f in 0..(lay.floors as i32).min(6) {
             for i in 0..n {
-                if !rng.chance(if b.kind == 0 { 0.42 } else { 0.24 }) {
+                if !rng.chance(if b.kind == 0 { 0.42 } else { 0.24 }) || f == 0 && b.open > 0.0 {
                     continue;
                 }
                 let u = ((i as f32 + rng.range(0.25, 0.75)) / n as f32 - 0.5) * (q.len - 1.0);
@@ -981,6 +1043,82 @@ fn clutter(w: &mut MeshBuf, b: &Building, lay: &Layout, backs: &[Wall], rng: &mu
                 for x in [-0.3f32, 0.3] {
                     let a = q.face(u + x, y - 0.04, 0.0).at;
                     w.block([a[0] + q.out[0] * 0.22, a[1], a[2] + q.out[1] * 0.22], q.out, 0.24, 0.02, 0.04, code(b.kind, METAL, b.seed, 1.0, 1.0));
+                }
+            }
+        }
+    }
+}
+
+/// 집의 창에 딸린 쇠붙이: 1층 방범창, 위층 창밖 난간, 옆구리의 바깥 계단. 집마다 하는 집과 안 하는 집이 갈린다.
+fn homely<'a>(w: &World, b: &Building, lay: &Layout, sides: impl Iterator<Item = &'a Wall>, near: &mut Strew) {
+    let r = &w.looks.rows[b.style as usize];
+    let [cw, x0, x1] = [r[2], r[3], r[4]];
+    if x0 <= 0.0 || x1 <= x0 || lay.floors < 1.0 {
+        return;
+    }
+    let old = if b.kind == 2 { 1.0 } else if lay.floors <= 4.0 { 0.75 } else { 0.35 };
+    let (barred, railed) = (near.rng.f() < 0.72 * old, near.rng.f() < 0.55 * old);
+    let mut climb = lay.floors >= 2.0 && lay.floors <= 4.0 && b.open == 0.0 && near.rng.f() < if b.kind == 2 { 0.62 } else { 0.28 };
+    let (basket, stair) = (if near.rng.f() < 0.6 { "basket0" } else { "basket1" }, if near.rng.f() < 0.5 { "stair0" } else { "stair1" });
+    let shade = near.rng.f() < 0.30;
+    let second = if lay.gf > 1.0 { lay.gf } else { lay.fh };
+    let rise = second / 2.9;
+    for q in sides {
+        let o = near.t.origin();
+        // 빈 옆벽에 계단을 붙인다: 계단이 놓일 자리와 그 앞이 비어 있어야 한다
+        let mut busy = [f32::MAX, f32::MIN];
+        if climb && q.len > 5.9 && (0.86..1.2).contains(&rise) {
+            let u = (q.len * 0.5 - 3.10 * rise).min(0.0);
+            let free = (0..=10).all(|i| {
+                [0.35f32, 0.95, 1.45].iter().all(|k| {
+                    let f = q.face(u + (i as f32 * 0.53 - 2.30) * rise, b.base, *k);
+                    let (x, z) = (f.at[0], f.at[2]);
+                    x > 0.0 && z > 0.0 && x < TILE && z < TILE && near.t.cover_at(x, z) & 160 == 0 && (w.height(o[0] + x, o[1] + z) + crate::roads::WALK_LIFT - b.base).abs() < 0.7
+                })
+            });
+            if free {
+                near.hang(stair, q.face(u, b.base, 0.0).at, q.out, rise, b.base);
+                busy = [u - 2.5 * rise, u + 3.15 * rise];
+                climb = false;
+            }
+        }
+        let tight = q.len - 2.0 * r[37] < cw * 0.8;
+        if tight && r[37] > 0.7 {
+            continue;
+        }
+        let e = if tight { 0.0 } else { r[37] };
+        let n = ((q.len - 2.0 * e) / cw).round().max(1.0);
+        let c = (q.len - 2.0 * e) / n;
+        let (wide, tall) = ((x1 - x0) * c, (lay.y1 - lay.y0) * lay.fh);
+        if !(0.95..2.5).contains(&wide) {
+            continue;
+        }
+        for f in 0..(lay.floors as i32).min(6) {
+            let ground = f == 0 && lay.gf < 1.0;
+            if ground && !barred && b.open == 0.0 && shade {
+                for i in 0..n as i32 {
+                    let u = e + (i as f32 + (x0 + x1) * 0.5) * c - q.len * 0.5;
+                    if (u < busy[0] - 0.8 || u > busy[1] + 0.8) && near.rng.chance(0.5) {
+                        near.hang("visor", q.face(u, b.base + lay.gf + lay.y1 * lay.fh + 0.12, 0.0).at, q.out, (wide + 0.3) / 1.9, b.base);
+                    }
+                }
+            }
+            if ground && (!barred || b.open > 0.0) || !ground && !railed {
+                continue;
+            }
+            for i in 0..n as i32 {
+                let u = e + (i as f32 + (x0 + x1) * 0.5) * c - q.len * 0.5;
+                let y = b.base + lay.gf + (f as f32 + lay.y0) * lay.fh;
+                if u > busy[0] - 0.8 && u < busy[1] + 0.8 && f < 2 {
+                    continue;
+                }
+                let k = (wide + 0.14) / 1.74;
+                if ground {
+                    if (0.72..1.45).contains(&(1.40 * k / (tall + 0.06))) && near.rng.chance(0.92) {
+                        near.hang("bars", q.face(u, y - 0.02, 0.0).at, q.out, k, b.base);
+                    }
+                } else if near.rng.chance(0.62) {
+                    near.hang(basket, q.face(u, y - 0.06, 0.0).at, q.out, (k * 1.02).min(1.25), b.base);
                 }
             }
         }

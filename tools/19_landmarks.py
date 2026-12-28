@@ -17,7 +17,7 @@ col("shaft", .72, .72, .70, .62, 15); col("deckw", .56, .565, .56, .2); col("obs
 col("lotteg", .300, .345, .375, 0, 11); col("fin", .50, .52, .53, .75); col("seamg", .060, .085, .095, 0, 11); col("tradeg", .230, .300, .345, 0, 12); col("panel", .46, .47, .47, .3, 17); col("coexg", .060, .090, .100, 0, 5); col("roofm", .42, .44, .45, .5, 4); col("led", .02, .02, .02, 0, 13); col("signl", .82, .84, .85, .98, 15)
 col("alu", .520, .530, .540, 0, 9); col("aluu", .500, .505, .510, .9, 9); col("grass", .075, .120, .040, 0, 19); col("concw", .40, .395, .38, 0, 3); col("pavw", .36, .355, .345, 0, 17); col("deck", .30, .20, .12, .1); col("glow0", .32, .40, .43, .0, 18); col("glow1", .36, .40, .42, .35, 18); col("glow2", .38, .40, .40, .7, 18)
 col("pier", .43, .45, .475, .2); col("asph", .085, .085, .087, 0, 3); col("redway", .27, .085, .065, 0, 3); col("yel", .70, .42, .03, .1); [col("jet%d" % i, i/12, 0, 0) for i in range(12)]
-col("castle", .60, .555, .480, .55, 3); col("castleb", .46, .40, .33, .45, 1); col("cone", .040, .105, .250, .35, 4); col("gildc", .62, .42, .10, .8); col("rides", .70, .70, .69, .3); col("rider", .50, .045, .035, .3)
+col("castle", .60, .555, .480, .55, 3); col("castleb", .46, .40, .33, .45, 1); col("cone", .040, .105, .250, .35, 4); col("gildc", .62, .42, .10, .8); col("rides", .70, .70, .69, .3); col("rider", .50, .045, .035, .3); col("rockm", .245, .205, .170, 0, 2); col("domeg", .30, .34, .33, .4, 4); col("bluer", .125, .330, .470, .35, 4); col("purpr", .300, .210, .400, .35, 4); col("greenr", .110, .270, .200, .35, 4); col("coast", .200, .470, .600, .3); col("water_", .30, .52, .62, .7); col("whitep", .620, .600, .570, .60, 17); col("redgl", .160, .022, .024, 0, 5); col("tealr", .170, .330, .300, .3); col("roofl", .200, .330, .290, .3, 4); col("vault", .060, .085, .085, 0, 5); col("stoneb", .430, .365, .285, .60, 1); col("redl", .72, .035, .035, .98, 15)
 CAT = {n: i for n, i in C.items()}; M = {}
 def make(f): M[f.__name__] = f; return f
 def pitched(f, L, n): return [(-L/2+L*(i+.5)/n) for i in range(n)]
@@ -445,34 +445,122 @@ def banpo():
 
 @make
 def magic():
-    """롯데월드 매직아일랜드의 성: 몸체 25 x 17, 가운데 첨탑 끝 47, 모서리마다 푸른 고깔지붕을 쓴 망루. 동쪽에 자이로드롭 탑 70. 자리는 지도의 건물 윤곽, 높이와 놀이기구 자리는 어림이다"""
-    O = np.array([15493., 1843.]); p, d = Part(), Part(); c = C; a = np.radians(-27); f = Frame((0, 0), (np.cos(a), np.sin(a)))
-    def tur(u, w, r, y0, y1, h, n=20, win=2):
-        at = np.array(f(u, w)); lathe(p, at, [(r, y0), (r, y1-1.3), (r*1.22, y1-.5), (r*1.22, y1+.4), (r*1.05, y1+.4)], c["castle"], n, 40); lathe(p, at, [(r*1.36, y1+.35), (r*.86, y1+.35+h*.30), (r*.42, y1+.35+h*.64), (.06, y1+.35+h)], c["cone"], n, 40); lathe(d, at, [(.05, y1+h), (.16, y1+h+.35), (.05, y1+h+.7), (.02, y1+h+1.9)], c["gildc"], 8, 40)
-        for j in range(win):
-            for q in range(4): t = a+np.pi/4*(1+2*q); y = y1-3.2-4.2*j; v = np.array([np.cos(t), np.sin(t)]); g = Frame(at+v*r, (-v[1], v[0])); box(d, g, 0, 0, y, y+1.7, .34, .10, c["dark"]) if y > y0+.5 else None
-        for q in range(n): t = 2*np.pi*q/n; v = np.array([np.cos(t), np.sin(t)]); box(d, Frame(at+v*r*1.15, (-v[1], v[0])), 0, 0, y1-.55, y1+.40, r*.13, .10, c["castleb"]) if q % 2 == 0 else None
-    def keep(hu, hw, y0, y1, holes):
-        R = [f(-hu, -hw), f(hu, -hw), f(hu, hw), f(-hu, hw)]; R = [np.array(q) for q in R]; P = ccw(np.array(R))
-        for i in range(4):
-            A, B = P[i], P[(i+1) % 4]; L = np.hypot(*(B-A)); punched(p, A, B, y0, y1, holes(L), c["castle"], c["castleb"])
-            t = (B-A)/L; k = int(L/1.3)
-            for j in range(k): box(d, Frame(A+t*(j+.5)*L/k, t), 0, 0, y1, y1+.9, L/k*.29, .22, c["castle"]) if j % 1 == 0 else None
-            box(d, Frame((A+B)/2, t), 0, 0, y1-.45, y1-.10, L/2+.15, .26, c["castleb"])
-        lid(p, P, y1-.2, c["roofc"])
-    keep(12.4, 8.4, -2, 13, lambda L: [(L/2-2.4, L/2+2.4, .1, 5.6, 1.2, c["dark"])]+[(s-.62, s+.62, y, y+2.2, .35, c["dark"]) for y in (2.4, 7.6) for s in np.arange(2.8, L-2, 2.9) if abs(s-L/2) > 3.2 or y > 6])
-    keep(7.6, 5.2, 12.8, 21, lambda L: [(s-.55, s+.55, 15.2, 18.2, .35, c["dark"]) for s in np.arange(2.2, L-1.6, 2.5)])
+    """석촌호수 매직아일랜드. 자리와 윤곽은 지도의 건물, 생김새는 항공 사진(lref/w/lo_94)에 맞춘다: 가운데 성(끝 45), 서쪽 바위산과 돔의 신전(26), 남쪽 하늘색 지붕 마을, 자이로스윙(20), 자이로드롭(70), 번지드롭(38), 섬을 도는 하늘색 롤러코스터. 높이는 사진에서 어림했다"""
+    J = json.load(open("/home/user/geo-work/lotteworld.json"))["isle"]; O = np.array([15516., 1830.]); I = [np.array(q)-O for q in J]; p, d = Part(), Part(); c = C; rng = np.random.default_rng(7); B = []
+    mid = lambda q: np.array([(q[:, 0].min()+q[:, 0].max())/2, (q[:, 1].min()+q[:, 1].max())/2])
+    def tur(at, r, y0, y1, h, n=20, win=2, a=0.0, roof="cone", body="castle"):
+        lathe(p, at, [(r, y0), (r, y1-1.3), (r*1.22, y1-.5), (r*1.22, y1+.4), (r*1.05, y1+.4)], c[body], n, 40); lathe(p, at, [(r*1.36, y1+.35), (r*.86, y1+.35+h*.30), (r*.42, y1+.35+h*.64), (.06, y1+.35+h)], c[roof], n, 40); lathe(d, at, [(.05, y1+h), (.16, y1+h+.35), (.05, y1+h+.7), (.02, y1+h+1.9)], c["gildc"], 8, 40)
+        for k in range(win):
+            for q in range(4): t = a+np.pi/4*(1+2*q); y = y1-3.2-4.2*k; v = np.array([np.cos(t), np.sin(t)]); box(d, Frame(np.asarray(at)+v*r, (-v[1], v[0])), 0, 0, y, y+1.7, .34, .10, c["dark"]) if y > y0+.5 else None
+        for q in range(n): t = 2*np.pi*q/n; v = np.array([np.cos(t), np.sin(t)]); box(d, Frame(np.asarray(at)+v*r*1.15, (-v[1], v[0])), 0, 0, y1-.55, y1+.40, r*.13, .10, c["castleb"]) if q % 2 == 0 else None
+    def merlon(P, y, m="castle"):
+        for i in range(len(P)):
+            A, E = P[i], P[(i+1) % len(P)]; L = np.hypot(*(E-A))
+            if L < 1.5: continue
+            t = (E-A)/L; k = int(L/1.3); [box(d, Frame(A+t*(q+.5)*L/k, t), 0, 0, y, y+.9, L/k*.29, .22, c[m]) for q in range(k)]; box(d, Frame((A+E)/2, t), 0, 0, y-.45, y-.10, L/2+.12, .26, c["castleb"])
+    # 성: 지도의 십자 윤곽을 몸으로, 안으로 물러난 둘째 단과 가운데 첨탑
+    P = ccw(I[13]); g = shapely.Polygon(P); a = np.radians(-30); f = Frame((0, 0), (np.cos(a), np.sin(a)))
+    ringwall(p, P, -2.5, 12.5, lambda i, L: [(L/2-1.9, L/2+1.9, .1, 5.2, 1.2, c["dark"])]*int(L > 9)+[(s-.55, s+.55, y, y+2.2, .35, c["dark"]) for y in (2.4, 7.4) for s in np.arange(1.7, L-1.2, 2.7) if L < 9 or abs(s-L/2) > 2.8 or y > 6], c["castle"], c["castleb"]); lid(p, g, 12.3, c["roofc"]); merlon(P, 12.5); B.append((P, -2, 12.5))
+    q2 = [np.array(f(u, w)) for u, w in ((-7.4, -5), (7.4, -5), (7.4, 5), (-7.4, 5))]; q2 = ccw(np.array(q2)); ringwall(p, q2, 12, 20.5, lambda i, L: [(s-.55, s+.55, 14.6, 17.8, .35, c["dark"]) for s in np.arange(2.0, L-1.4, 2.5)], c["castle"], c["castleb"]); lid(p, shapely.Polygon(q2), 20.3, c["roofc"]); merlon(q2, 20.5); B.append((q2, 12, 26))
+    hull = np.array(g.convex_hull.simplify(1.5).exterior.coords)[:-1]
+    for v in hull: v = v*.95; tur(v, 2.1, -2.5, 16.5+rng.uniform(0, 3), 7.4, 22, 3, a)
     for su in (-1, 1):
-        for sw in (-1, 1): tur(su*12.4, sw*8.4, 2.35, -2, 18.5, 8.2, 24, 3); tur(su*7.6, sw*5.2, 1.55, 12.8, 26.0, 7.0)
-        tur(su*3.3, -8.7, 1.25, -2, 15.5, 5.6, 16, 1); tur(su*3.3, 8.7, 1.25, -2, 15.5, 5.6, 16, 1)
-    tur(0, 0, 3.5, 20, 33.5, 13.5, 28, 3); tur(3.6, 1.8, 1.05, 24, 35.0, 5.4, 14, 1); tur(-3.7, -1.2, 1.15, 22, 30.5, 5.2, 14, 1)
-    # 자이로드롭: 희고 붉은 마디의 기둥과 둘레 의자
-    g = (84., -21.)
-    for i in range(14): lathe(p, g, [(1.15, 5*i), (1.15, 5*i+5)], c["rides"] if i % 2 == 0 else c["rider"], 16, 40)
-    lathe(p, g, [(4.6, -1), (4.6, 1.0), (0, 1.0)], c["stair"], 28); lathe(p, g, [(1.2, 69.5), (2.5, 70.2), (2.5, 71.6), (.2, 72.8), (.05, 77)], c["rides"], 18); lathe(p, g, [(1.3, 9.0), (3.3, 9.2), (3.5, 9.8), (3.3, 10.5), (1.3, 10.9)], c["rider"], 28)
-    for i in range(28): t = 2*np.pi*i/28; v = np.array([np.cos(t), np.sin(t)]); box(d, Frame(np.array(g)+v*3.75, (-v[1], v[0])), 0, 0, 8.4, 9.9, .30, .28, c["navy"] if i % 2 else c["gildc"])
-    R = lambda u, w: [tuple(np.array(k)+O) for k in f.ring([(-u, -w), (u, -w), (u, w), (-u, w)])]
-    return dict(at=O, parts={"": p, "_d": d}, id=0, blocks=[(R(12.4, 8.4), -2, 13), (R(7.6, 5.2), 13, 26), (R(3.5, 3.5), 26, 44), ([(O[0]+g[0]+k*1.2, O[1]+g[1]+m*1.2) for k, m in ((-1, -1), (1, -1), (1, 1), (-1, 1))], -1, 72)], gone=[])
+        for sw in (-1, 1): tur(f(su*7.4, sw*5), 1.5, 12, 25.5+rng.uniform(-1, 1.5), 6.8, 18, 2, a)
+        tur(f(su*4.4, sw*0+su*2.2), 1.15, 20, 29.5+su, 6.0, 16, 1, a)
+    tur((0, 0), 3.3, 19.5, 32.5, 13.0, 28, 3, a); [tur(np.array([np.cos(t), np.sin(t)])*4.1, .85, 24.5, 31+k, 4.4, 14, 1, a) for k, t in enumerate(a+np.array([.8, 2.9, 5.0]))]; B.append((np.array([[-3, -3], [3, -3], [3, 3], [-3, 3]], float), 20, 44))
+    # 바위산과 신전: 바위 켜를 쌓고 위에 돔과 첨탑
+    q = I[0]; k = q[(q[:, 0]+O[0] < 15462) & (q[:, 1]+O[1] < 1853)]; e = shapely.Polygon(shapely.MultiPoint(k).convex_hull).buffer(1.5); m = np.array(e.centroid.coords[0]); th = np.linspace(0, 2*np.pi, 49)[:-1]; R0 = []
+    for t in th: v = np.array([np.cos(t), np.sin(t)]); h = e.exterior.intersection(shapely.LineString([m, m+v*60])); R0.append(np.hypot(*(np.array(h.coords[0] if h.geom_type == "Point" else h.geoms[0].coords[0])-m)))
+    R0 = np.array(R0); ys = np.r_[-2.5, np.linspace(0, 15.5, 9)]; V = np.zeros((len(ys), 49, 3)); U = np.zeros((len(ys), 49, 2))
+    for r, y in enumerate(ys):
+        s_ = 1.10-.034*max(y, 0)*(1+.25*np.sin(th*3+1)); rr = R0*s_*(1+.075*np.sin(th*5+y*.7)+.05*np.sin(th*11-y*1.3)+rng.uniform(-.045, .045, 48)); rr = np.r_[rr, rr[:1]]; tt = np.r_[th, 2*np.pi]; V[r] = np.stack([m[0]+rr*np.cos(tt), np.full(49, y), m[1]+rr*np.sin(tt)], 1); U[r] = np.stack([tt*15, np.full(49, y)], 1)
+    grid(p, V, U, c["rockm"], np.stack([V[..., 0]-m[0], np.full(V.shape[:2], 3.0), V[..., 2]-m[1]], -1), 20); top = shapely.Polygon(V[-1][:-1][:, [0, 2]]); lid(p, top, 15.5, c["rockm"]); B.append((V[2][:-1][:, [0, 2]][::4], -2, 15.5))
+    prism(p, shapely.Point(m).buffer(8.4, quad_segs=6), 15.3, 20.4, c["castle"], c["roofc"]); ring_ = np.array(shapely.Point(m).buffer(8.4, quad_segs=6).exterior.coords)[:-1]; merlon(ring_[::3], 20.4)
+    for t in np.linspace(0, 2*np.pi, 13)[:-1]: v = np.array([np.cos(t), np.sin(t)]); lathe(d, m+v*8.7, [(.42, 15.4), (.34, 19.9), (.55, 20.4)], c["castle"], 10, 40); box(d, Frame(m+v*8.36, (-v[1], v[0])), 0, 0, 16, 19.2, .8, .09, c["dark"]) if 1 else None
+    lathe(p, m, [(6.3, 20.3), (6.3, 23.0), (6.7, 23.2), (6.5, 23.6)], c["castle"], 32, 40); lathe(p, m, [(6.4, 23.5), (6.2, 25.3), (5.2, 27.2), (3.4, 28.7), (1.4, 29.5), (.5, 29.7), (.5, 31.2), (.05, 33.6)], c["domeg"], 32, 50)
+    for t, h in ((.6, 27), (2.2, 24), (4.0, 25.5), (5.3, 29.5)): v = m+np.array([np.cos(t), np.sin(t)])*9.6; lathe(p, v, [(1.0, 12), (.95, h-2), (1.35, h-1.4), (1.35, h-.9), (.95, h-.8), (.95, h), (.80, h+.9), (.2, h+1.6), (.05, h+3.2)], c["castle"], 16, 40)
+    # 바위산에서 남쪽으로 내려오는 물길
+    n0, n1 = m+np.array([12., 9]), mid(I[0][I[0][:, 1]+O[1] > 1862]); T3 = lambda q, y: (q[0], y, q[1]); pw = [T3(n0*(1-t)+n1*t, 13.5*(1-t)**1.3+2.2) for t in np.linspace(0, 1, 12)]
+    for s_ in (-1.6, 1.6): tube(p, [(x+s_, y, z) for x, y, z in pw], .55, c["water_"], 8)
+    # 마을: 지도 윤곽마다 회벽과 돌벽, 가파른 하늘색 지붕과 뾰족 창
+    def house(q, i, hw):
+        P = ccw(q); g = shapely.Polygon(P); w = ["castle", "plasterw", "castle", "brickd"][i % 4]; roof = "bluer" if i in (17, 21, 3) else ["bluer", "bluer", "purpr", "bluer", "greenr"][i % 5]; g = g.buffer(0); g = max(shapely.get_parts(g), key=lambda t: t.area)
+        P = ccw(np.array(g.exterior.coords)[:-1]); ringwall(p, P, -2.5, hw, lambda k, L: [(s-.5, s+.5, y, y+1.5, .22, c["dark"]) for y in np.arange(1.1, hw-1.6, 2.9) for s in np.arange(1.5, L-1.0, 2.3)] if L > 3 else [], c[w], c["castleb"]); B.append((P, -2, hw+1.5))
+        # 지붕: 처마를 내밀고 안쪽으로 줄여 가며 올린 모임지붕
+        cur = g.buffer(.55, join_style="mitre", mitre_limit=2); y = hw; prism(p, cur, hw-.25, hw, c["castleb"], None, c["castleb"])
+        for st in range(7):
+            n_ = cur.buffer(-1.0, join_style="mitre", mitre_limit=2.2)
+            if n_.is_empty: break
+            for a_ in shapely.get_parts(cur):
+                Pa = np.array(a_.exterior.coords)[:-1]
+                fn = lambda x, z, n_=n_, y=y: y+1.35*np.clip(shapely.distance(shapely.points(np.stack([x, z], -1)), a_.exterior), 0, 1.0)
+                lid(p, a_.difference(n_), fn, c[roof])
+            cur = n_; y += 1.35
+            if cur.area < 1.2: break
+        lid(p, cur, y, c[roof])
+        if g.area > 80:
+            for v in P[::max(len(P)//(2 if g.area < 300 else 5), 1)]: tur(np.array(v)*.985, 1.25, -2.5, hw+rng.uniform(2.0, 4.5), 4.6, 14, 1, 0, roof, w)
+    for i, q in enumerate(I):
+        if i in (0, 7, 8, 13, 15, 19): continue
+        house(q, i, 8.2 if i in (17, 21) else 6.4 if shapely.Polygon(q).area > 100 else 4.2)
+    # 자이로드롭과 번지드롭
+    def drop(g, h, r, seat, m0, m1):
+        n = int(h/5)
+        for i in range(n):
+            y0, y1 = i*h/n, (i+1)*h/n
+            for k in range(4): v = np.array([np.cos(np.pi/4+k*np.pi/2), np.sin(np.pi/4+k*np.pi/2)])*r; vn = np.array([np.cos(np.pi*3/4+k*np.pi/2), np.sin(np.pi*3/4+k*np.pi/2)])*r; tube(p, [(g[0]+v[0], y0, g[1]+v[1]), (g[0]+v[0], y1, g[1]+v[1])], .22, c[m0], 6); tube(d, [(g[0]+v[0], y0, g[1]+v[1]), (g[0]+vn[0], y1, g[1]+vn[1])], .09, c[m0], 5); tube(d, [(g[0]+v[0], y1, g[1]+v[1]), (g[0]+vn[0], y1, g[1]+vn[1])], .09, c[m0], 5)
+        lathe(p, g, [(r*.62, 0), (r*.62, h)], c[m1], 12, 40); lathe(p, g, [(4.4, -2), (4.4, .9), (0, .9)], c["stair"], 28); lathe(p, g, [(r, h-.4), (r*2.3, h), (r*2.3, h+3.0), (r*1.2, h+3.6), (.12, h+4), (.05, h+10)], c["white"], 20); lathe(d, g, [(r*2.34, h+.9), (r*2.34, h+2.2)], c["rider"], 20)
+        lathe(p, g, [(r*1.2, seat-.7), (r*2.6, seat-.5), (r*2.8, seat+.1), (r*2.6, seat+.8), (r*1.2, seat+1.1)], c["navy"], 28); N = int(2*np.pi*r*2.9/.62)
+        for i in range(N): t = 2*np.pi*i/N; v = np.array([np.cos(t), np.sin(t)]); box(d, Frame(np.array(g)+v*r*2.95, (-v[1], v[0])), 0, 0, seat-1.3, seat+.3, .22, .24, c["rider"] if i % 2 else c["gildc"])
+        B.append((np.array(g)+np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]])*r*1.1, -1, h+3))
+    drop(tuple(mid(I[19])), 66, 1.35, 9.0, "white", "navy"); drop(tuple(mid(I[8])), 34, .85, 20.0, "white", "white")
+    g = mid(I[7]); lathe(p, g, [(5.0, -2), (5.0, .5), (0, .5)], c["stair"], 28); lathe(p, g, [(.5, .5), (.5, 5.6)], c["gildc"], 14); lathe(p, g, [(6.0, 4.7), (6.1, 5.3), (3.2, 7.2), (.3, 8.6), (.05, 10)], c["purpr"], 28, 40)   # 회전목마
+    for t in np.linspace(0, 2*np.pi, 13)[:-1]: v = g+np.array([np.cos(t), np.sin(t)])*4.3; tube(d, [(v[0], .5, v[1]), (v[0], 4.9, v[1])], .05, c["gildc"], 5); box(d, Frame(v, (-np.sin(t), np.cos(t))), 0, 0, 1.5, 2.3, .6, .18, c["white"])
+    # 자이로스윙: 다리 여섯과 큰 원판
+    g = mid(I[15]); a1 = np.array([.52, .85]); b1 = np.array([-.85, .52]); H = 19.0
+    for s_ in (-1, 1):
+        hub = g+a1*3.6*s_
+        for w in (-1, 1): e_ = g+a1*6.2*s_+b1*8.4*w; tube(p, [(e_[0], -1.5, e_[1]), (hub[0], H, hub[1])], .52, c["white"], 12)
+        box(p, Frame(hub, a1), 0, 0, H-.9, H+.9, .8, 1.5, c["white"])
+    tube(p, [(g[0]-a1[0]*4, H, g[1]-a1[1]*4), (g[0]+a1[0]*4, H, g[1]+a1[1]*4)], .55, c["navy"], 14); sw = g+b1*0; tube(p, [(g[0], H, g[1]), (sw[0], 4.0, sw[1])], .38, c["rider"], 12); lathe(p, sw, [(.6, 4.4), (3.6, 3.2), (4.2, 2.7), (3.6, 2.3), (.4, 2.6)], c["white"], 32); lathe(p, g, [(7.0, -2), (7.0, .25), (0, .25)], c["stair"], 32)
+    for t in np.linspace(0, 2*np.pi, 33)[:-1]: v = np.array([np.cos(t), np.sin(t)]); box(d, Frame(sw+v*4.35, (-v[1], v[0])), 0, 0, 1.7, 3.2, .30, .28, c["rider"] if int(t*5.1) % 2 else c["gildc"])
+    # 하늘색 롤러코스터: 바위산에서 성 뒤를 돌아 섬 동쪽으로, 다시 돌아온다
+    K = np.array([(15470, 1822, 12), (15480, 1799, 19), (15506, 1786, 9), (15526, 1801, 13), (15541, 1790, 20), (15562, 1786, 9), (15590, 1797, 12), (15609, 1815, 19), (15607, 1840, 8), (15592, 1856, 14), (15572, 1853, 8), (15553, 1845, 12), (15537, 1850, 7), (15518, 1852, 13), (15497, 1866, 8), (15480, 1861, 14), (15463, 1850, 20)], float)
+    from scipy.interpolate import CubicSpline
+    Q = np.vstack([K, K[:1]]); s_ = np.r_[0, np.cumsum(np.hypot(*np.diff(Q[:, :2], axis=0).T))]; cs = CubicSpline(s_, Q, bc_type="periodic"); n = int(s_[-1]/2.2); u = np.linspace(0, s_[-1], n+1); X = cs(u); X[:, :2] -= O; D = cs(u, 1)[:, :2]; D /= np.hypot(D[:, 0], D[:, 1])[:, None]; N2 = np.stack([-D[:, 1], D[:, 0]], 1)
+    for e_ in (-.62, .62): tube(p, [(x+k0*e_, y, z+k1*e_) for (x, z, y), (k0, k1) in zip(X, N2)], .13, c["coast"], 6)
+    tube(p, [(x, y-.62, z) for x, z, y in X], .24, c["coast"], 6)
+    for i in range(0, n, 1): (x, z, y), (k0, k1) = X[i], N2[i]; tube(d, [(x-k0*.62, y, z-k1*.62), (x, y-.62, z), (x+k0*.62, y, z+k1*.62)], .06, c["coast"], 4)
+    for i in range(0, n, 5): x, z, y = X[i]; tube(p, [(x, -2.0, z), (x, y-.6, z)], .24, c["coast"], 8)
+    return dict(at=O, parts={"": p, "_d": d}, id=0, blocks=[([tuple(np.array(k)+O) for k in P_], y0, y1) for P_, y0, y1 in B], gone=[])
+
+@make
+def lotteworld():
+    """롯데월드 어드벤처: 윤곽은 지도, 벽 높이 30, 유리 둥근 지붕 마루 43 (항공 사진 lo_94에서 어림). 흰 벽에 붉은 세로 창, 청록 처마, 남쪽 위에 붉은 큰 글자"""
+    P = np.array(json.load(open("/home/user/geo-work/lotteworld.json"))["hall"]); O = np.array([15360., 1580.]); g = shapely.simplify(shapely.Polygon(P-O).buffer(0), .5); p, d = Part(), Part(); c = C; H = 30.0; Q = ccw(np.array(g.exterior.coords)[:-1]); u0 = 0.0
+    ang = np.radians(-17.3); f = Frame((0, 0), (np.cos(ang), np.sin(ang)))   # 긴 쪽
+    for i in range(len(Q)):
+        A, E = Q[i], Q[(i+1) % len(Q)]; L = np.hypot(*(E-A)); t = (E-A)/L; o = np.array([t[1], -t[0]]); w = (A+E)/2+O; stone = w[0] > 15462 and w[1] > 1598   # 남동쪽 별관은 베이지 돌
+        if stone:
+            punched(p, A, E, -4, 21, [(s-.9, s+.9, y0, y1, .5, c["sash"]) for y0, y1 in ((.6, 4.6), (7.2, 10.6), (13.0, 16.6)) for s in np.arange(2.6, L-1.8, 4.2)], c["stoneb"], c["stoneb"], u0); u0 += L; continue
+        S = np.arange(4.0, L-3.2, 8.4) if L > 9 else []; S = S+(L-(S[0]+S[-1]))/2 if len(S) else S
+        punched(p, A, E, -4, H, [(s-1.15, s+1.15, 5.5, H-6.0, .55, c["redgl"]) for s in S]+[(s-3.4, s+3.4, .2, 4.0, .9, c["backgl"]) for s in S], c["whitep"], c["whitep"], u0); u0 += L
+        for s in S:   # 창 위의 붉은 부채 장식
+            e = A+t*s+o*.16
+            for k in (-1, 0, 1): quad(d, (e[0]-t[0]*.35, H-5.4, e[1]-t[1]*.35), (e[0]+t[0]*.35, H-5.4, e[1]+t[1]*.35), (e[0]+t[0]*(.8+1.5*k), H-2.6, e[1]+t[1]*(.8+1.5*k)), (e[0]+t[0]*(-.8+1.5*k), H-2.6, e[1]+t[1]*(-.8+1.5*k)), c["rider"], [(0, 0), (1, 0), (1, 1), (0, 1)], [o[0], 0, o[1]])
+        box(p, Frame((A+E)/2, t), 0, 0, H-1.0, H+.5, L/2+.3, .45, c["tealr"])
+    low = shapely.box(100, 14, 300, 200); body = g.difference(low); lid(p, body, H, c["roofl"]); lid(p, g.intersection(low), 21, c["roofc"])
+    for y in ((H+.02),): pass
+    # 유리 둥근 지붕
+    C0 = np.array([15325., 1590.])-O; fr = Frame(C0, f.a); hu, hw = 98.0, 37.0; us, ws = np.linspace(-1, 1, 41), np.linspace(-1, 1, 17); W, U_ = np.meshgrid(ws, us, indexing="ij"); fall = np.clip((1-np.abs(U_))/.22, 0, 1)**.55; Y = H+13.0*np.sqrt(np.clip(1-W**2, 0, 1))**.9*fall; XY = fr(U_*hu, W*hw); V = np.stack([XY[..., 0], Y, XY[..., 1]], -1)
+    grid(p, V, np.stack([U_*hu, W*hw*1.1], -1), c["vault"], [0, 1, 0], 60)
+    for u in np.linspace(-.97, .97, 34): k = float(np.clip((1-abs(u))/.22, 0, 1)**.55); pts = [(*fr(u*hu, w*hw),) for w in ws]; tube(d, [(x, H+.12+13.0*np.sqrt(max(1-w*w, 0))**.9*k, z) for (x, z), w in zip(pts, ws)], .16, c["tealr"], 5)
+    # 붉은 큰 글자
+    s0 = np.array([15345., 1666.])-O; t = np.array(f.a); letters(p, "LOTTE WORLD", (s0[0], H+5.0, s0[1]), t, 5.6, .7, c["redl"]); 
+    for s_ in np.linspace(-24, 24, 13): e = s0+t*s_-np.array([-t[1], t[0]])*.3; tube(d, [(e[0], H, e[1]), (e[0], H+8.2, e[1])], .10, c["steel"], 5)
+    [tube(d, [(*(s0-t*25)[:1], y, (s0-t*25)[1]), ((s0+t*25)[0], y, (s0+t*25)[1])], .09, c["steel"], 5) for y in (H+1.6, H+4.8, H+8.0)]
+    out = shapely.simplify(g, 2.0); pc = [np.array(q.exterior.coords)[:-1] for q in shapely.get_parts(shapely.constrained_delaunay_triangles(out))]
+    return dict(at=O, parts={"": p, "_d": d}, id=0, blocks=[([tuple(k+O) for k in ccw(q)], -4, 21 if q.mean(0)[0] > 105 and q.mean(0)[1] > 20 else H) for q in pc], gone=[])
 
 def job(n):
     f = CACHE+n+".pkl"; r = M[n](); o = {}

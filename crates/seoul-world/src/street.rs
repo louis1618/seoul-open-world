@@ -254,7 +254,7 @@ fn slab(t: &TileData, p: V2, q: &Place) -> Option<Stop> {
     if !edge(-h) || !edge(h) || t.stops.iter().any(|v| v.slab.is_some_and(|v| v.0 == i) || v.form == Form::Median && len(sub(v.p, o)) < 24.0) {
         return None;
     }
-    Some(Stop { p: local(o, d, 0.0, -0.50), d, form: Form::Median, name: q.name.clone(), slab: Some((i, s - h, s + h, (w * 0.5 - 0.12).min(1.7))) })
+    Some(Stop { p: local(o, d, 0.0, -0.50), d, form: Form::Median, name: q.name.clone(), slab: Some((i, s - h, s + h, (w * 0.5 + 0.11).min(1.85))) })
 }
 /// 승강장 위에 올라설 수 있게 하고 난간은 막는다: (바닥 모양, 아래, 위).
 pub fn slab_blocks(w: &World, t: &TileData) -> Vec<(Vec<V2>, f32, f32)> {

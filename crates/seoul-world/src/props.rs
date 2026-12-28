@@ -138,7 +138,7 @@ impl<'a> Ctx<'a> {
     pub fn inside(&self, p: V2) -> bool {
         p[0] >= 0.0 && p[1] >= 0.0 && p[0] < TILE && p[1] < TILE
     }
-    fn cover(&self, p: V2) -> u8 {
+    pub fn cover(&self, p: V2) -> u8 {
         if self.inside(p) { self.t.cover_at(p[0], p[1]) } else { 255 }
     }
     pub fn free(&self, p: V2, r: f32) -> bool {
@@ -162,6 +162,11 @@ pub fn build(w: &World, t: &TileData, detail: bool) -> PropMesh {
     let mut rng = Rng::new((t.tx as i64 * 7919 + t.tz as i64 * 104_729) as u64);
     if detail {
         crate::street::fixed(&c, &mut m);
+        crate::yard::build(&c, &mut m, &mut rng);
+    }
+    crate::yard::green(&c, &mut m, &mut rng, detail);
+    if detail {
+        crate::yard::rail(&c, &mut m);
     }
     streets(&c, &mut m, &mut rng, detail);
     greens(&c, &mut m, &mut rng, detail);
@@ -258,7 +263,7 @@ fn clear(c: &Ctx, p: V2, r: f32) -> bool {
 }
 
 /// kind 0 느티나무 1 벚나무 2 은행나무 3 소나무
-fn tree(c: &Ctx, m: &mut PropMesh, p: V2, h: f32, kind: u8, rng: &mut Rng, detail: bool) {
+pub fn tree(c: &Ctx, m: &mut PropMesh, p: V2, h: f32, kind: u8, rng: &mut Rng, detail: bool) {
     if c.w.brook.as_ref().is_some_and(|b| b.inside(c.o[0] + p[0], c.o[1] + p[1])) {
         return;
     }

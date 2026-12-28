@@ -130,6 +130,7 @@ pub fn build(w: &World, t: &TileData, lod: u8) -> RoadMesh {
         let y = |p: V2| if q.sloped { w.height(o[0] + p[0], o[1] + p[1]) + 0.12 } else { q.level };
         r.water.polygon(&q.poly.rings, y, [1.0; 4]);
     }
+    weir(w, t, o, &mut r, lod);
     crate::brook::floor(w, t, &mut r, if t.tx > 17 { 3 } else { lod });
     for (p, uv) in r.water.pos.iter().zip(r.water.uv.iter_mut()) {
         *uv = [p[0] + o[0], p[2] + o[1]];
@@ -149,10 +150,12 @@ fn surface(w: &World, o: V2, e: &Edge, rb: &[Rib], m: &mut MeshBuf, lod: u8, ext
     let cols: &[f32] = if lod == 0 && half > 2.0 { &[-1.0, 0.0, 1.0] } else { &[-1.0, 1.0] };
     let nc = cols.len() as u32;
     let base = m.pos.len() as u32;
+    // 경의선숲길 산책로는 양 끝이 땅속으로 묻힌다
+    let sink = |s: f32| if e.k == 9 && e.lane_count() == 14 && (s < 0.1 || s > total - 0.1) { 0.22 } else { 0.0 };
     for r in rb {
         for c in cols {
             let p = add(r.p, mul(r.n, c * half));
-            let y = if r.on_ground { w.height(o[0] + p[0], o[1] + p[1]) + ROAD_LIFT } else { r.y };
+            let y = if r.on_ground { w.height(o[0] + p[0], o[1] + p[1]) + ROAD_LIFT - sink(r.s) } else { r.y };
             push(m, [p[0], y + pr, p[1]], [0.0, 1.0, 0.0], [c * half, r.s], [r.s - e.trim[0], total - r.s - e.trim[1]], col);
         }
     }
@@ -190,6 +193,7 @@ fn structure(w: &World, o: V2, e: &Edge, rb: &[Rib], t: &TileData, ribs: &[Optio
     let conc = |l: f32| mat(M_CONC, 0, l, 0);
     let g = |p: V2| w.height(o[0] + p[0], o[1] + p[1]);
     let mut next_pier = 14.0;
+    let river = span(w, o, e, rb);
     for i in 0..rb.len() - 1 {
         let (a, b) = (rb[i], rb[i + 1]);
         if a.vf & 2 != 0 && b.vf & 2 != 0 {
@@ -200,6 +204,16 @@ fn structure(w: &World, o: V2, e: &Edge, rb: &[Rib], t: &TileData, ribs: &[Optio
             continue;
         }
         let bridge = (a.vf | b.vf) & 1 != 0;
+        if let Some(sp) = river.as_ref().filter(|_| bridge && (a.y - g(a.p)).min(b.y - g(b.p)) > 3.6) {
+            sp.deck(m, a, b, half, lod, |p, y| overlapped(t, ribs, me, p, y));
+            if a.s >= next_pier {
+                if sp.piers && !covered(t, a.p, e) {
+                    sp.pier(m, a, half, g(a.p), t, lod);
+                }
+                next_pier = a.s + 50.0;
+            }
+            continue;
+        }
         for side in [-1.0f32, 1.0] {
             let (pa, pb) = (add(a.p, mul(a.n, side * half)), add(b.p, mul(b.n, side * half)));
             let (ga, gb) = (g(pa), g(pb));
@@ -234,7 +248,8 @@ fn structure(w: &World, o: V2, e: &Edge, rb: &[Rib], t: &TileData, ribs: &[Optio
         // 교각
         if bridge && a.s >= next_pier {
             let gy = g(a.p);
-            if a.y - gy > 4.0 && !covered(t, a.p, e) {
+            // 한강 위의 보행로는 큰 다리에 붙어 있어 기둥이 따로 없다
+            if a.y - gy > 4.0 && !(e.k == 9 && gy < 1.0) && !covered(t, a.p, e) {
                 let big = half > 6.0;
                 let r = if e.k == 9 { 0.3 } else if big { 1.25 } else if half < 1.0 { 0.45 } else { 0.8 };
                 let n = norm(a.n);
@@ -248,6 +263,141 @@ fn structure(w: &World, o: V2, e: &Edge, rb: &[Rib], t: &TileData, ribs: &[Optio
                 sync(m);
             }
             next_pier = a.s + if half > 6.0 && g(a.p) < 1.0 { 50.0 } else { 34.0 };
+        }
+    }
+}
+/// 잠실수중보: 강을 가로지르는 낮은 콘크리트 둑과 그 위로 넘쳐 하얗게 부서지는 물. 자리는 지도(OSM weir)에서 왔다.
+fn weir(w: &World, t: &TileData, o: V2, r: &mut RoadMesh, lod: u8) {
+    const A: V2 = [14645.0, -30.0];
+    const D: V2 = [0.5261, 0.8504];
+    let up = [D[1], -D[0]];
+    let (hi, lo) = (t.waters.iter().filter(|q| !q.sloped && q.level > 3.0 && q.level < 4.0).map(|q| q.level).fold(3.55, f32::max), 1.5);
+    let step = if lod == 0 { 4.0 } else { 16.0 };
+    let n = (1300.0 / step) as i32;
+    for i in 0..n {
+        let (s0, s1) = (-330.0 + i as f32 * step, -330.0 + (i + 1) as f32 * step);
+        let at = |s: f32, u: f32, y: f32| [A[0] + D[0] * s + up[0] * u - o[0], y, A[1] + D[1] * s + up[1] * u - o[1]];
+        let c = at((s0 + s1) * 0.5, 0.0, 0.0);
+        if !(0.0..TILE).contains(&c[0]) || !(0.0..TILE).contains(&c[2]) || w.height(c[0] + o[0], c[2] + o[1]) > hi + 0.6 {
+            continue;
+        }
+        let m = &mut r.road;
+        let col = mat(M_CONC, 0, 10.0, 0);
+        // 둑의 옆모습 (상류 쪽 거리, 높이): 물마루, 내리막, 물받이, 도드라진 끝턱
+        let side = [(2.6, -1.0), (1.6, hi - 0.10), (0.2, hi - 0.06), (-1.2, hi - 0.55), (-5.4, lo - 0.10), (-13.0, lo - 0.22), (-13.2, lo + 0.16), (-14.2, lo + 0.16), (-14.6, -3.0)];
+        for p in side.windows(2) {
+            let q = [at(s0, p[1].0, p[1].1), at(s1, p[1].0, p[1].1), at(s1, p[0].0, p[0].1), at(s0, p[0].0, p[0].1)];
+            quad1(m, q, [[s0, p[1].1 - lo], [s1, p[1].1 - lo], [s1, p[0].1 - lo], [s0, p[0].1 - lo]], col);
+        }
+        // 넘치는 물: 파란 몫이 물보라의 양이다 (water.wesl)
+        let fall = [(3.0, hi + 0.004, 0.0), (0.3, hi - 0.01, 0.06), (-1.2, hi - 0.44, 0.45), (-5.2, lo + 0.10, 1.0), (-9.0, lo + 0.07, 0.95), (-24.0, lo + 0.03, 0.42), (-46.0, lo + 0.006, 0.0)];
+        for p in fall.windows(2) {
+            let v = [at(s0, p[1].0, p[1].1), at(s1, p[1].0, p[1].1), at(s1, p[0].0, p[0].1), at(s0, p[0].0, p[0].1)];
+            let from = r.water.pos.len();
+            r.water.quad(v, [[0.0; 2]; 4], [1.0; 4]);
+            for (k, f) in [p[1].2, p[1].2, p[0].2, p[0].2].iter().enumerate() {
+                r.water.col[from + k][2] = 1.0 - f;
+            }
+        }
+    }
+}
+/// 한강 다리의 상판과 교각: 콘크리트 바닥판, 칠한 강철 옆판, 쇠 난간, 어깨가 벌어진 굵은 교각.
+struct Span {
+    paint: u32,
+    piers: bool,
+}
+/// 강바닥 위를 지나는 넓은 다리인지 본다. 칠 색은 가까운 이름난 다리를 따른다.
+fn span(w: &World, o: V2, e: &Edge, rb: &[Rib]) -> Option<Span> {
+    if e.k == 8 || e.k > 9 || e.width < 7.0 || !rb.iter().any(|r| r.vf & 1 != 0 && w.height(o[0] + r.p[0], o[1] + r.p[1]) < 1.0) {
+        return None;
+    }
+    let p = add(o, rb[rb.len() / 2].p);
+    let near = |q: V2, d: f32| len(sub(p, q)) < d;
+    let banpo = near([6356.9, 1189.6], 640.0);
+    // 잠실대교의 연두색 옆판은 사진(insp/g_잠실_28)에서 옮긴 색
+    let paint = if near([14905.0, 320.0], 760.0) {
+        1
+    } else {
+        w.bridges.iter().filter(|b| b.pts.iter().any(|q| near([q[0], q[2]], 60.0))).map(|b| if b.color[0] > b.color[2] * 1.6 { 2 } else if b.color[2] > b.color[0] * 1.5 { 3 } else { 0 }).next().unwrap_or(0)
+    };
+    Some(Span { paint, piers: !banpo })
+}
+impl Span {
+    fn deck(&self, m: &mut MeshBuf, a: Rib, b: Rib, half: f32, lod: u8, joined: impl Fn(V2, f32) -> bool) {
+        let c = |id: f32| mat(M_CONC, self.paint, id, 0);
+        let at = |r: &Rib, x: f32, y: f32| [r.p[0] + r.n[0] * x, r.y + y, r.p[1] + r.n[1] * x];
+        let uv = |y0: f32, y1: f32| [[a.s, y0], [b.s, y0], [b.s, y1], [a.s, y1]];
+        let web = half - 1.25;
+        for side in [-1.0f32, 1.0] {
+            let mut face = |x0: f32, y0: f32, x1: f32, y1: f32, id: f32, v: [V2; 4]| {
+                let mut q = [at(&a, side * x0, y0), at(&b, side * x0, y0), at(&b, side * x1, y1), at(&a, side * x1, y1)];
+                let mut v = v;
+                if side < 0.0 {
+                    q = [q[1], q[0], q[3], q[2]];
+                    v = [v[1], v[0], v[3], v[2]];
+                }
+                quad1(m, q, v, c(id));
+            };
+            face(half, -0.42, half, 0.0, 1.0, uv(0.0, 0.42));
+            face(web, -0.60, half, -0.42, 2.0, uv(0.0, 1.2));
+            face(web, -2.75, web, -0.60, 8.0, uv(0.0, 2.15));
+            face(web - 0.55, -2.80, web, -2.75, 8.0, uv(0.0, 0.5));
+            if joined(add(mul(add(a.p, b.p), 0.5), mul(a.n, side * half)), (a.y + b.y) * 0.5) {
+                continue;
+            }
+            // 난간: 낮은 콘크리트 턱 위에 기둥과 가로 관 셋
+            face(half, 0.0, half, 0.32, 3.0, uv(0.0, 0.32));
+            face(half, 0.32, half - 0.30, 0.32, 3.0, uv(0.0, 0.3));
+            face(half - 0.30, 0.32, half - 0.32, 0.0, 3.0, uv(0.0, 0.32));
+            if lod > 0 {
+                continue;
+            }
+            let x = side * (half - 0.15);
+            for (h, r) in [(0.56, 0.028), (0.80, 0.028), (1.08, 0.048)] {
+                m.tube(at(&a, x, h), at(&b, x, h), r, r, 4, c(9.0), false);
+            }
+            let n = ((b.s - a.s) / 2.0).round().max(1.0);
+            for k in 0..n as u32 {
+                let f = k as f32 / n;
+                let q = [lerp(a.p[0], b.p[0], f) + a.n[0] * x, lerp(a.y, b.y, f), lerp(a.p[1], b.p[1], f) + a.n[1] * x];
+                m.tube([q[0], q[1] + 0.30, q[2]], [q[0], q[1] + 1.08, q[2]], 0.045, 0.040, 4, c(9.0), false);
+            }
+        }
+        quad1(m, [at(&a, -web + 0.55, -2.4), at(&b, -web + 0.55, -2.4), at(&b, web - 0.55, -2.4), at(&a, web - 0.55, -2.4)], uv(0.0, 2.0), c(2.0));
+        sync(m);
+    }
+    /// 물 위의 둥근 받침, 굵은 기둥, 위로 벌어지는 어깨.
+    fn pier(&self, m: &mut MeshBuf, a: Rib, half: f32, bed: f32, t: &TileData, lod: u8) {
+        let water = t.waters.iter().filter(|q| !q.sloped).map(|q| q.level).fold(bed + 1.0, f32::max);
+        let top = a.y - 2.80;
+        if top - water < 1.5 {
+            return;
+        }
+        let n = norm(a.n);
+        let d = [-n[1], n[0]];
+        let wide = half * 0.88;
+        let stem = (half * 0.36).clamp(1.5, 3.4);
+        let flare = ((top - water) * 0.42).min(4.6);
+        let wet = bed < 1.0;
+        let mut rings: Vec<(f32, f32, f32, f32)> = vec![];
+        if wet {
+            rings.extend([(bed - 1.0, stem * 1.55, 2.5, 0.8), (water + 1.25, stem * 1.55, 2.5, 0.8), (water + 1.45, stem * 1.48, 2.4, 0.8), (water + 1.46, stem, 1.35, 0.8)]);
+        } else {
+            rings.push((bed - 1.0, stem, 1.35, 0.8));
+        }
+        rings.extend([(top - 0.9 - flare, stem, 1.35, 0.8), (top - 0.9 - flare * 0.45, lerp(stem, wide, 0.42), 1.35, 0.6), (top - 0.9, wide, 1.35, 0.35), (top, wide, 1.35, 0.35), (top, 0.01, 0.01, 0.35)]);
+        let k = if lod == 0 { 20 } else { 8 };
+        let col = mat(M_CONC, 0, 10.0, 0);
+        let pt = |r: &(f32, f32, f32, f32), i: usize| {
+            let (s, c) = (i as f32 / k as f32 * std::f32::consts::TAU).sin_cos();
+            let (x, z) = (r.1 * c.signum() * c.abs().powf(r.3), r.2 * s.signum() * s.abs().powf(r.3));
+            [a.p[0] + n[0] * x + d[0] * z, r.0, a.p[1] + n[1] * x + d[1] * z]
+        };
+        for q in rings.windows(2) {
+            for i in 0..k {
+                let u = |j: usize| j as f32 / k as f32 * (q[0].1 + q[0].2) * 4.0;
+                quad1(m, [pt(&q[0], i + 1), pt(&q[0], i), pt(&q[1], i), pt(&q[1], i + 1)], [[u(i + 1), q[0].0 - water], [u(i), q[0].0 - water], [u(i), q[1].0 - water], [u(i + 1), q[1].0 - water]], col);
+            }
         }
     }
 }
@@ -362,7 +512,8 @@ fn edging(r: &[V2], t: &TileData, y: &dyn Fn(V2) -> f32, m: &mut MeshBuf) {
         let d = dir(i);
         let side = [-d[1], d[0]];
         let mid = mul(add(a, b), 0.5);
-        let road = cover(sub(mid, mul(side, 1.6))) & 160 == 32;
+        // 지표 칸은 2 m라서 한 점만 보면 경계석이 토막토막 끊긴다: 세 자리에서 세 거리를 본다
+        let road = [0.2f32, 0.5, 0.8].iter().filter(|f| [0.9f32, 1.6, 2.6].iter().any(|o| cover(sub(add(a, mul(sub(b, a), **f)), mul(side, *o))) & 160 == 32)).count() >= 2;
         let deep = cover(add(mid, mul(side, 2.2))) & 32 == 0 && l > 1.3 && !t.exits.iter().any(|e| len(sub(e.p, mid)) < 9.5 && dot(dir(i + n - 1), d).min(dot(d, dir(i + 1))) < 0.97);
         for (x0, x1, kind, on) in [(0.0, 0.24, 2, road), (0.50, 1.10, 1, road && deep)] {
             if !on {

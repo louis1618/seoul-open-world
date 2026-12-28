@@ -94,8 +94,9 @@ S("jt_ring", wall=(.56,.58,.59), rough=.34, metal=.6, fh=3.5, gf=0, cw=3.5, x0=.
 S("gran", wall=(.66,.67,.67), rough=.32, metal=.4, fh=4.1, gf=9.5, cw=1.5, x0=.13, x1=.99, y0=0, y1=1, dep=.40, glass=(.024,.040,.050), mirror=.55, pat=1, s0=.80, s1=.99, acc=(.11,.125,.135), office=1, gtype=2, lit=.55, top=5, crown=2)
 S("g1", wall=(.44,.37,.30), rough=.35, metal=.55, fh=4.1, gf=9.5, cw=1.5, x0=.10, x1=.99, y0=0, y1=1, dep=.34, glass=(.026,.042,.050), mirror=.6, pat=1, s0=.80, s1=.99, acc=(.10,.11,.115), office=1, gtype=2, lit=.55, top=5, crown=2)
 # --- 담장 ---
-S("fence_brick", wall=(.33,.155,.10), layer=6, scale=.55, x0=.5, x1=.5, dep=0, top=0)
+S("fence_brick", wall=(.205,.085,.052), layer=6, scale=.55, x0=.5, x1=.5, dep=0, top=0)
 S("fence_block", wall=(.43,.42,.395), layer=10, scale=.4, x0=.5, x1=.5, dep=0, top=0, jx=2.0, jy=.62)
+S("fence_plain", wall=(.50,.48,.44), layer=5, scale=.35, x0=.5, x1=.5, dep=0, top=0)
 S("fence_noise", wall=(.40,.47,.46), layer=5, scale=.1, rough=.45, metal=.35, x0=.5, x1=.5, dep=0, top=0, jx=4.0, jy=.5)
 # 종류별로 고를 수 있는 양식
 KINDS = {0: ["shop_tile_white","shop_tile_brown","shop_granite","shop_brick","shop_metal","shop_ribbon","shop_glass","shop_conc_dark"], 1: ["villa_red","villa_granite","villa_yellow","villa_granite","villa_dark"], 2: ["house_red","house_stucco","villa_yellow","house_stucco"],
@@ -127,7 +128,7 @@ INK = [(250,250,246), (22,22,24), (196,24,32), (20,56,130), (10,104,66), (240,19
 # 자료에는 건물로 적혀 있지만 실제로는 건물이 아닌 것: 세종대왕상 받침, 광장 시설 (동상은 landmarks.rs가 세운다)
 REMOVE = [(4630,-5263), (4636,-5307), (4635,-5347)]
 # 직접 만든 랜드마크 모형(tools/19_landmarks.py)이 대신 서는 자리 (x, z, 반지름): 지도의 건물 조각이 여럿이라 범위로 지운다
-CLEAR = [(4764,-4574,45), (4714,-4532,16), (5563,-2849,14), (12066,1677,38), (11908,1515,70), (11994,1705,25), (6319,1445,30), (6219,1437,25), (6228,1528,25), (15493,1843,15)]
+CLEAR = [(4764,-4574,45), (4714,-4532,16), (5563,-2849,14), (12066,1677,38), (11908,1515,70), (11994,1705,25), (6319,1445,30), (6219,1437,25), (6228,1528,25), (15516,1826,104), (15364,1561,12), (15368,1560,12)]
 HERO += [(x, z, None, r, []) for x, z, r in CLEAR]
 HERO += [(x, z, None, None, []) for x, z in REMOVE]
 # 간판에 덧붙이는 업종 말 (상호가 아니라 흔한 업종 이름과 안내 글이다). city.rs의 표와 짝이다

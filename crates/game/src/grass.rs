@@ -92,10 +92,10 @@ fn kind(v: u8) -> Option<(f32, f32, bool)> {
 }
 type Key = (i32, i32);
 #[allow(clippy::type_complexity)]
-fn lawn(mut commands: Commands, eye: Res<Eye>, map: Res<Map>, tiles: Res<Tiles>, save: Res<crate::save::Save>, tufts: Res<Tufts>, mats: Res<Mats>, mut up: Local<HashMap<Key, (Entity, u8, f32, u8)>>, mut last: Local<(DVec3, usize)>, mut tf: Query<&mut Transform>) {
+fn lawn(mut commands: Commands, st: Res<crate::gfx::WorldState>, eye: Res<Eye>, map: Res<Map>, tiles: Res<Tiles>, save: Res<crate::save::Save>, tufts: Res<Tufts>, mats: Res<Mats>, mut up: Local<HashMap<Key, (Entity, u8, f32, u8)>>, mut last: Local<(DVec3, usize)>, mut tf: Query<&mut Transform>) {
     let (ex, ez) = (eye.pos.x as f32, eye.pos.z as f32);
     let agl = eye.pos.y as f32 - map.0.height(ex, ez);
-    let on = agl < 26.0 && save.opts.quality > 0;
+    let on = agl < 26.0 && save.opts.quality > 0 && st.snow < 0.55; // 눈이 쌓이면 풀은 묻힌다
     if last.0.distance_squared(eye.pos) < 0.25 && last.1 == tiles.0.len() && on != up.is_empty() {
         return;
     }
@@ -165,6 +165,12 @@ fn lawn(mut commands: Commands, eye: Res<Eye>, map: Res<Map>, tiles: Res<Tiles>,
         }
         let h = |x: f32, z: f32| map.0.height(x, z);
         let n = Vec3::new(h(x - 1.0, z) - h(x + 1.0, z), 2.0, h(x, z - 1.0) - h(x, z + 1.0)).normalize();
+        // 한강 둔치의 콘크리트 호안과 돌 비탈에는 풀이 드문드문하다 (ground.wesl의 bank와 같은 자리)
+        let up_water = h(x, z) - 1.5;
+        if up_water < 5.0 && 1.0 - n.y > 0.030 && (up_water < 1.6 || seoul_world::yard::shore(x, z) > 0.0) && r.f() > 0.08 {
+            up.insert(k, (Entity::PLACEHOLDER, 0, 0.0, 0));
+            continue;
+        }
         let turn = Quat::from_rotation_arc(Vec3::Y, n) * Quat::from_rotation_y(if bush { r.f() * std::f32::consts::TAU } else { r.below(4) as f32 * std::f32::consts::FRAC_PI_2 });
         let shrink = if edge > 0 { 0.86 } else { 1.0 };
         let t = Transform::from_rotation(turn).with_scale(Vec3::new(shrink, tall * rise, shrink));

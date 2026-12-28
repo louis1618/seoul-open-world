@@ -93,7 +93,7 @@ ext!(Grass, H_GRASS, "5b1f4c02-6d0a-4a3e-9a51-000000000016", "grass.wesl", true)
 ext!(Shop, H_SHOP, "5b1f4c02-6d0a-4a3e-9a51-000000000014", "shop.wesl", true);
 ext!(FarGround, H_FAR, "5b1f4c02-6d0a-4a3e-9a51-000000000009", "far.wesl", false);
 ext!(Fall, H_FALL, "5b1f4c02-6d0a-4a3e-9a51-00000000000b", "fall.wesl", false);
-ext!(Film, H_FILM, "5b1f4c02-6d0a-4a3e-9a51-000000000016", "film.wesl", false);
+ext!(Film, H_FILM, "5b1f4c02-6d0a-4a3e-9a51-000000000017", "film.wesl", false);
 ext!(Vehicle, H_VEHICLE, "5b1f4c02-6d0a-4a3e-9a51-00000000000c", "vehicle.wesl", true);
 ext!(Person, H_PERSON, "5b1f4c02-6d0a-4a3e-9a51-00000000000d", "person.wesl", true);
 ext!(Beacon, H_BEACON, "5b1f4c02-6d0a-4a3e-9a51-00000000000f", "beacon.wesl", false);

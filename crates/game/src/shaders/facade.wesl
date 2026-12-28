@@ -89,6 +89,29 @@ fn hanok(vin: VertexOutput, front: bool, w: World, N: vec3<f32>, part: i32, p: v
     } else { s.base = wood * 1.2; s.glow = s.base * street_glow(w, 5.0) * 0.5; }
     return shade(vin, front, weather(s, w, vec2(u, v), up, 0.0, N));
 }
+// 큰 건물의 로비: 깊은 뒷벽(나무 살, 돌판, 흰 벽)에 승강기와 안내대, 그림이 이어지고 앞에 기둥과 화분, 긴 의자가 선다. u는 벽을 따라 잰 자리, a는 스스로 밝은 정도
+fn lobby_in(u: f32, y: f32, d: vec3<f32>, H: f32, seed: f32, fw: f32) -> vec4<f32> {
+    let e = max(fw, 0.004); let fine = 1.0 - smoothstep(0.03, 0.12, fw); let k0 = hash1(vec2(seed * 91.0, 4.0)); let dz = max(d.z, 1e-3); let D = 8.5; let warm = step(0.45, hash1(vec2(seed * 37.0, 9.0)));
+    let tz = D / dz; let tf = select(1e4, y / max(-d.y, 1e-4), d.y < 0.0); let tc = select(1e4, (H - y) / max(d.y, 1e-4), d.y > 0.0); let t = min(tz, min(tf, tc)); let h = vec3(u, y, 0.0) + d * t; var lum = 1.0;
+    // 뒷벽: 14 m마다 승강기 한 벌과 안내대 한 자리. 바닥에는 거울처럼 비친다
+    let by = select(y + d.y * tz, -(y + d.y * tz), y + d.y * tz < 0.0); let bx = u + d.x * tz; let s0 = floor(bx / 14.0); let x = bx - s0 * 14.0; let hs = hash2(vec2(s0, floor(seed * 97.0)));
+    let slat = band(bx / 0.16, 0.0, 0.32, e / 0.16) * fine; let pan = clamp(band(bx / 1.6, 0.0, 0.010, e / 1.6) + band(by / 1.2, 0.0, 0.012, e / 1.2), 0.0, 1.0);
+    var wall = select(select(vec3(0.70, 0.68, 0.64) * (1.0 - 0.25 * pan), vec3(0.42, 0.39, 0.35) * (0.86 + 0.25 * fbm(vec2(bx, by) * 0.7)) * (1.0 - 0.45 * pan), k0 > 0.34), mix(vec3(0.40, 0.25, 0.14), vec3(0.24, 0.17, 0.12), step(0.5, hs.y)) * (1.0 - 0.72 * slat) * (0.85 + 0.3 * hash1(vec2(floor(bx / 0.16), 3.0))), k0 > 0.67);
+    let lift = band(x / 1.75, 0.18, 0.82, e / 1.75) * step(x, 5.25); let gate = lift * stripe(by, 0.0, 2.25, e); wall = mix(wall, vec3(0.50, 0.50, 0.49) * (0.75 + 0.35 * by / 2.25) * (1.0 - 0.7 * band(x / 1.75, 0.495, 0.505, e / 1.75)), gate); wall = mix(wall, vec3(0.10), (band(x / 1.75, 0.13, 0.87, e / 1.75) * step(x, 5.25) * stripe(by, 0.0, 2.36, e) - gate) * fine);
+    lum += 6.0 * stripe(x - floor(x / 1.75) * 1.75, 0.10, 0.16, e) * stripe(by, 1.25, 1.33, e) * step(x, 5.25) * fine; let art = stripe(x, 7.4, 12.2, e) * stripe(by, 1.55, 2.75, e) * step(0.35, hs.x); let hue = pick(vec3(0.10, 0.18, 0.26), vec3(0.62, 0.42, 0.16), vec3(0.55, 0.52, 0.46), vec3(0.30, 0.09, 0.07), hs.y); wall = mix(wall, mix(hue, hue.brg, smoothstep(0.35, 0.65, fbm(vec2(bx, by) * 1.1 + hs * 40.0))), art); lum += 0.5 * art;
+    let desk = stripe(x, 8.0, 11.6, e) * stripe(by, 0.0, 1.08, e); wall = mix(wall, select(vec3(0.50, 0.47, 0.43), vec3(0.12, 0.115, 0.11), hs.y > 0.5) * (1.0 - 0.4 * step(1.02, by)), desk); lum += 2.2 * desk * stripe(by, 0.06, 0.12, e) * warm; lum += 0.45 * smoothstep(1.2, 0.0, H - by) * (1.0 - gate);
+    var c = wall;
+    if t == tf { let g = fract(h.xz / 1.2); let j = max(step(g.x, 0.012), step(g.y, 0.012)) * fine; let fr = 0.10 + 0.55 * pow(1.0 - clamp(-d.y / length(d), 0.0, 1.0), 4.0); c = mix(select(vec3(0.46, 0.44, 0.41), vec3(0.20, 0.195, 0.19), k0 < 0.34) * (0.88 + 0.2 * hash1(floor(h.xz / 1.2))) * (1.0 - 0.4 * j), wall * 1.1, fr); lum = mix(0.9, lum, fr); }
+    if t == tc { let g = abs(fract(h.xz / vec2(2.4, 2.1)) - 0.5) * vec2(2.4, 2.1); let spot = 1.0 - smoothstep(0.07, 0.07 + e * 2.0, length(g)); let cove = stripe(h.z, D - 0.9, D - 0.6, e * 2.0); c = vec3(0.66, 0.65, 0.63); lum = 0.62 + (4.0 * spot * fine + 0.12 * (1.0 - fine)) + 2.4 * cove; }
+    var o = vec4(c, lum * (1.0 - 0.22 * clamp(h.z / D, 0.0, 1.0)));
+    // 앞에 선 것: 기둥(5 m 안), 긴 의자(3 m), 화분(1.6 m)
+    let p5 = vec2(u, y) + d.xy * (5.0 / dz); if 5.0 / dz < t { let a = (fract(p5.x / 8.4 + hs.x * 0.0) - 0.5) * 8.4; let q = abs(a) / 0.42; if q < 1.0 && p5.y > 0.0 { o = vec4(vec3(0.62, 0.60, 0.57) * (0.55 + 0.45 * sqrt(1.0 - q * q)) * (1.0 - 0.3 * step(p5.y, 0.12)), 0.92); } }
+    let p3 = vec2(u, y) + d.xy * (3.0 / dz); if 3.0 / dz < t { let id = floor(p3.x / 5.6); let a = (fract(p3.x / 5.6) - 0.5) * 5.6; if hash1(vec2(id, seed * 31.0)) > 0.42 && abs(a) < 0.95 && p3.y > 0.0 { let back = step(p3.y, 0.80) * step(0.38, p3.y); let seat = step(p3.y, 0.42) * step(0.12, p3.y); let leg = step(p3.y, 0.12) * step(0.80, abs(a)) * step(abs(a), 0.86); if back + seat + leg > 0.0 { o = vec4(pick(vec3(0.10, 0.105, 0.115), vec3(0.32, 0.26, 0.20), vec3(0.14, 0.19, 0.18), vec3(0.34, 0.33, 0.31), hash1(vec2(id, 7.0))) * select(1.0, 0.75, back > 0.0) * (1.0 - 0.3 * step(abs(abs(a) - 0.32), 0.012)), 0.9); } } }
+    let p1 = vec2(u, y) + d.xy * (1.6 / dz); if 1.6 / dz < t { let id = floor(p1.x / 4.9); let a = (fract(p1.x / 4.9) - 0.5) * 4.9; let hh = hash2(vec2(id, floor(seed * 53.0))); if hh.x > 0.45 && p1.y > 0.0 {
+        let tall = 1.5 + 0.7 * hh.y; let pot = step(p1.y, 0.46) * step(abs(a), 0.17 + 0.05 * p1.y); let r_ = length(vec2(a / 0.52, (p1.y - tall * 0.68) / (tall * 0.36))); let lf = step(r_ + 0.75 * (vnoise(vec2(a * 9.0 + hh.x * 30.0, p1.y * 7.0)) - 0.35), 0.86) * step(0.30, vnoise(vec2(a * 21.0 + p1.y * 9.0, p1.y * 17.0 - a * 11.0) + hh * 9.0)); let stem = step(abs(a), 0.018) * step(p1.y, tall * 0.6);
+        if lf > 0.0 { o = vec4(vec3(0.075, 0.135, 0.045) * (0.6 + 0.9 * vnoise(vec2(a * 13.0, p1.y * 13.0))), 0.9); } else if pot > 0.0 { o = vec4(select(vec3(0.55, 0.53, 0.50), vec3(0.09), hh.y > 0.5), 0.9); } else if stem > 0.0 { o = vec4(vec3(0.14, 0.10, 0.06), 0.8); } } }
+    return o;
+}
 // 점포 안: 벽을 따라 늘어선 진열장과 물건, 가운데 진열대, 밝은 바닥
 fn shelves(rm: Room, size: vec2<f32>, cc: vec2<f32>, r: vec2<f32>, fw: f32) -> vec3<f32> {
     let h = rm.at; let y = h.y; if rm.face == 2 { if y > 1.0 { return rm.col; } let g = fract(h.xz / 0.6); return mix(vec3(0.56, 0.54, 0.50), vec3(0.62, 0.45, 0.28), step(0.5, r.x)) * (1.0 - 0.18 * max(step(g.x, 0.03), step(g.y, 0.03))); }
@@ -245,9 +268,21 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         s.glow = s.base * street_glow(w, 9.0) * 0.4;
         return shade(vin, front, weather(s, w, gp, N.y, 0.35, N));
     }
+    if part == 4 && !special { // 옥탑과 기계실: 건물마다 칠이 다르고 빗물 자국이 흐른다. 한쪽에 철문, 다른 쪽에 환기창
+        let pk = fract(seed * 53.7); var c = pick(vec3(0.47, 0.455, 0.42), vec3(0.335, 0.33, 0.315), vec3(0.42, 0.365, 0.285), vec3(0.40, 0.415, 0.40), pk); var rgh = 0.86; let du = dpdx(vec2(u, v)); let dv = dpdy(vec2(u, v));
+        if pk > 0.80 { let q = vec2(u, -v) * 0.55; c = vec3(0.30, 0.145, 0.10) * texg(6, q, du * vec2(1.0, -1.0) * 0.55, dv * vec2(1.0, -1.0) * 0.55) * 1.15; } else { c *= mix(vec3(1.0), texg(5, vec2(u, -v) * 0.35, du * vec2(1.0, -1.0) * 0.35, dv * vec2(1.0, -1.0) * 0.35), 0.6); }
+        let run = smoothstep(0.42, 0.78, fbm(vec2(u * 2.3 + seed * 40.0, v * 0.16))) * smoothstep(-0.6, 2.4, v); c *= grime * (1.0 - 0.42 * run) * (1.0 - 0.30 * smoothstep(0.45, 0.0, v)); var m = 0.0; var g = 0.0;
+        let a = seed * 78.5; let face = dot(N.xz, vec2(cos(a), sin(a))); if vert && L < 4.6 {
+            if face > 0.71 { let f = stripe(abs(u - 0.2), -1.0, 0.50, fu) * step(v, 2.06); let d = stripe(abs(u - 0.2), -1.0, 0.44, fu) * step(v, 2.0); c = mix(c, vec3(0.16), f * 0.8); c = mix(c, pick(vec3(0.33, 0.34, 0.34), vec3(0.17, 0.24, 0.30), vec3(0.26, 0.17, 0.12), vec3(0.45, 0.45, 0.43), s2) * (0.8 + 0.3 * vnoise(vec2(u, v) * 3.0)), d); rgh = mix(rgh, 0.45, d); m = 0.3 * d; }
+            else if face < -0.71 { let f = stripe(abs(u), -1.0, 0.52, fu) * stripe(v, 1.18, 1.92, fv); let d = stripe(abs(u), -1.0, 0.46, fu) * stripe(v, 1.24, 1.86, fv); c = mix(c, vec3(0.55), f); c = mix(c, vec3(0.045, 0.055, 0.062), d); rgh = mix(rgh, 0.12, d); g = d * step(0.62, s2); }
+        } else if vert { let lv = band(v / 0.16, 0.0, 0.5, fv / 0.16); let f = step(abs(fract(u / 3.4 + 0.5) - 0.5), 0.30) * stripe(v, 0.9, 2.5, fv) * step(0.35, s2); c = mix(c, vec3(0.30, 0.31, 0.31) * (0.55 + 0.6 * lv), f); rgh = mix(rgh, 0.5, f); }
+        s = surf(c, rgh, N); s.metal = m; s.glow = c * street_glow(w, 9.0) * 0.4 + vec3(1.0, 0.80, 0.55) * g * 30.0 * w.night; return shade(vin, front, weather(s, w, gp, N.y, 0.2, N));
+    }
     if part >= 5 { // 금속, 물탱크
-        var c = vec3(0.50, 0.52, 0.53);
-        if part == 6 { c = vec3(0.78, 0.60, 0.10); } if part == 7 { c = vec3(0.08, 0.24, 0.50); }
+        var c = mix(vec3(0.50, 0.52, 0.53), vec3(0.40, 0.41, 0.40), hash1(vec2(seed * 71.0, 2.0))); let run = smoothstep(0.45, 0.80, fbm(vec2(u * 2.1 + seed * 30.0, v * 0.22 + gp.x)));
+        if part == 5 && vert && L > 0.9 { let lv = band(v / 0.13, 0.0, 0.42, fv / 0.13); let seam = band(u / 0.92 + 0.5, 0.0, 0.02, fu / 0.92); c *= (0.60 + 0.50 * lv) * (1.0 - 0.5 * seam); } if part == 5 && L < 0.05 { c = vec3(0.045); }
+        c *= 1.0 - 0.30 * run; if part == 5 { c = mix(c, vec3(0.26, 0.13, 0.07), 0.55 * smoothstep(0.66, 0.84, fbm(vec2(u * 3.3 + gp.y, v * 0.9)))); }
+        if part >= 6 { let pale = 0.25 + 0.45 * hash1(vec2(seed * 33.0, 8.0)); c = mix(select(vec3(0.70, 0.47, 0.06), vec3(0.05, 0.19, 0.44), part == 7), vec3(0.62, 0.60, 0.52), 0.35 * pale + 0.25 * max(N.y, 0.0)) * (1.0 - 0.28 * run) * (0.82 + 0.30 * vnoise(vec2(u * 7.0 + gp.x, v * 2.0))); }
         s = surf(c * grime, 0.45, N); s.metal = select(0.0, 0.6, part == 5);
         return shade(vin, front, weather(s, w, gp, N.y, 0.0, N));
     }
@@ -397,8 +432,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if lod < 0.6 && seen > 0.0 {
         var rs = size; if store { rs = vec2(size.x, 2.9); } let rm = room(q, rs, d, select(select(4.2, 7.0, store || office), 11.0, mode >= 2), r, office || store || mode >= 2);
         inside_ = rm.col; il = rm.light;
-        if store { let o = store_in(q, d, rm, rs, cc, r, max(fu, fv), trade); inside_ = o.rgb; il *= o.a; }
-        if mode >= 2 { inside_ = mix(vec3(0.42, 0.38, 0.32), vec3(0.62, 0.60, 0.56), r.x) * select(1.0, 0.7, rm.face == 2); }
+        if store && trade != 14 { let o = store_in(q, d, rm, rs, cc, r, max(fu, fv), trade); inside_ = o.rgb; il *= o.a; }
+        if mode >= 2 || trade == 14 { let o = lobby_in(u + LL * 0.5, q.y + cell.y * size.y * select(0.0, 1.0, free.y), d, select(max(gfh - 0.35, 2.9), 2.9, store), seed, max(fu, fv)); inside_ = o.rgb; il = 0.80 * o.a; }
     }
     // 커튼·블라인드
     let curtain = select(select(0.42, 0.30, office), 0.0, mode > 0); let cy = q.y / size.y; let cover_ = step(r3, curtain * 1.6) * step(mix(0.15, 0.75, r.y), cy) * (1.0 - sp);

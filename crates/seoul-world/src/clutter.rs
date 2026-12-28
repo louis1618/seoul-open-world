@@ -4,7 +4,7 @@ use crate::{data::*, roads::*, util::*};
 /// 모형의 이름. tools/22_clutter.py가 지은 차례와 상관없이 이름으로 찾는다.
 pub const NAMES: &[&str] = &[
     "ac", "patio", "seats", "soju", "crates", "boxes", "bags", "bag", "chalk", "cctv", "meter", "util_a", "util_b", "lpg", "pots", "pot", "bed", "flowers", "banner0", "banner1", "banner2", "banner3", "cafeban", "towels", "truck", "broom",
-    "jerry", "set", "hose", "parcels",
+    "jerry", "set", "hose", "parcels", "basket0", "basket1", "bars", "stair0", "stair1", "visor",
 ];
 /// 놓인 물건 하나. out은 앞(모형의 +z)이 보는 쪽이다.
 #[derive(Clone, Copy, Debug)]

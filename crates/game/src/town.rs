@@ -133,7 +133,7 @@ pub fn rush(w: &seoul_world::World, e: Vec3, hour: f32, clim: &Climate) -> f32 {
         (-(Vec2::from(q) - Vec2::new(e.x, e.z)).length_squared() / (r * r)).exp()
     };
     let office = near(37.5230, 126.9255, 900.0).max(near(37.4990, 127.0290, 1100.0)).max(near(37.5665, 126.9820, 900.0)).max(near(37.5080, 127.0600, 700.0));
-    let night_out = near(37.5553, 126.9235, 850.0).max(near(37.5345, 126.9940, 600.0)).max(near(37.5445, 127.0560, 700.0)).max(near(37.4990, 127.0290, 800.0)).max(near(37.5636, 126.9850, 600.0));
+    let night_out = near(37.5553, 126.9235, 850.0).max(near(37.5345, 126.9940, 600.0)).max(near(37.5445, 127.0560, 700.0)).max(near(37.4990, 127.0290, 800.0)).max(near(37.5636, 126.9850, 600.0)).max(0.8 * near(37.5700, 126.9835, 650.0)).max(0.8 * near(37.5822, 127.0020, 450.0)).max(0.8 * near(37.5130, 127.1010, 600.0));
     let m = day * (0.62 + office * (0.75 * bump(hour, 8.4, 1.4) + 0.6 * bump(hour, 12.4, 1.2) + 0.5 * bump(hour, 18.4, 1.4)) * 1.6) + night_out * (bump(hour, 20.5, 3.2) * 1.5 + 0.5 * bump(hour, 15.0, 3.5));
     m * (1.0 - 0.35 * clim.now[2]) * (1.0 - 0.3 * clim.now[3]) * if clim.now[0] > 20.0 && clim.now[2] < 0.2 { 0.8 } else { 1.0 }
 }
@@ -154,7 +154,7 @@ fn live(time: Res<Time>, map: Res<Map>, roads: Res<Roads>, tiles: Res<Tiles>, co
     let flow = if !(5.5..23.5).contains(&h) { 0.42 } else if (7.0..9.5).contains(&h) || (17.0..20.0).contains(&h) { 1.0 } else { 0.78 };
     town.traffic.want = (380.0 * flow * low * town.amount) as usize;
     let foot = (1.0 - (agl - 25.0) / 60.0).clamp(0.0, 1.0);
-    town.crowd.want = (165.0 * foot * town.amount) as usize;
+    town.crowd.want = (210.0 * foot * town.amount) as usize;
     let mut block = vec![];
     match p.mode {
         Mode::Walk => block.push(Blocker { pos: p.walker.pos.as_vec3(), vel: p.walker.vel, radius: 0.5 }),

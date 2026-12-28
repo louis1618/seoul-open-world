@@ -4,7 +4,7 @@ use crate::{city::{code, pack, WALL}, data::*, hanok::K_HAN, mesh::*, util::*};
 const STONE: u8 = 18;
 /// 담 두께의 절반
 pub fn half(k: u8) -> f32 {
-    [0.42, 0.75, 0.22, 0.10, 0.24, 0.10][(k as usize).min(5)]
+    [0.42, 0.75, 0.22, 0.10, 0.24, 0.10, 0.10, 0.09, 0.11][(k as usize).min(8)]
 }
 
 pub fn build(w: &World, t: &TileData, detail: bool, m: &mut MeshBuf) {
@@ -12,7 +12,7 @@ pub fn build(w: &World, t: &TileData, detail: bool, m: &mut MeshBuf) {
     let n = |s: &str| w.looks.names.get(s).copied().unwrap_or(0);
     let styles = [n("fence_brick"), n("fence_block"), n("fence_noise")];
     let y0 = w.height(o[0] + 256.0, o[1] + 256.0).floor();
-    for f in &t.walls {
+    for f in t.walls.iter().filter(|f| detail || f.k < 6) {
         let l = len(sub(f.b, f.a));
         if l < 0.05 {
             continue;
@@ -37,6 +37,7 @@ pub fn build(w: &World, t: &TileData, detail: bool, m: &mut MeshBuf) {
             2 => (code(STONE, 0, 110 + seed, f.h, l), None),
             4 => (code(STONE, 0, 150, f.h, l), None),
             3 => (code(5, WALL, 90, f.h, 60.0), Some(styles[2])),
+            6..=8 => (code(5, WALL, 70 + seed * 3, f.h, 60.0), Some([styles[0], styles[1], n("fence_plain")][f.k as usize - 6])),
             _ => (code(5, WALL, 90 + seed, f.h, 60.0), Some(styles[((f.s - f.s % 60.0 + f.h * 10.0) as usize / 7 + f.a[0] as usize / 64) % 2])),
         };
         let from = m.pos.len();

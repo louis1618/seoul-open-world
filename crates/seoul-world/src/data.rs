@@ -137,6 +137,8 @@ pub struct Building {
     pub low: f32,
     /// 바닥에서 뜬 높이 (건물 일부가 위에 얹힌 경우).
     pub lift: f32,
+    /// 1층이 기둥만 남기고 트인 높이 (필로티). 0이면 막힌 건물
+    pub open: f32,
     pub label: u16,
     pub seed: u8,
     /// 월드 좌표가 아니라 타일 안의 좌표.
@@ -243,7 +245,7 @@ pub struct Point {
 /// 담장 한 토막. 타일 좌표.
 #[derive(Clone, Copy)]
 pub struct Fence {
-    /// 0 궁궐 담 1 성곽 2 옹벽 3 방음벽 4 기와 담 5 벽돌·콘크리트 담
+    /// 0 궁궐 담 1 성곽 2 옹벽 3 방음벽 4 기와 담 5 벽돌·콘크리트 담 6~8 집 담장(벽돌, 블록, 미장)
     pub k: u8,
     pub h: f32,
     pub a: V2,
@@ -253,6 +255,7 @@ pub struct Fence {
 }
 pub struct TileData {
     pub walls: Vec<Fence>,
+    pub homes: Vec<crate::yard::Home>,
     pub tx: i32,
     pub tz: i32,
     pub cover: Vec<u8>,
@@ -419,7 +422,7 @@ impl World {
                 let mut g: Vec<f32> = (0..pts.len()).flat_map(|i| { let (a, b) = (pts[i], pts[(i + 1) % pts.len()]); [a, [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]] }).map(|p| self.height(o[0] + p[0], o[1] + p[1])).collect();
                 g.sort_by(f32::total_cmp);
                 let base = g.get(g.len() * 7 / 10).copied().unwrap_or(low).clamp(low, low + 4.0) + 0.12;
-                Building { kind, floors, height: h as f32 / 16.0, base, low: low.min(base), lift: lift as f32 / 16.0, label, seed, pts, style: self.looks.pick(kind, seed), hero: false, shops: vec![], marks: vec![] }
+                Building { kind, floors, height: h as f32 / 16.0, base, low: low.min(base), lift: lift as f32 / 16.0, open: 0.0, label, seed, pts, style: self.looks.pick(kind, seed), hero: false, shops: vec![], marks: vec![] }
             })
             .collect();
         self.dress(tx, tz, &mut buildings);
@@ -468,12 +471,13 @@ impl World {
         // 길이 지나는 곳은 문으로 보고 비운다
         let road = |p: V2| cover[((p[1] * 0.5) as usize).min(COVER - 1) * COVER + ((p[0] * 0.5) as usize).min(COVER - 1)] & 32 != 0;
         let walls = self.walls.get(&(tx, tz)).map_or(vec![], |v| v.iter().filter(|f| !road(mul(add(f.a, f.b), 0.5)) && !road(f.a) && !road(f.b)).copied().collect());
-        let mut t = TileData { walls, tx, tz, cover, buildings, edges, sidewalks, waters, points, exits: vec![], stops: vec![] };
+        let mut t = TileData { walls, homes: vec![], tx, tz, cover, buildings, edges, sidewalks, waters, points, exits: vec![], stops: vec![] };
         crate::hero::patch(self, &mut t);
         crate::street::locate(self, &mut t);
         if let Some(b) = self.brook.as_ref().filter(|_| crate::brook::near(&t)) {
             b.patch(&mut t);
         }
+        crate::yard::plan(self, &mut t);
         Some(t)
     }
     /// 이름난 건물의 양식과 큰 글자, 건물마다 든 상호를 붙인다.

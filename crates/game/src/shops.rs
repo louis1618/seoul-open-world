@@ -62,7 +62,7 @@ pub struct Rooms(HashMap<(u8, usize), Vec<Handle<Mesh>>>);
 /// 거리 물건의 모형 (seoul_world::clutter::NAMES 차례)과 보이는 거리.
 #[derive(Resource)]
 pub struct Goods(Vec<(Handle<Mesh>, f32)>);
-const NAMES: [&str; 12] = ["mart", "cafe", "bakery", "diner", "wear", "drug", "office", "pub", "salon", "tech", "goods", "empty"];
+const NAMES: [&str; 14] = ["mart", "cafe", "bakery", "diner", "wear", "drug", "office", "pub", "salon", "tech", "goods", "empty", "-", "lobby"];
 /// 모형 묶음을 읽는다: 꼭짓점 하나가 20바이트다 (tools/21_shops.py, 22_clutter.py).
 fn read(meshes: &mut Assets<Mesh>, h: &serde_json::Value, b: &[u8], n: &str) -> Option<(Handle<Mesh>, f32)> {
     let q: Vec<usize> = h["parts"].get(n)?.as_array()?.iter().map(|x| x.as_u64().unwrap() as usize).collect();
@@ -178,7 +178,7 @@ pub fn open(
 }
 
 /// 한 번에 세우는 거리 물건의 수
-const HEAP: usize = 320;
+const HEAP: usize = 560;
 /// 가까운 거리 물건을 세우고 멀어진 것을 거둔다.
 pub fn strew(mut commands: Commands, eye: Res<Eye>, st: Res<Stream>, goods: Res<Goods>, mats: Res<Mats>, mut up: Local<HashMap<Key, Entity>>, mut last: Local<(DVec3, u64)>) {
     let stamp = st.slots.values().filter_map(|s| s.entity).fold(0u64, |a, b| a.wrapping_add(b.to_bits().wrapping_mul(0x9E37_79B9_7F4A_7C15)));

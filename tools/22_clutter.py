@@ -93,6 +93,55 @@ def towels(r):
 one("truck", "hand_truck"); one("broom", "plastic_broom"); one("jerry", "plastic_jerrycan"); one("set", "outdoor_table_chair_set_01"); one("hose", "garden_hose_wall_mounted_01")
 @make
 def parcels(r): g = Kit(); g.item("hand_truck", 0, -.12, 0); h = ITEMS("cardboard_box_01"); [g.item("cardboard_box_01", r.uniform(-.03, .03), .14, r.uniform(-6, 6), .06+h*.92*j, (.9, .92, .9)) for j in range(3)]; g.item("cardboard_box_01", .6, .1, 30, 0, .9); return g
+def basket(c):
+    """창밖 쇠 난간(화분 받침): 폭 1.75, 높이 .42, 깊이 .30. 벽은 z=0. 옆에 소용돌이 받침"""
+    def f(r):
+        g = Kit(); X, Y, Z = .875, .42, .30; T = lambda a, b, q=.008, n=4: g.tube(a, b, q, c, 0, n)
+        for y in (0, .21, Y): T((-X, y, Z), (X, y, Z), .010); [T((s*X, y, 0), (s*X, y, Z), .010) for s in (-1, 1)]
+        for z in (.05, .13, .21): T((-X, 0, z), (X, 0, z), .006)
+        for x in np.linspace(-X, X, 15): T((x, 0, Z), (x, Y, Z), .0065, 3)
+        for s in (-1, 1):
+            for z in (.10, .20): T((s*X, 0, z), (s*X, Y, z), .0065, 3)
+            a = np.linspace(0, 1.5*np.pi, 9); q = [(s*(X-.12), -.10-.09*np.sin(t), .02+.10*(1-np.cos(t))) for t in a]; [T(q[i], q[i+1], .007, 3) for i in range(8)]
+        if r.random() < 2:
+            for x in (-.55, -.10, .48): p = sh.plant(r, .42, (.34, .15, .09)); g.add(p, x, .15) if x != -.10 else None
+        return g
+    return f
+N["basket0"] = basket((.60, .59, .55)); N["basket1"] = basket((.055, .052, .050))
+@make
+def bars(r):
+    """1층 창의 방범창: 1.72 x 1.40, 벽에서 .07"""
+    g = Kit(); c = (.52, .525, .53); X, Y, Z = .86, 1.40, .07; [g.tube((-X, y, Z), (X, y, Z), .011, c, METAL, 4) for y in (0, .47, .93, Y)]; [g.tube((x, -.03, Z), (x, Y+.03, Z), .009, c, METAL, 5) for x in np.linspace(-X, X, 14)]
+    [g.tube((s*X, y, 0), (s*X, y, Z), .009, c, METAL, 4) for s in (-1, 1) for y in (0, Y)]; return g
+def stair(c, vis):
+    """집 옆구리의 바깥 계단: 벽은 z=0, 왼쪽 아래에서 오른쪽 위로 2.9 m. 끝에 참과 현관문, 문 위에 플라스틱 차양"""
+    def f(r):
+        g = Kit(); n = 16; rise, run, W = 2.9/n, .245, .92; x0 = -n*run/2-.35; con = np.array((.36, .35, .325)); T = lambda a, b, q=.017, m=5: g.tube(a, b, q, c, 0, m)
+        for i in range(n):
+            x, y = x0+i*run, (i+1)*rise; g.box(x, x+run+.02, max(y-rise-.16, -.9), y, .02, W, tint=con*r.uniform(.94, 1.04)); g.box(x-.012, x+.03, y-.022, y+.004, .02, W, tint=con*.62)
+        xe = x0+n*run; L = 1.25; g.box(xe, xe+L, 2.72, 2.90, .02, W+.05, tint=con); g.box(xe+L-.18, xe+L-.02, -.9, 2.72, W-.16, W, tint=con*.95)   # 참과 받침 기둥
+        g.quad((x0, -.9, W-.005), (x0+run*3, -.9, W-.005), (x0+run*3, 3*rise-.02, W-.005), (x0, .06, W-.005), tint=con*.9)
+        for z in (W-.05,):
+            P = [(x0+.05, rise+.88, z), (xe+.04, 2.9+.92, z), (xe+L-.05, 2.9+.92, z)]; Q = [(p[0], p[1]-.40, p[2]) for p in P]; [T(P[i], P[i+1], .020) for i in (0, 1)]; [T(Q[i], Q[i+1], .012, 4) for i in (0, 1)]
+            for i in range(n+1): x = x0+.05+i*run if i < n else xe+.04; y = min(i+1, n)*rise; T((x, y, z), (x, y+.90, z), .010 if i % 4 else .018, 4)
+            for x in np.linspace(xe+.16, xe+L-.05, 9): T((x, 2.9, z), (x, 3.82, z), .010, 4)
+        for z in np.linspace(.12, W-.05, 7): T((xe+L-.05, 2.9, z), (xe+L-.05, 3.82, z), .010, 4)
+        T((xe+L-.05, 3.82, .02), (xe+L-.05, 3.82, W-.05), .020)
+        d = xe+.62; g.box(d-.52, d+.52, 2.90, 5.02, 0, .05, tint=(.30, .30, .29)); g.box(d-.45, d+.45, 2.92, 4.95, .05, .075, tint=vis[1], k=GLOSS); [g.box(d-.33, d+.33, y, y+.62, .075, .088, tint=np.array(vis[1])*1.25, k=GLOSS) for y in (3.10, 4.05)]; g.box(d+.30, d+.40, 3.86, 3.92, .075, .14, tint=(.6, .58, .5), k=METAL)
+        a = np.linspace(0, 1.25, 7); q = [(.02+.95*np.sin(t), 5.42-.55*(1-np.cos(t))) for t in a]
+        for i in range(6): A, B = q[i], q[i+1]; g.quad((d-.80, B[1], B[0]), (d+.80, B[1], B[0]), (d+.80, A[1], A[0]), (d-.80, A[1], A[0]), tint=vis[0], k=GLOSS); g.quad((d+.80, B[1]-.004, B[0]), (d-.80, B[1]-.004, B[0]), (d-.80, A[1]-.004, A[0]), (d+.80, A[1]-.004, A[0]), tint=np.array(vis[0])*.7, k=GLOSS)
+        for x in (d-.80, d, d+.80): [T((x, q[i][1]-.012, q[i][0]), (x, q[i+1][1]-.012, q[i+1][0]), .011, 4) for i in range(6)]; T((x, 4.90, .03), (x, q[4][1]-.012, q[4][0]), .010, 4)
+        return g
+    return f
+N["stair0"] = stair((.55, .55, .53), ((.30, .40, .42), (.115, .060, .040))); N["stair1"] = stair((.040, .085, .062), ((.095, .22, .155), (.17, .18, .19)))
+@make
+def visor(r):
+    """가게 옆문과 창 위의 천막 차양: 폭 1.9, 내밈 .85"""
+    g = Kit(); W, D = .95, .85; c = [(.62, .60, .55), (.075, .20, .125)]; n = 10
+    for i in range(n):
+        a, b_ = -W+2*W*i/n, -W+2*W*(i+1)/n; t = c[i % 2]; g.quad((a, 0, D), (b_, 0, D), (b_, .46, .02), (a, .46, .02), sh.CLOTH, t); g.quad((b_, -.006, D), (a, -.006, D), (a, .454, .02), (b_, .454, .02), sh.CLOTH, np.array(t)*.55); g.quad((a, -.17, D+.003), (b_, -.17, D+.003), (b_, 0, D), (a, 0, D), sh.CLOTH, t); g.quad((b_, -.17, D-.002), (a, -.17, D-.002), (a, 0, D-.004), (b_, 0, D-.004), sh.CLOTH, np.array(t)*.6)
+    for s in (-1, 1): g.tube((s*W, 0, D), (s*W, .46, .02), .011, (.5, .5, .5), METAL, 5); g.tube((s*W, 0, D), (s*W, -.10, .02), .010, (.5, .5, .5), METAL, 5)
+    return g
 def bake(g, flat=False):
     P = np.concatenate(g.P); U = np.concatenate(g.U); L = np.concatenate(g.L); C = np.concatenate(g.C); K = np.concatenate(g.K); S = np.concatenate(g.S); n = np.cross(P[:, 1]-P[:, 0], P[:, 2]-P[:, 0]); a = np.linalg.norm(n, axis=1); ok = a > 1e-9; P, U, L, C, K, S, n, a = [q[ok] for q in (P, U, L, C, K, S, n, a)]; fn = n/a[:, None]
     q = np.round(P.reshape(-1, 3), 4); u, inv = np.unique(q, axis=0, return_inverse=True); inv = inv.reshape(-1); sm = np.repeat(S == 1, 3); fv = np.repeat(fn, 3, 0); w = np.repeat(a, 3); o = np.argsort(inv, kind="stable"); st = np.r_[0, np.flatnonzero(np.diff(inv[o]))+1, len(o)]; N_ = fv.copy()

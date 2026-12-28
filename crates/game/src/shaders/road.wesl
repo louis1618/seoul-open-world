@@ -27,7 +27,15 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         if id == 5 { c = mix(vec3(0.70, 0.71, 0.70), vec3(0.42, 0.46, 0.46), step(y, 1.1)); c *= 0.75 + 0.25 * fbm(vec2(x, y)); }
         if id == 6 { c = vec3(0.22, 0.22, 0.225); }
         if id == 7 { c = vec3(0.56, 0.555, 0.54) * (0.85 + 0.2 * band(x, 0.0, 0.02, fx)); }
-        var s = surf(c, 0.85, N);
+        var rgh = 0.85; var mtl = 0.0;
+        if id == 8 { // 칠한 강철 옆판: 2 m마다 세운 덧판, 이음, 흘러내린 녹물
+            let pal = array<vec3<f32>, 4>(vec3(0.520, 0.530, 0.525), vec3(0.395, 0.470, 0.320), vec3(0.430, 0.095, 0.055), vec3(0.150, 0.265, 0.420)); let rib = band(x / 2.0, 0.0, 0.045, fx / 2.0); let shd = band(x / 2.0 - 0.045, 0.0, 0.06, fx / 2.0); let seam = band(x / 12.0, 0.0, 0.004, fx / 12.0);
+            c = pal[clamp(i32(lanes), 0, 3)] * (0.80 + 0.30 * fbm(vec2(x * 0.12, y * 0.6 + 3.0))) * (1.0 + 0.16 * rib) * (1.0 - 0.30 * shd) * (1.0 - 0.4 * seam); let run = smoothstep(0.58, 0.82, fbm(vec2(x * 1.7, wp.y * 0.16))) * smoothstep(2.3, 0.4, y); c = mix(c, vec3(0.20, 0.125, 0.075), run * 0.45); c *= 1.0 - 0.35 * smoothstep(1.7, 2.15, y); rgh = 0.52;
+        }
+        if id == 9 { c = vec3(0.46, 0.47, 0.475) * (0.85 + 0.25 * vnoise(vec2(x, wp.y) * 3.0)); rgh = 0.42; mtl = 0.55; }
+        if id == 10 { // 물에 선 교각: 거푸집 줄, 물때 띠
+            let form = band(y / 1.2, 0.0, 0.012, fy / 1.2); c = vec3(0.47, 0.455, 0.42) * mix(vec3(1.0), tex(5, vec2(x, y) * 0.22), 0.6) * (0.78 + 0.34 * fbm(vec2(x * 0.5, y * 0.22))) * (1.0 - 0.3 * form); let tide = smoothstep(1.5, 0.2, y + 0.7 * (vnoise(vec2(x * 1.3, 2.0)) - 0.5)); c = mix(c, vec3(0.105, 0.110, 0.080), tide * 0.72); rgh = mix(0.88, 0.55, tide); let strk = smoothstep(0.55, 0.8, fbm(vec2(x * 1.9, y * 0.10 + 5.0))); c *= 1.0 - 0.32 * strk; }
+        var s = surf(c, rgh, N); s.metal = mtl;
         if id == 5 || id == 6 { // 터널 안은 늘 켜져 있다
             s.glow = c * SODIUM * mix(9.0, 60.0, 1.0 - w.night) * (0.65 + 0.35 * cos(x * 0.52)); s.occ = 0.25;
             return shade(vin, front, s);
@@ -48,18 +56,30 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             return shade(vin, front, weather(s, w, gp, N.y, 0.0, N));
         }
         let f = pave(gp, vec2(0.6, 0.3)); var s = surf(f.c, f.rough, ground_normal(N, f.n, 1.0)); s.glow = f.c * street_glow(w, 0.0) * 1.2;
-        return shade(vin, front, weather(s, w, gp, N.y, 0.0, N));
+        return shade(vin, front, slush(s, weather(s, w, gp, N.y, 0.0, N), w, gp, 0.52));
     }
     // --- 아스팔트 ---
     let t = gp * 0.33; let b = bump(0, t);
     let old = fbm(gp * 0.045); let big = m <= 4 || m == 11;
     // 볕에 바랜 아스팔트: 사진 속 큰길은 검정보다 옅은 잿빛에 가깝다
     var c = vec3(0.136, 0.137, 0.138) * mix(vec3(1.0), mix(tex(0, t), tex(15, gp * 0.21), 0.35), 0.8) * (0.74 + 0.52 * old);
+    if m == 9 && half > 8.0 { // 잠수교: 차도와 붉은 자전거길
+        var cj = c; let redw = stripe(x, 6.0, 9.0, fx); cj = mix(cj, vec3(0.30, 0.105, 0.075) * (0.8 + 0.35 * old), redw); cj = mix(cj, vec3(0.62, 0.44, 0.06), stripe(abs(x), 0.06, 0.18, fx)); cj = mix(cj, vec3(0.70), max(stripe(x, 5.72, 5.86, fx), stripe(abs(x + 5.8), -0.07, 0.07, fx)));
+        var sj = surf(cj, 0.86, ground_normal(N, b.xy * 0.5 * near, 1.0)); sj.glow = cj * street_glow(w, 0.0) * 1.2; return shade(vin, front, slush(sj, weather(sj, w, gp, N.y, 0.1, N), w, gp, 0.3));
+    }
+    if m == 9 && lanes > 13.5 { // 경의선숲길: 콘크리트 판, 잔돌 띠, 바닥에 박힌 옛 철길
+        let slab_ = vec2(select(x - 1.35, x + 0.95, x < 1.35) , y) / vec2(2.3, 2.6); let es = vec2(fx / 2.3, fy / 2.6); let jn = max(band(slab_.x, 0.0, 0.007, es.x), band(slab_.y, 0.0, 0.007, es.y)); let sh = hash1(floor(slab_)); let stain = fbm(gp * 0.45);
+        var cg = vec3(0.270, 0.258, 0.236) * mix(vec3(1.0), tex(5, gp * 0.42), 0.7) * (0.86 + 0.20 * sh) * (0.66 + 0.56 * stain) * (1.0 - 0.6 * jn); var rg = 0.84; var ng = bump(5, gp * 0.42).xy * 0.5 * near; var mg = 0.0;
+        let cob = stripe(x, -2.52, -1.62, fx); if cob > 0.0 { let row = floor(y / 0.105); let cq = vec2(x / 0.112 + 0.5 * (row - 2.0 * floor(row * 0.5)), y / 0.105); let cf = abs(fract(cq) - 0.5); let ch = hash2(floor(cq)); let gap_ = smoothstep(0.38, 0.47, max(cf.x, cf.y)); let far_ = smoothstep(0.03, 0.09, fx); let cc = mix(vec3(0.105, 0.108, 0.115) * (0.55 + 0.95 * ch.x), vec3(0.105, 0.108, 0.112), far_) * (1.0 - 0.70 * gap_ * (1.0 - far_)); let gs = smoothstep(0.5, 0.8, vnoise(gp * 2.3)) * gap_ * (1.0 - far_); cg = mix(cg, mix(cc, vec3(0.07, 0.095, 0.035), gs), cob); rg = mix(rg, 0.62, cob); ng = mix(ng, (ch - 0.5) * 0.45 * (1.0 - far_), cob); }
+        for (var i = 0; i < 2; i++) { let rx = x - select(-2.58, -1.145, i == 1); let gr = stripe(abs(rx), -1.0, 0.085, fx); let hd = stripe(rx, -0.034, 0.034, fx); cg = mix(cg, vec3(0.040, 0.034, 0.030), gr); let rust = fbm(vec2(y * 1.4, x * 9.0) + 3.0); cg = mix(cg, mix(vec3(0.135, 0.070, 0.040), vec3(0.28, 0.27, 0.26), smoothstep(0.35, 0.7, rust)), hd); rg = mix(rg, 0.46, hd); mg = max(mg, hd * 0.6); }
+        let rimg = stripe(half - abs(x), -0.1, 0.10, fx); cg = mix(cg, vec3(0.17, 0.165, 0.155), rimg);
+        var sg = surf(cg, rg, ground_normal(N, ng, 1.0)); sg.metal = mg; sg.glow = cg * street_glow(w, 0.0) * 1.2; return shade(vin, front, slush(sg, weather(sg, w, gp, N.y, 0.14 * smoothstep(-1.0, 1.0, x), N), w, gp, 0.5 * smoothstep(0.1, 0.8, half - abs(x))));
+    }
     if m == 9 || (fl & 64u) != 0u { // 걷는 길: 두 가지 색 블록을 띠로 깐다
         let e9 = half - abs(x); let f = pave(vec2(y, x), vec2(0.6, 0.3)); let edge = stripe(e9, 0.28, 0.58, fx) + band(y / 9.0, 0.0, 0.034, fy / 9.0) * step(0.58, e9); let curb = stripe(e9, -0.1, 0.16, fx);
         let c9 = mix(f.c * mix(vec3(1.0), vec3(0.50, 0.50, 0.51), clamp(edge, 0.0, 1.0)), vec3(0.40, 0.392, 0.375) * (0.8 + 0.3 * fbm(gp * 0.7)), curb);
         var s9 = surf(c9, f.rough, ground_normal(N, f.n, 1.0)); s9.glow = c9 * street_glow(w, 0.0) * 1.3;
-        return shade(vin, front, weather(s9, w, gp, N.y, 0.0, N));
+        return shade(vin, front, slush(s9, weather(s9, w, gp, N.y, 0.0, N), w, gp, 0.52 * smoothstep(0.1, 0.8, half - abs(x))));
     }
     if m == 6 || m == 7 { c = vec3(0.180, 0.176, 0.168) * mix(vec3(1.0), mix(tex(0, t), tex(15, gp * 0.21), 0.5), 0.85) * (0.7 + 0.6 * old); }
     // 바퀴 자국과 땜질
@@ -154,7 +174,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let snowhide = 1.0 - w.snow * 0.85;
     s.base = mix(s.base, vec3(0.62, 0.62, 0.60), white * wear * snowhide);
     s.base = mix(s.base, vec3(0.62, 0.38, 0.045), yellow * wear * snowhide);
-    s.base = mix(s.base, vec3(0.09, 0.42, 0.62), blue * wear * snowhide);
+    s.base = mix(s.base, vec3(0.045, 0.215, 0.43), blue * wear * snowhide);
     s.rough = mix(s.rough, 0.6, max(white, yellow));
     // 가로등 빛 웅덩이: 등 간격 32 m, 두 방향 길은 좌우로 번갈아 선다
     if w.lamps > 0.0 && m >= 1 && m <= 5 {
@@ -184,5 +204,9 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         s.glow += s.base * vec3(1.0, 0.92, 0.8) * stripe(off, 2.0, 16.0, fy) * on * 26.0 * w.lamps * (1.0 - away);
     }
     let rut = select(0.0, smoothstep(0.16, 0.0, abs(abs(fract(lx) - 0.5) - 0.25)), big);
-    return shade(vin, front, weather(s, w, gp, N.y * select(1.0, 0.72, big && w.snow > 0.0 && rut > 0.2), rut * 0.6, N));
+    let out_ = weather(s, w, gp, N.y, rut * 0.6, N);
+    if w.snow > 0.02 { // 큰길은 바퀴가 지나간 두 줄이, 골목은 한 쌍의 자국이 먼저 녹는다
+        let track = 1.0 - smoothstep(0.10, 0.26, abs(abs(x) - 0.85)); let side = smoothstep(0.2, 1.6, half - abs(x));
+        return shade(vin, front, slush(s, out_, w, gp, select(0.22 + 0.50 * track, 0.52 + 0.42 * rut, big) * side)); }
+    return shade(vin, front, out_);
 }

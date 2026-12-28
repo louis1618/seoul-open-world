@@ -31,7 +31,7 @@ pub fn patch(w: &World, t: &mut TileData) {
                 }
             }
         }
-        t.buildings.push(Building { kind: 5, floors: (e.h / 4.1) as u8, height: e.h, base, low: base - 0.5, lift: e.lift, label: 0, seed: 90, pts, style: e.s, hero: true, shops: vec![], marks });
+        t.buildings.push(Building { kind: 5, floors: (e.h / 4.1) as u8, height: e.h, base, low: base - 0.5, lift: e.lift, open: 0.0, label: 0, seed: 90, pts, style: e.s, hero: true, shops: vec![], marks });
     }
     // 종로타워: 유리 몸통, 금속 원기둥 셋, 꼭대기의 열린 고리
     if let Some(p) = here(t, 5223.0, -5022.0) {
@@ -258,6 +258,6 @@ pub fn scene(c: &Ctx, m: &mut PropMesh) {
         let y = c.y(p) + y;
         let v = |a: f32, b: f32, o: f32| [p[0] + r[0] * a * w * 0.5 + out[0] * o, y + b * h, p[1] + r[1] * a * w * 0.5 + out[1] * o];
         m.block2([p[0] + out[0] * 0.25, y - 0.4, p[1] + out[1] * 0.25], r, w * 0.5 + 0.4, 0.3, h + 0.8, [0.03, 0.03, 0.032, 0.4], [0.03, 0.03, 0.032, 0.4], true);
-        m.glow.quad([v(-1.0, 0.0, 0.58), v(1.0, 0.0, 0.58), v(1.0, 1.0, 0.58), v(-1.0, 1.0, 0.58)], [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]], [1.0, 1.0, 0.5, 1.0]);
+        m.glow.quad([v(-1.0, 0.0, 0.58), v(1.0, 0.0, 0.58), v(1.0, 1.0, 0.58), v(-1.0, 1.0, 0.58)], [[0.0, h], [w, h], [w, 0.0], [0.0, 0.0]], [1.0, 1.0, 0.5, 1.0]);
     }
 }

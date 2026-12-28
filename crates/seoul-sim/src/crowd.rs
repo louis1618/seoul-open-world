@@ -202,8 +202,13 @@ impl Crowd {
             if b < a {
                 continue;
             }
-            let s = rng.range(a, b);
-            let fwd = rng.chance(0.5);
+            // 사람은 횡단보도가 있는 길 끝에 모인다: 셋 중 하나는 가까운 네거리로 가는 길이다
+            let (s, fwd) = if e.k <= 4 && rng.chance(0.38) {
+                let u = rng.f() * rng.f() * (b - a).min(60.0);
+                if rng.chance(0.5) { (a + u, false) } else { (b - u, true) }
+            } else {
+                (rng.range(a, b), rng.chance(0.5))
+            };
             let side = if rng.chance(0.5) { 1.0 } else { -1.0 };
             let lat = side * (outside(e) + rng.f() * if e.k == 9 { e.half * 0.7 } else if e.k == 6 { 0.3 } else { 1.3 });
             if no_walk(e, fwd, lat) {

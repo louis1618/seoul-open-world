@@ -25,7 +25,18 @@ for e in E:
         last = q == len(s)-1; nb = e["b"] if last else len(nodes)
         if not last: nodes.append([float(e["x"][q]), float(e["z"][q])])
         E2.append({**e, "a": pa, "b": nb, **{k: e[k][p:q+1] for k in ("x", "z", "y", "tun", "br")}}); pa = nb
-E = [e for e in E2 if inb(e["x"][len(e["x"])//2], e["z"][len(e["z"])//2])]; nodes = np.array(nodes)
+E = [e for e in E2 if inb(e["x"][len(e["x"])//2], e["z"][len(e["z"])//2])]
+# --- 경의선숲길: 띠 공원 가운데로 난 산책로 (n=14가 표시: road.wesl이 콘크리트 판, 잔돌 띠, 바닥에 박힌 철길을 그린다) ---
+import greenway
+ga_, gg_ = load("land_use", "class='park'", KO); gg_ = np.array([g for g, n in zip(gg_, ga_["nm"]) if n and re.search(r"경의선\s*숲길|경의선 선형", n)], object); near_ = [e for e in E if e["k"] <= 7 and not e["tun"].any()]
+for c_ in greenway.lines(gg_, np.array([shapely.linestrings(np.column_stack([e["x"], e["z"]])) for e in near_], object), np.array([e["w"]/2 for e in near_])):
+    i_ = len(nodes); nodes += [[float(v) for v in c_[0]], [float(v) for v in c_[-1]]]; f_ = np.zeros(len(c_), bool)
+    E.append(dict(k=9, a=i_, b=i_+1, x=c_[:, 0].astype("f4"), z=c_[:, 1].astype("f4"), y=np.full(len(c_), np.nan, "f4"), ow=0, nl=0, link=False, nm="경의선숲길", sub="greenway", idx=np.zeros(len(c_), int), n=14, w=6.0, tun=f_, br=f_.copy()))
+# 잠수교: 반포대교 아래층. 19_landmarks.banpo()의 아랫갑판 높이와 폭에 맞춘다
+for e in E:
+    if e["nm"] == "잠수교" and e["k"] == 9 and e["br"].any() and len(e["x"]) > 20:
+        s_ = (e["x"]-6356.9)*.3576+(e["z"]-1189.6)*.9339; e["y"] = (5.03+4.2*np.exp(-((s_+20)/62)**4)).astype("f4"); e["w"] = 18.4
+log("숲길", sum(e["sub"] == "greenway" for e in E)); nodes = np.array(nodes)
 # --- 재현하지 않는 곳: 군사 시설과 이름난 보안 시설. 건물도 안쪽 길도 그리지 않고 둘레와 같은 땅으로 둔다 ---
 la, lg = load("land_use", "true", f"class,{KO}"); lcls = np.array(la["class"], object)
 lg = shapely.make_valid(lg); mil = lg[np.isin(lcls, ["military", "base", "barracks", "range", "training_area"])]
@@ -224,18 +235,21 @@ qw = np.array([E[i]["w"]/2+.45 if E[i]["k"] <= 5 else 1.7 for i in Q_])
 QB = shapely.buffer(np.array(QG_, object), qw, quad_segs=2); QT = shapely.STRtree(QB)
 RP = np.array([shapely.polygons(c[0]) for c in rec]); RP = shapely.make_valid(RP); hits = {}
 for a_, b_ in zip(*QT.query(RP, predicate="intersects")): hits.setdefault(int(a_), []).append(int(b_))
-out_, cuts = [], [0, 0, 0]
+out_, cuts = [], [0, 0, 0]; nthru = 0
 for i, c in enumerate(rec):
-    js = []
+    js = []; thru = False
     for j in hits.get(i, []):
         e = E[Q_[j]]; x0, z0 = c[0][:, 0].mean(), c[0][:, 1].mean(); k = np.hypot(e["x"]-x0, e["z"]-z0).argmin(); g = float(samp(H, [x0], [z0])[0]); y = float(e["y"][k]) if np.isfinite(e["y"][k]) else g
         if y-.8 > g+c[3] or y+4.2 < g+c[4]: continue
         # 진입로는 건물로 들어가는 길이 많다: 모서리만 스칠 때만 다듬는다
         if e["k"] == 7 and RP[i].intersection(QB[j]).area > RP[i].area*.15: continue
         js.append(j)
+        # 큰 건물을 꿰뚫고 지나가는 길: 넓이로는 얼마 안 되어도 막히면 안 된다
+        thru |= QG_[j].intersection(RP[i]).length > 1.5 and all(shapely.distance(shapely.get_point(QG_[j], q), RP[i]) > 0 or shapely.distance(shapely.get_point(QG_[j], q), RP[i].boundary) < 2.5 for q in (0, -1))
     if not js: out_.append(c); continue
     left = shapely.make_valid(RP[i].difference(shapely.union_all(QB[js]))); a0, a1 = RP[i].area, left.area
-    if a1 > a0*.985: out_.append(c); continue
+    if a1 > a0*.985 and not thru: out_.append(c); continue
+    nthru += a1 > a0*.985
     if a1 < a0*.35:
         if c[3] > 14: out_.append((*c[:4], 5.2, *c[5:])); cuts[1] += 1
         else: cuts[2] += 1
@@ -244,7 +258,7 @@ for i, c in enumerate(rec):
     for q in shapely.get_parts(left):
         if q.geom_type == "Polygon" and q.area > max(12, a0*.06):
             for ring_ in rings(shapely.Polygon(q.exterior).buffer(-.05)): out_.append((ring_, *c[1:]))
-rec = out_; log("road conflicts: 자름/들어올림/뺌", cuts)
+rec = out_; log("road conflicts: 자름/들어올림/뺌", cuts, "꿰뚫린 큰 건물", nthru)
 bt = np.array([[c[0][:, 0].mean(), c[0][:, 1].mean()] for c in rec]); bti = np.floor(bt/TILE).astype(int)
 log("records", len(rec), np.bincount([c[1] for c in rec]))
 BPOLY = np.array([shapely.polygons(c[0]) for c in rec]); BT = shapely.STRtree(BPOLY)
@@ -273,7 +287,22 @@ GND = [i for i, e in enumerate(E) if e["k"] <= 10 and e["k"] != 9 or e["k"] == 9
 eg = np.array([ln(e) for e in E], object); up = np.array([np.isfinite(e["y"]).mean() > 0.5 or e["tun"].any() for e in E]); ew = np.array([e["w"] for e in E]); ek = np.array([e["k"] for e in E])
 RB = shapely.buffer(eg, ew/2, quad_segs=3, cap_style="round"); RT = shapely.STRtree(RB)
 rwp = np.array([shapely.linestrings([q["a"], q["b"]]).buffer(q["w"]/2+4, cap_style="flat") for q in RW])
-wpoly, wlev, wflat = pickle.load(open(OUT+"water.pkl", "rb")); wpoly = np.array([p.difference(RWC) if p.intersects(RWC) else p for p in wpoly], object); WT = shapely.STRtree(wpoly)
+wpoly, wlev, wflat = pickle.load(open(OUT+"water.pkl", "rb")); wpoly = np.array([p.difference(RWC) if p.intersects(RWC) else p for p in wpoly], object)
+# 잠실수중보: 물높이가 바뀌는 선을 지도에 그려진 보의 자리(잠실대교 바로 아래)로 옮긴다
+_a, _d = np.array([14645.0, -30.0]), np.array([0.5261, 0.8504]); _n = np.array([-_d[1], _d[0]])
+_ds = shapely.polygons([_a-_d*420, _a+_d*1050, _a+_d*1050+_n*620, _a-_d*420+_n*620]); _hi = [i for i, l in enumerate(wlev) if abs(l-3.55) < 0.06 and wpoly[i].area > 1e7 and wpoly[i].intersects(_ds)]; _lo = [i for i, l in enumerate(wlev) if l < 1.6 and wpoly[i].area > 1e7 and wpoly[i].intersects(_ds)]
+if len(_hi) == 1 and len(_lo) == 1:
+    cut = wpoly[_hi[0]].intersection(_ds); wpoly[_lo[0]] = shapely.union_all([wpoly[_lo[0]], cut.buffer(0.05)]); wpoly[_hi[0]] = wpoly[_hi[0]].difference(_ds); log("수중보 아래로 옮긴 물", round(cut.area))
+else: log("수중보 자리를 찾지 못함", _hi, _lo)
+WT = shapely.STRtree(wpoly)
+# --- 지도에 빠진 집: 빈 블록을 둘레와 같은 집으로 메운다 (infill.py) ---
+import infill
+from looks import CLEAR as LCLEAR
+sa_, sg_ = load("place", "confidence > 0.35", "id"); sc_ = shapely.get_coordinates(sg_)
+HERO = [(4850.0, -5100.0, 640.0)]   # 사진과 맞춰 둔 광화문~종각
+NEW = infill.run(rec, E, up, SG, SV, wpoly, np.r_[lg, mil], np.r_[lcls, ["military"]*len(mil)].astype(object), sc_, list(LCLEAR)+HERO, lambda x, z: samp(H, x, z), TILE, (TX0, TX1, TZ0, TZ1), log)
+rec += NEW; bt = np.array([[c[0][:, 0].mean(), c[0][:, 1].mean()] for c in rec]); bti = np.floor(bt/TILE).astype(int); BPOLY = np.array([shapely.polygons(c[0]) for c in rec]); BT = shapely.STRtree(BPOLY); NTR = shapely.STRtree(BPOLY[len(rec)-len(NEW):]) if NEW else None
+log("메운 집", len(NEW), np.bincount([c[1] for c in NEW], minlength=3) if NEW else "")
 print("활주로와 만나는 지상 도로:", [(E[i]["k"], E[i]["nm"], round(shapely.length(shapely.intersection(eg[i], RWC)))) for i in RT.query(RWC, predicate="intersects") if E[i]["k"] != 10 and not up[i]][:40])
 # 땅 이름은 동네 이름만 남긴다 (통·반, 광장, 쉼터는 지도를 어지럽힌다)
 def tidy(p):
@@ -304,6 +333,8 @@ for q in range(len(pc)):
     if t in (1, 2, 9) and dn[q] < 60: par = min(int(e["w"]), 255)
     pts.append((int(t), x, z, int(round(an/(2*np.pi)*256)) % 256, par))
 oa, og = load("land", "class='tree'", "class"); oc = shapely.get_coordinates(shapely.centroid(og)); pts += [(5, x, z, 0, 0) for x, z in oc if inb(x, z) and not RWC.contains(shapely.points(x, z))]
+if NTR is not None:   # 새로 메운 집 안에 든 나무와 기둥은 뺀다
+    hit = set(int(i) for i in NTR.query(shapely.points([p[1] for p in pts], [p[2] for p in pts]), predicate="dwithin", distance=0.6)[0]); pts = [p for i, p in enumerate(pts) if i not in hit]
 pti = np.array([[int(np.floor(p[1]/TILE)), int(np.floor(p[2]/TILE))] for p in pts])
 log("prepared", len(SH), "shapes", len(pts), "points", len(names), "names")
 def group(ti):

@@ -29,10 +29,18 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let gust = select(0.55 + 0.9 * fbm(p * 0.009 + t * 0.01), 1.0 / g, brook); var N = normalize(vec3(-n.x * g * gust, 1.0, -n.y * g * gust));
     // 멀리서는 이쪽으로 기운 물결면이 더 많이 보인다: 물가의 하늘이 아니라 조금 높은 하늘이 비친다
     if !brook { let tilt = 0.230 * g * gust * smoothstep(0.01, 0.35, fw) * (1.0 - smoothstep(0.10, 0.45, V.y / dist)); N = normalize(N + vec3(V.x, 0.0, V.z) / dist * tilt); }
-    let murk = fbm(p * 0.004); var c = mix(vec3(0.022, 0.043, 0.042), vec3(0.038, 0.060, 0.052), murk);
+    let murk = fbm(p * 0.004); var c = mix(vec3(0.030, 0.058, 0.054), vec3(0.050, 0.079, 0.066), murk);
     if brook { let bed = fbm(p * vec2(0.55, 1.1) + n * 0.5); c = mix(vec3(0.012, 0.016, 0.011), vec3(0.040, 0.040, 0.026), smoothstep(0.30, 0.70, bed)) * (0.7 + 0.6 * vnoise(p * 3.0 + n)); }
     // 보이지 않게 된 잔물결은 거칠기로 옮긴다
-    var s = surf(c, mix(0.075, 0.24, smoothstep(0.1, 5.0, fw)) * mix(0.85, 1.25, gust - 0.55) + 0.10 * w.rain, N); s.refl = select(0.36, 0.75, brook); s.h = select(-7.0, 1.2, brook);
+    var s = surf(c, mix(0.075, 0.24, smoothstep(0.1, 5.0, fw)) * mix(0.85, 1.25, gust - 0.55) + 0.10 * w.rain, N); s.refl = select(mix(0.36, 0.62, max(smoothstep(0.3, 4.0, fw), smoothstep(14.0, 3.0, w.high))), 0.75, brook); s.h = select(-7.0, 1.2, brook);
+    // 수중보를 넘는 물: 흐름을 따라 늘어진 흰 물줄기와 아래에서 끓는 물거품
+    let foam = select(clamp(1.0 - vin.color.b, 0.0, 1.0), 0.0, brook);
+    if foam > 0.002 {
+        let al = dot(p, vec2(0.5261, 0.8504)); let dn = dot(p, vec2(-0.8504, 0.5261)); let steep = smoothstep(0.995, 0.94, normalize(vin.world_normal).y);
+        let run = fbm(vec2(al * 1.9, dn * 0.22 - w.time * 0.9)) * 0.6 + vnoise(vec2(al * 6.5, dn * 0.7 - w.time * 2.6)) * 0.4; let boil = fbm(p * 0.75 + vec2(w.time * 0.35, -w.time * 0.22)) * 0.6 + vnoise(p * 3.1 - vec2(w.time * 0.8, w.time * 0.5)) * 0.4;
+        let white = smoothstep(0.92 - 0.75 * foam, 1.12 - 0.55 * foam, mix(boil, run, max(steep, 0.35)) + 0.22 * foam);
+        s.base = mix(s.base, vec3(0.50, 0.56, 0.575) * (0.72 + 0.42 * run), white * 0.86); s.rough = mix(s.rough, 0.75, white); s.n = normalize(mix(N, normalize(vin.world_normal) + vec3(run - 0.5, 0.0, boil - 0.5) * 0.7, clamp(foam * 1.4, 0.0, 1.0)));
+    }
     // 강변의 등불이 물에 길게 늘어진다
     s.glow = c * SODIUM * w.lamps * 0.6;
     if w.lamps > 0.0 {
@@ -49,8 +57,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if !brook && dist > 3.0 {
         let V1 = V / dist; let k = g * gust * mix(1.0, 0.30, smoothstep(0.04, 0.9, fw)) * (1.0 + 1.6 * w.rain); let Nr = normalize(vec3(-n.x * k, 1.0, -n.y * k)); var R = reflect(-V1, Nr); R = normalize(vec3(R.x, max(R.y, 0.012), R.z));
         got = mirror(wp, R, 1.4, fract(52.9829189 * fract(dot(vin.position.xy + fract(w.time * 61.0) * 37.0, vec2(0.06711056, 0.00583715))))); F = min(0.02 + 0.98 * pow(1.0 - max(dot(N, V1), 0.0), 5.0), 0.70);
-        s.refl *= 1.0 - got.a;
+        F *= 1.0 - 0.85 * smoothstep(0.1, 0.8, foam); s.refl *= 1.0 - got.a;
     }
     s.base = mix(s.base, vec3(0.75, 0.80, 0.85), w.snow * 0.25 * smoothstep(0.55, 0.7, fbm(p * 0.05)));
-    var o = shade(vin, front, s); o.color = vec4(o.color.rgb + got.rgb * got.a * F * 0.80, o.color.a); return o;
+    var o = shade(vin, front, s); o.color = vec4(veil(w, wp, o.color.rgb + got.rgb * got.a * F * 0.80), o.color.a); return o;
 }

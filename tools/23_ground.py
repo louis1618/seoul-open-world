@@ -1,5 +1,5 @@
 """정보가 없어 맨바닥으로 남은 땅을 실제 서울처럼 채운다: 강변과 산자락은 풀, 물가는 갈대, 아파트 둘레는 화단.
-04_tiles.py 다음에 한 번 돌린다. 여러 번 돌려도 결과가 같다(빈칸만 채운다)."""
+04_tiles.py 다음에 딱 한 번만 돌린다. 이미 채운 땅에 또 돌리면 풀이 더 번진다."""
 import json, zlib, sys, os, struct
 import numpy as np
 from multiprocessing import get_context
@@ -56,6 +56,8 @@ def job(j):
         # 5) 숭례문 둘레의 마사토는 실제로 깔린 잿빛 판석으로
         gx = (np.arange(N+2*H)-H+(i+X0)*N)*2+1-4490; gz = (np.arange(N+2*H)-H+(j+Z0)*N)*2+1+3820
         if np.abs(gx).min() < 75 and np.abs(gz).min() < 75: sand = ((new & 31) == 3) & (np.hypot(gx[None, :], gz[:, None]) < 75); new[sand] = new[sand]-3+6
+        # 6) 풀밭을 비스듬히 가로지르는 한 칸짜리 오솔길은 끊겨 보인다: 두 칸으로 넓힌다
+        flat = (new & 160) == 0; k2 = new & 31; way = flat & (k2 == 12); thin = way & ~nd.binary_opening(way, np.ones((2, 2))); wide = nd.binary_dilation(thin, np.ones((2, 2)), origin=(-1, -1)) & flat & np.isin(k2, (1, 5, 14)); new[wide] = 12
         cut = slice(H, -H); got[:3] += [m[cut, cut].sum() for m in (bank, wild, yard)]; q = new[cut, cut]
         out.append(None if (q == c).all() else q.astype(np.uint8))
     rows = [out[i].tobytes() if out[i] is not None else None for i in range(NX)]

@@ -20,6 +20,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let s = vec2(gp.x + gp.y * 0.0, gp.y) / 0.15; let j = max(band(s.y, 0.0, 0.05, f.y / 0.15) * abs(T.x) * 0.0 + band(s.x, 0.0, 0.05, f.x / 0.15), 0.0); c = paint * (0.95 + 0.08 * hash1(vec2(floor(s.x), 1.0))) * (1.0 - 0.55 * j); rough = 0.36; metal = 0.2; dirt *= 0.7;
     } else if k == 8 { // 점자블록: 30 cm 한 장에 돌기 36개
         let s = q / 0.30; let e = (fract(s * 6.0) - 0.5) / 6.0 * 0.30; let d = length(e); let dome = (1.0 - smoothstep(0.011, 0.016, d)) * near; let j = max(band(s.x, 0.0, 0.012, f.x / 0.3), band(s.y, 0.0, 0.012, f.y / 0.3)); c = paint * (0.86 + 0.2 * hash1(floor(s))) * (1.0 - 0.5 * j) * (0.84 + 0.24 * dome) * (0.75 + 0.45 * grit); let b = e / max(d, 1e-4) * smoothstep(0.004, 0.012, d) * dome; n = normalize(N + vec3(b.x, 0.0, b.y) * 0.8); rough = 0.75;
+    } else if k == 11 { // 공동현관 유리: 안쪽의 환한 복도가 비친다
+        c = paint * (0.9 + 0.2 * grit); rough = 0.05; refl = 1.3; dirt = 0.05 * smoothstep(0.55, 0.8, grit); n = normalize(N + vec3((vnoise(q * 0.7) - 0.5) * 0.012, (vnoise(q * 0.7 + 7.0) - 0.5) * 0.012, 0.0));
     } else if k == 9 { c = paint * mix(vec3(1.0), tex(10, q * 0.6), 0.8 * near) * (0.8 + 0.35 * grit); rough = 0.85; dirt *= 1.5;
     } else if vin.color.a > 0.05 { // 칠한 쇠: 모서리의 벗겨짐
         let chip = smoothstep(0.70, 0.76, fbm(q * 9.0 + 3.0)) * near; c = mix(c, vec3(0.16, 0.085, 0.045), chip * 0.5); rough += chip * 0.3; }
@@ -30,6 +32,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     c = mix(c, vec3(0.055, 0.048, 0.040), clamp(dirt + 0.30 * (1.0 - occ) * smoothstep(0.3, 0.6, grit), 0.0, 0.75) * (1.0 - select(0.0, 1.0, land)));
     var s = surf(c, rough, n); s.metal = metal; s.occ = occ; s.refl = refl;
     s.glow = c * street_glow(w, 2.0) * 0.8 * occ;
+    if k == 11 { let hall = mix(vec3(0.42, 0.37, 0.30), vec3(0.60, 0.56, 0.48), smoothstep(0.35, 0.75, vnoise(vec2(q.x * 1.6, q.y * 0.5) + 3.0))) * (0.55 + 0.45 * smoothstep(0.0, 1.0, fract(q.y * 0.42))); s.glow = hall * (vec3(1.0, 0.86, 0.66) * 13.0 * w.night * step(0.22, hash1(floor(q.xx / 6.0))) + 0.16 * dot(w.amb, vec3(0.33)) * (1.0 - w.night)); }
     // 동상: 밤에는 발치의 투광등이 아래에서 비춘다
     if k == 10 { s.glow += c * vec3(1.0, 0.80, 0.56) * w.lamps * 30.0 * mix(0.45, 1.1, step(0.05, vin.color.a)) * (0.18 + 0.82 * clamp(0.60 - 0.70 * n.y, 0.0, 1.0)); }
     // 경관 조명을 받는 랜드마크와 다리
