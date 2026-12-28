@@ -111,7 +111,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         }
     }
     var s = surf(c, rough_, ground_normal(N, b.xy, 0.55 * near * flat_n)); s.refl = 0.42; s.metal = glint;
-    var white = 0.0; var yellow = 0.0; var blue = 0.0; var other = vec3(0.0); var ok = 0.0;
+    var white = 0.0; var bike = 0.0; var guide = vec4(0.0); var yellow = 0.0; var blue = 0.0; var other = vec3(0.0); var ok = 0.0;
     let oneway = (fl & 1u) != 0u; let link = (fl & 2u) != 0u; let sigA = (fl & 4u) != 0u; let sigB = (fl & 8u) != 0u; let bus = (fl & 32u) != 0u;
     let open = step(0.4, sa) * step(0.4, sb);
     let wear = 0.72 + 0.28 * smoothstep(0.25, 0.6, fbm(gp * 1.7));
@@ -163,8 +163,13 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let d = select(sa, sb, k == 1); let sx = select(-x, x, k == 1); let mine = select(step(0.15, sx), 1.0, oneway);
             if d > 40.0 || d < -1.0 { continue; }
             white = mix(white, 0.0, stripe(d, 0.5, 9.0, fy)); yellow = mix(yellow, 0.0, stripe(d, 0.5, 8.4, fy)); blue = mix(blue, 0.0, stripe(d, 0.5, 9.0, fy));
+            // 자전거 횡단도: 횡단보도 옆의 검붉은 띠와 흰 점선 (종로3가 사진)
+            if m <= 3 && hash1(vec2(floor(half * 8.0), lanes)) > 0.35 { let lane_ = stripe(d, 6.25, 7.85, fy) * step(abs(x), e); bike = max(bike, lane_); white = max(white, (stripe(d, 6.25, 6.40, fy) + stripe(d, 7.70, 7.85, fy)) * band(x / 0.9, 0.0, 0.55, fx / 0.9) * step(abs(x), e)); }
             white = max(white, stripe(d, 8.4, 9.0, fy) * mine * step(abs(x), e));
             white = max(white, band(x / 0.95, 0.24, 0.76, fx / 0.95) * stripe(d, 1.8, 6.0, fy) * step(abs(x), e));
+            // 노면 색깔 유도선: 갈라지는 차로 가운데의 분홍과 초록 줄
+            if d > 9.0 && mine > 0.5 && m <= 3 && lanes >= 4.0 { let q = select(sx / lw, (sx + half) / lw, oneway || fract(lanes * 0.5) > 0.1); let n = select(floor(lanes * 0.5), lanes, oneway); let hg = hash1(vec2(lanes * 3.0, floor(half * 8.0) + 5.0)); let pink = floor(q) == n - 1.0;
+                if (pink && hg > 0.45) || (floor(q) == 0.0 && hg > 0.80) { guide = vec4(select(vec3(0.10, 0.46, 0.20), vec3(0.70, 0.17, 0.27), pink), stripe((fract(q) - 0.5) * lw, -0.24, 0.24, fx) * stripe(d, 20.5, 39.0, fy)); } }
             if d > 14.0 && d < 20.0 && mine > 0.5 && m <= 4 {
                 let q = select(sx / lw, (sx + half) / lw, oneway || fract(lanes * 0.5) > 0.1); let id = floor(q); let n = select(floor(lanes * 0.5), lanes, oneway);
                 let turn = select(select(0.0, 1.0, id >= n - 1.0 && n > 2.0), -1.0, id < 1.0 && n > 1.0);
@@ -174,6 +179,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         white *= open; yellow *= open; blue *= open;
     } else if m == 6 && half > 3.0 { white = stripe(abs(x), half - 0.55, half - 0.43, fx) * 0.6 * open; }
     let snowhide = 1.0 - w.snow * 0.85;
+    s.base = mix(s.base, vec3(0.235, 0.034, 0.030) * (0.80 + 0.4 * old), bike * open * mix(0.7, 1.0, wear) * snowhide); s.base = mix(s.base, guide.rgb, guide.a * open * wear * snowhide);
     s.base = mix(s.base, vec3(0.62, 0.62, 0.60), white * wear * snowhide);
     s.base = mix(s.base, vec3(0.62, 0.38, 0.045), yellow * wear * snowhide);
     s.base = mix(s.base, vec3(0.045, 0.215, 0.43), blue * wear * snowhide);

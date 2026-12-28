@@ -171,7 +171,7 @@ fn slush(dry: Surf, snowy: Surf, w: World, p: vec2<f32>, bare: f32) -> Surf {
 // [하늘
 // 도시 불빛이 번진 밤하늘
 fn night_sky(w: World, y: f32) -> vec3<f32> {
-    return mix(mix(vec3(0.120, 0.155, 0.285), vec3(0.19, 0.21, 0.31), w.cloud), mix(vec3(0.80, 0.70, 0.68), vec3(0.98, 0.80, 0.70), w.cloud), exp(-max(y, 0.0) * 5.4)) * mix(vec3(1.0), vec3(1.10, 1.14, 1.24), w.cloud) * mix(1.0, 0.50, smoothstep(90.0, 320.0, view.world_position.y));
+    return mix(mix(vec3(0.315, 0.310, 0.690), vec3(0.50, 0.43, 0.66), w.cloud), mix(vec3(1.62, 1.18, 1.34), vec3(1.80, 1.28, 1.34), w.cloud), exp(-max(y, 0.0) * 4.2)) * mix(vec3(1.0), vec3(1.10, 1.14, 1.24), w.cloud) * mix(1.0, 0.50, smoothstep(90.0, 320.0, view.world_position.y));
 }
 // 해가 진 뒤의 하늘: 위는 푸르고 해가 진 쪽 지평선만 붉다. 노출을 곱한 뒤의 밝기로 준다
 fn dusk(w: World, d: vec3<f32>) -> vec3<f32> {
@@ -257,10 +257,10 @@ fn street_mirror(w: World, p: vec3<f32>, h: f32, N: vec3<f32>, R: vec3<f32>, r: 
 // 간판과 가게 창, 가로등이 이 자리에 뿌리는 빛 (흰 간판의 밝기를 1로 한 조도). w=지도가 있는 곳. p는 원점을 뺀 자리: 지도가 2048 m마다 되풀이되고 원점도 2048 m씩 옮긴다
 fn town_light(p: vec2<f32>, N: vec3<f32>, high: f32) -> vec4<f32> {
     let uv = p / 2048.0; let k = 1.5 / 1024.0; let a = textureSampleLevel(lit, gsam, uv, 0.0); if a.w < 0.01 { return vec4(0.0); }
-    let e = a.rgb * a.rgb * 4.0; let u = vec3(0.35, 0.5, 0.15); let l = dot(e, u); let x = textureSampleLevel(lit, gsam, uv + vec2(k, 0.0), 0.0).rgb; let z = textureSampleLevel(lit, gsam, uv + vec2(0.0, k), 0.0).rgb;
+    var e = a.rgb * a.rgb * 4.0; let u = vec3(0.35, 0.5, 0.15); let l = dot(e, u); e = max(mix(vec3(l), e, 1.45), vec3(0.0)); let x = textureSampleLevel(lit, gsam, uv + vec2(k, 0.0), 0.0).rgb; let z = textureSampleLevel(lit, gsam, uv + vec2(0.0, k), 0.0).rgb;
     // 밝아지는 쪽이 빛이 오는 쪽이다
     let g = vec2(dot(x * x, u) * 4.0 - l, dot(z * z, u) * 4.0 - l) / (l + 0.02); let to = g / max(length(g), 0.25); let face = mix(0.80, 0.55 + 0.75 * dot(N.xz, to), 1.0 - 0.75 * abs(N.y)) + 0.95 * max(N.y, 0.0) * dot(N.xz, to); let rise = max(high - 3.0, 0.0);
-    return vec4(e * max(face, 0.12) * exp(-rise / 6.5), a.w * (1.0 - smoothstep(380.0, 500.0, length(p - view.world_position.xz))));
+    return vec4(e * max(face, 0.12) * exp(-rise / 10.0), a.w * (1.0 - smoothstep(380.0, 500.0, length(p - view.world_position.xz))));
 }
 // 광선으로 구한 반사 (rays.rs). rgb는 밝기에 덮인 정도를 곱한 값, w: 0 없음, 1 하늘만, 2 물건만. 거친 면은 위아래로 길게 번진 빛을 여러 점에서 모은다
 fn traced(w: World, at: vec2<f32>, N: vec3<f32>, geo: vec3<f32>, r: f32) -> vec4<f32> {
@@ -335,7 +335,7 @@ fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ_: f32, high: f32) ->
     if w.lamps > 0.01 && !room {
         let gp = vin.world_position.xz + w.origin; let hue = vnoise(gp * 0.055 + 7.0); let tint = mix(vec3(1.0, 0.80, 0.58), mix(vec3(0.80, 0.90, 1.0), vec3(1.0, 0.66, 0.66), step(0.72, vnoise(gp * 0.031))), smoothstep(0.35, 0.75, hue) * 0.8);
         let lift = (0.17 + 0.25 * exp(-max(high, 0.0) / 60.0) + 0.60 * exp(-max(high, 0.0) / 12.0)) * (0.45 + 1.1 * vnoise(gp * 0.10 + vin.world_position.y * 0.13)); let side = 0.62 + 0.38 * (1.0 - abs(q.N.y)) + 0.18 * max(-q.N.y, 0.0);
-        let l = town_light(vin.world_position.xz, q.N, high); let far_ = tint * (0.12 + 4.6 * near_ * mix(1.0, 0.42, smoothstep(50.0, 220.0, view.world_position.y - vin.world_position.y))) * lift * side; let close = l.rgb * 20.0 + tint * (0.12 + 2.1 * near_) * lift * side;
+        let l = town_light(vin.world_position.xz, q.N, high); let far_ = tint * (0.40 + 6.4 * near_ * mix(1.0, 0.42, smoothstep(50.0, 220.0, view.world_position.y - vin.world_position.y))) * lift * side; let close = l.rgb * mix(27.0, 16.0, max(q.N.y, 0.0)) / (1.0 + dot(l.rgb, vec3(0.33)) * 1.3) + tint * (0.40 + 3.8 * near_) * lift * side;
         q.material.emissive = vec4(q.material.emissive.rgb + c * (1.0 - m) * w.lamps * mix(far_, close, l.w) * min(vec3(occ), q.diffuse_occlusion) * q.material.base_color.a, 1.0);
     }
     // 가로등이 고르게 비추는 몫도 구석에서는 어두워진다
@@ -376,6 +376,8 @@ fn far_pool(p: vec2<f32>, w: World, dist: f32) -> f32 {
 }
 // 동네마다 다른 가로등 빛깔: 오래된 골목은 주황, 큰길과 새 동네는 흰빛
 fn lamp_hue(p: vec2<f32>) -> vec3<f32> { return mix(vec3(1.0, 0.60, 0.28), vec3(1.0, 0.90, 0.76), smoothstep(0.42, 0.58, vnoise(p / 340.0))); }
+// 잔디 빛깔. 계절: 0 봄 1 여름 2 가을 3 겨울
+fn turf(season: f32) -> vec3<f32> { return mix(mix(vec3(0.096, 0.138, 0.032), vec3(0.070, 0.112, 0.024), clamp(season, 0.0, 1.0)), mix(vec3(0.138, 0.138, 0.038), vec3(0.225, 0.180, 0.098), clamp(season - 2.0, 0.0, 1.0)), clamp(season - 1.0, 0.0, 1.0)); }
 fn street_glow(w: World, h: f32) -> vec3<f32> { return SODIUM * w.lamps * mix(3.1, 1.25, w.town) * exp(-max(h, 0.0) / 8.0); }
 // 시각에 따라 불이 켜져 있는 비율: 집, 사무실, 가게
 fn awake(h: f32, kind: i32) -> f32 {

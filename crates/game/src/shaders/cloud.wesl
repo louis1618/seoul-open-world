@@ -31,7 +31,7 @@ fn heap(p: vec3<f32>, w: World, fine: bool, s: vec2<f32>, h: f32) -> Puff {
         // 아래와 가장자리는 실처럼 찢기고, 위는 뭉글뭉글 피어오른다
         let b = mix(1.0 - (e.a * 0.6 + e2.a * 0.4), 1.0 - (e.g * 0.60 + e2.g * 0.40), up * 0.80); let cut = min(max(mix(1.0, 0.84, up) * (1.0 - smoothstep(0.0, mix(1.0, 0.92, up), d)) * b, (1.0 - smoothstep(0.04, 0.70, m)) * 1.215 * b), 0.97); veil_ = smoothstep(0.02, 0.30, d) * smoothstep(0.40, 0.74, e.a * 0.55 + e2.a * 0.45) * mix(0.060, 0.022, up); d = clamp((d - cut) / (1.0 - cut), 0.0, 1.0);
     } else { d *= 0.8; }
-    o.d = mix(min(d * d * (1.2 + 1.8 * d), 1.0), smoothstep(0.0, 0.70, d), up * 0.38) * mix(0.05, 1.0, body); let thin = smoothstep(0.0, 0.62, m); o.d = max(o.d * mix(0.10, 1.0, thin * thin), veil_); return o;
+    o.d = mix(min(d * d * (1.2 + 1.8 * d), 1.0), smoothstep(0.0, 0.70, d), up * 0.38) * mix(0.05, 1.0, body); let thin = smoothstep(0.0, 0.78, m); o.d = max(o.d * mix(0.07, 0.92, thin * thin), veil_ * 1.5); return o;
 }
 // 하늘을 덮은 비구름: 바닥이 늘어져 고르지 않다
 fn pall(p: vec3<f32>, w: World, fine: bool, s: vec2<f32>, h: f32) -> Puff {
@@ -73,7 +73,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let a1 = textureSampleLevel(seat, csam, r / 46000.0 + 0.13, lod).b; let a2 = textureSampleLevel(seat, csam, (mat2x2(0.94, 0.34, -0.34, 0.94) * r) / vec2(15000.0, 9300.0) + vec2(0.37, 0.71), lod).b; let a3 = textureSampleLevel(seat, csam, r / 21000.0, lod).a;
         let much = textureSampleLevel(seat, csam, p / 210000.0 + 0.4, 0.0).r; let au = select(0.45, 0.60, w.season > 1.5 && w.season < 2.5);
         var a = (pow(a1, 1.15) * (0.70 + 0.75 * a2) * mix(0.35, 1.05, much) + a3 * (0.25 + 1.5 * a1) * 0.6 * au * smoothstep(0.35, 0.8, 1.0 - much)) * (1.0 - 0.8 * smoothstep(8.0, 30.0, w.haze)) * exp(-t / 90000.0) * smoothstep(0.015, 0.09, V.y) * (1.0 - over);
-        a = 1.0 - exp(-a * 0.80); let ph = 0.62 + 0.25 * hg(cosv, 0.72) * 0.45;
+        a = 1.0 - exp(-a * 1.15); let ph = 0.62 + 0.25 * hg(cosv, 0.72) * 0.45;
         // 해가 진 뒤에도 높은 구름은 한동안 붉게 탄다
         let low = smoothstep(-6.5, -2.0, w.high) * smoothstep(3.5, -1.0, w.high); let fire = mix(vec3(0.62, 0.34, 0.36), vec3(1.20, 0.46, 0.20), pow(side, 1.6)) * low / view.exposure;
         let c = w.high_sun * mix(0.05, 0.155, smoothstep(1.0, 16.0, w.high)) * ph * (1.0 - dp) + w.amb * 0.55 * (1.0 - w.night) + fire * mix(0.55, 1.0, dp) + glow * 1.25 * w.night * (1.0 - low);
@@ -102,7 +102,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
                 for (var n = 0; n < 4; n++) { let g = q + L * (sl + sd * 0.5); tau += puff(g, w, n < 2).d * sd; sl += sd; sd *= 2.3; }
                 tau *= sig * mix(2.0, 1.0, over);
                 // 여러 번 튄 빛: 깊이 들어갈수록 고르게 퍼진 빛만 남는다
-                let direct = exp(-tau) * ph1 * mix(0.142, 0.105, over) + exp(-tau * mix(0.24, 0.30, over)) * ph2 * mix(0.098, 0.095, over) + exp(-tau * mix(0.045, 0.065, over)) * mix(0.050, 0.075, over) + (1.0 - over) * 0.014 * (1.0 - u.h); let powder = 1.0 - 0.30 * exp(-u.d * 4.0) * (1.0 - clamp(cosv, 0.0, 1.0)) * (1.0 - over);
+                let direct = exp(-tau) * ph1 * mix(0.112, 0.105, over) + exp(-tau * mix(0.20, 0.30, over)) * ph2 * mix(0.094, 0.095, over) + exp(-tau * mix(0.030, 0.065, over)) * mix(0.078, 0.075, over) + (1.0 - over) * 0.020 * (1.0 - u.h); let powder = 1.0 - 0.30 * exp(-u.d * 4.0) * (1.0 - clamp(cosv, 0.0, 1.0)) * (1.0 - over);
                 let roof = clamp((1.0 - u.h) * mix(0.75, 0.9 * u.c, over), 0.0, 1.0); let amb = w.amb * mix(vec3(1.0), mix(vec3(0.86, 0.87, 0.90), mix(vec3(0.50, 0.515, 0.54), vec3(0.30, 0.315, 0.34), heavy), over), roof) * (1.0 + 0.35 * over * (1.0 - u.d)) * mix(1.0, 0.62, heavy) * mix(1.0, 1.18, snowy);
                 let city = warm * w.night * mix(1.0, 0.42, smoothstep(0.0, 0.8, u.h)) * (0.72 + 0.55 * u.d) * mix(mix(0.92, 0.62, dp), 1.0, over);
                 let c = sun * direct * powder * mix(0.88, 1.0, over) + amb * (1.0 - w.night) + city + fire * mix(1.0, 0.45, u.h) * (0.5 + 0.5 * exp(-tau * 0.25));

@@ -23,15 +23,21 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     } else if k == 11 { // 공동현관 유리: 안쪽의 환한 복도가 비친다
         c = paint * (0.9 + 0.2 * grit); rough = 0.05; refl = 1.3; dirt = 0.05 * smoothstep(0.55, 0.8, grit); n = normalize(N + vec3((vnoise(q * 0.7) - 0.5) * 0.012, (vnoise(q * 0.7 + 7.0) - 0.5) * 0.012, 0.0));
     } else if k == 9 { c = paint * mix(vec3(1.0), tex(10, q * 0.6), 0.8 * near) * (0.8 + 0.35 * grit); rough = 0.85; dirt *= 1.5;
+    } else if k == 12 { // 잎과 꽃: 볕이 비쳐 든다
+        c = paint * (0.80 + 0.45 * vnoise(wp.xz * 9.0 + wp.y * 7.0)); rough = 0.72; dirt = 0.0; refl = 0.25; if N.y < 0.0 { n = normalize(vec3(N.x, 0.25, N.z)); }
+    } else if k == 13 { // 나무 판자: 0.14 m 폭, 판마다 빛깔이 다르고 결이 길게 흐른다
+        let s = vec2(select(q.x, gp.x, up), select(q.y, gp.y, up)) / vec2(0.14, 1.0); let id = floor(s.x); let h = hash2(vec2(id, 3.0)); let j = band(s.x, 0.0, 0.035, max(f.x, f.y) / 0.14); let g = vnoise(vec2(s.x * 9.0 + h.x * 40.0, s.y * 1.3 + h.y * 9.0)); let knot = smoothstep(0.80, 0.92, vnoise(vec2(s.x * 1.4 + h.y * 30.0, s.y * 2.2 + h.x * 17.0)));
+        c = paint * (0.70 + 0.62 * h.x) * mix(1.0, 0.72 + 0.56 * g, near * 0.8 + 0.2) * (1.0 - 0.45 * knot * near) * (1.0 - 0.72 * j); c = mix(c, vec3(dot(c, vec3(0.33))) * 1.15, 0.22 * h.y); rough = 0.70; dirt *= 0.6; refl = 0.35;
     } else if vin.color.a > 0.05 { // 칠한 쇠: 모서리의 벗겨짐
         let chip = smoothstep(0.70, 0.76, fbm(q * 9.0 + 3.0)) * near; c = mix(c, vec3(0.16, 0.085, 0.045), chip * 0.5); rough += chip * 0.3; }
     // 스캔한 겉결: 돌, 콘크리트와 플라스틱, 칠한 쇠. 물때와 긁힘은 옆면을 타고 흐른다
-    if near > 0.01 && !land { let iron = vin.color.a > 0.05; let ml = select(select(26, 25, iron), 9, k >= 1 && k <= 3); let sc = scan(ml, q + paint.rg * 17.0, select(select(1.7, 1.1, iron), 0.8, ml == 9)); let bare = select(near, near * 0.35, k == 4 || k == 5 || k == 6 || k == 8);
+    if near > 0.01 && !land { let iron = vin.color.a > 0.05; let ml = select(select(26, 25, iron), 9, k >= 1 && k <= 3); let sc = scan(ml, q + paint.rg * 17.0, select(select(1.7, 1.1, iron), 0.8, ml == 9)); let bare = select(select(near, near * 0.35, k == 4 || k == 5 || k == 6 || k == 8), 0.0, k == 12 || k == 13);
         c *= mix(vec3(1.0), sc.c, bare * select(0.55, 0.30, ml == 9)); rough = clamp(rough + (sc.r - 0.55) * 0.5 * bare, 0.08, 1.0); let t3 = select(vec3(T.x, 0.0, T.y), vec3(1.0, 0.0, 0.0), up); let b3 = select(vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), up); n = normalize(n + (t3 * sc.n.x - b3 * sc.n.y) * bare * select(0.60, 0.40, iron));
-        let gr = grime(select(vec2(q.x / 1.9, -q.y / 2.3), q / 2.6, up)); dirt += (0.22 * gr.g * select(1.0, 0.3, up) + 0.16 * gr.b) * near; }
+        let gr = grime(select(vec2(q.x / 1.9, -q.y / 2.3), q / 2.6, up)); dirt += (0.22 * gr.g * select(1.0, 0.3, up) + 0.16 * gr.b) * near * select(1.0, 0.0, k == 12); }
     c = mix(c, vec3(0.055, 0.048, 0.040), clamp(dirt + 0.30 * (1.0 - occ) * smoothstep(0.3, 0.6, grit), 0.0, 0.75) * (1.0 - select(0.0, 1.0, land)));
     var s = surf(c, rough, n); s.metal = metal; s.occ = occ; s.refl = refl;
     s.glow = c * street_glow(w, 2.0) * 0.8 * occ;
+    if k == 12 { s.glow += c * vec3(1.0, 1.04, 0.86) * (w.amb * 0.45 + w.sun * vec3(1.0, 0.96, 0.88) * 0.020) * (1.0 - w.night); }
     if k == 11 { let hall = mix(vec3(0.42, 0.37, 0.30), vec3(0.60, 0.56, 0.48), smoothstep(0.35, 0.75, vnoise(vec2(q.x * 1.6, q.y * 0.5) + 3.0))) * (0.55 + 0.45 * smoothstep(0.0, 1.0, fract(q.y * 0.42))); s.glow = hall * (vec3(1.0, 0.86, 0.66) * 13.0 * w.night * step(0.22, hash1(floor(q.xx / 6.0))) + 0.16 * dot(w.amb, vec3(0.33)) * (1.0 - w.night)); }
     // 동상: 밤에는 발치의 투광등이 아래에서 비춘다
     if k == 10 { s.glow += c * vec3(1.0, 0.80, 0.56) * w.lamps * 30.0 * mix(0.45, 1.1, step(0.05, vin.color.a)) * (0.18 + 0.82 * clamp(0.60 - 0.70 * n.y, 0.0, 1.0)); }

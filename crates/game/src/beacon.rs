@@ -147,6 +147,22 @@ pub fn craft(tip: Vec3, tail: Vec3, top: Vec3, nose: Vec3) -> MeshBuf {
     m
 }
 
+/// 차의 등화가 길에 드리우는 빛과 눈부심. 원점은 범퍼 아래 땅이고, 앞은 -z를 비춘다 (뒤는 +z).
+pub fn car(front: bool, bike: bool) -> MeshBuf {
+    let mut m = MeshBuf::default();
+    let (hw, l, c, kind) = if front { (2.6, 17.0, [0.34, 0.31, 0.26], 9) } else { (1.7, 4.2, [0.20, 0.010, 0.006], 10) };
+    let k = if bike { 0.5 } else { 1.0 };
+    let s = if front { -1.0 } else { 1.0 };
+    for (x, y) in [(0.0f32, 0.0f32), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+        m.v([(x - 0.5) * 2.0 * hw * (0.5 + 0.5 * k), 0.045 + 0.03 * y, s * y * l], [0.0, 1.0, 0.0], [x, y], [c[0] * k, c[1] * k, c[2] * k, (kind as f32 + 0.5) / 16.0]);
+    }
+    m.idx.extend(if front { [0, 1, 2, 0, 2, 3] } else { [0, 2, 1, 0, 3, 2] });
+    for x in if bike { vec![0.0f32] } else { vec![-0.64, 0.64] } {
+        dot(&mut m, Vec3::new(x, if front { 0.68 } else { 0.82 }, 0.0), Vec3::new(0.0, 0.05, s).normalize(), if front { [1.0, 0.95, 0.86] } else { [1.0, 0.05, 0.03] }, if front { 11 } else { 12 });
+    }
+    m
+}
+
 pub struct BeaconPlugin;
 impl Plugin for BeaconPlugin {
     fn build(&self, app: &mut App) {

@@ -89,7 +89,7 @@ pub fn deck(now: [f32; 4]) -> [f32; 4] {
     let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
     let (c, rain, snow) = (now[1], now[2].clamp(0.0, 1.0), now[3].clamp(0.0, 1.0));
     let over = s(0.45, 0.90, c);
-    let pts = [(0.0, 0.0), (0.10, 0.05), (0.30, 0.25), (0.86, 1.08), (1.0, 1.7)];
+    let pts = [(0.0, 0.0), (0.10, 0.05), (0.30, 0.30), (0.86, 1.08), (1.0, 1.7)];
     let mut cover = 1.7;
     for w in pts.windows(2) {
         if c >= w[0].0 && c <= w[1].0 {
@@ -99,7 +99,7 @@ pub fn deck(now: [f32; 4]) -> [f32; 4] {
     // 비구름은 낮고 두껍다. 눈구름은 그보다 옅고 고르다
     let lo = l(l(l(1300.0, 900.0, over), 610.0, rain), 700.0, snow);
     let thick = l(l(640.0, 520.0, over), 850.0, rain.max(snow));
-    [lo, thick, cover, l(0.034, 0.020, over)]
+    [lo, thick, cover, l(0.0165, 0.020, over)]
 }
 
 /// 그림자 지도의 칸 수와 덮는 반지름(m)

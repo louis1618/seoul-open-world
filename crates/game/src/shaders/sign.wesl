@@ -34,6 +34,9 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         base = mix(vec3(0.10, 0.085, 0.06), vec3(0.75, 0.70, 0.60), bulb * (1.0 - far)); glow = raw * mix(bulb * 120.0 + 5.0 * exp(-length(f) * 26.0), 15.0, far) * run_ * k; rough = 0.3;
     } else if mode == 5 { base = raw * 0.6 + 0.2; glow = mix(raw, vec3(1.0), 0.35) * 62.0 * k; rough = 0.3; // 네온관
     } else if mode == 6 { base = photo * (0.80 + 0.2 * grit) * 0.85; glow = photo * 15.0 * k; rough = 0.38; // 사진 배너
+    } else if mode == 8 { // 천막 차양: 햇볕과 가게 불빛이 천을 비쳐 나온다
+        let sw_ = band(m.x / 0.44, 0.0, 0.5, fm / 0.44) * f32(code % 64 > 0); let fold = 0.88 + 0.18 * vnoise(vec2(m.x * 3.1 + r * 40.0, m.y * 1.3)); base = mix(raw * (1.0 - 0.18 * old), vec3(0.72, 0.70, 0.66), sw_) * fold * (1.0 - 0.22 * smoothstep(0.45, 0.80, grit) * old); rough = 0.86;
+        glow = base * (w.amb * 0.16 * (1.0 - w.night) + vec3(1.0, 0.82, 0.60) * 5.5 * k * select(0.55, 1.0, N.y < 0.2));
     } else { // 위쪽 등이 쓸어내리는 나무나 금속 판
         let slat = fract(m.y / 0.12); let wood = step(raw.b * 1.25, raw.r); let line_ = 1.0 - 0.5 * band(m.y / 0.12, 0.0, 0.12, fm / 0.12); base = bg * line_ * mix(1.0, 0.72 + 0.6 * fbm(vec2(m.x * 1.2 + floor(m.y / 0.12) * 7.0, m.y * 22.0)), wood); rough = mix(0.45, 0.6, wood); metal = 0.35 * (1.0 - wood);
         let spot = 0.35 + 0.65 * pow(0.5 + 0.5 * cos(m.x * 6.2832 / 1.3), 2.0); glow = (base + 0.004) * vec3(1.0, 0.86, 0.66) * 30.0 * k * spot * smoothstep(-0.2, 1.0, m.y);

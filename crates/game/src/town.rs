@@ -22,6 +22,8 @@ pub struct Town {
     lights: Vec<(Entity, Option<Vec3>, f32)>,
     lamps_t: f32,
     cost: f32,
+    /// 차 불빛 모형: 앞, 뒤, 이륜차 앞, 이륜차 뒤
+    beams: Vec<Handle<Mesh>>,
 }
 impl Town {
     pub fn reset(&mut self) {
@@ -38,6 +40,9 @@ struct CarView {
     was: Vec3,
     rider: Option<Entity>,
     tag: u32,
+    /// 밤에 길을 비추는 앞뒤 불빛
+    beam: [Entity; 2],
+    shone: bool,
     /// 광선에 비칠 모형의 색과 등화
     coat: Option<Handle<StandardMaterial>>,
 }
@@ -94,6 +99,7 @@ const PARKS: [(f64, f64); 9] = [(37.5287, 126.9330), (37.5260, 126.9395), (37.50
 
 fn setup(mut commands: Commands, map: Res<Map>, models: Res<Models>, mats: Res<crate::gfx::Mats>, mut meshes: ResMut<Assets<Mesh>>, mut town: ResMut<Town>) {
     let lights = meshes.add(crate::gfx::to_mesh(crate::beacon::craft(Vec3::new(17.15, 5.6, 7.0), Vec3::new(0.0, 5.0, 19.7), Vec3::new(0.0, 5.9, 0.0), Vec3::new(0.0, 1.9, -14.0))).unwrap());
+    town.beams = [(true, false), (false, false), (true, true), (false, true)].map(|(f, b)| meshes.add(crate::gfx::to_mesh(crate::beacon::car(f, b)).unwrap())).to_vec();
     let w = &map.0;
     let list: Vec<[f32; 3]> = std::fs::read_to_string(assets_dir().join("world/stands.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     town.stands = list.iter().enumerate().map(|(i, s)| Stand { pos: Vec3::new(s[0], w.height(s[0], s[1]), s[1]), yaw: s[2].to_radians(), livery: (i * 7 + i / 5) % LINES.len(), shown: None }).collect();
@@ -152,9 +158,9 @@ fn live(time: Res<Time>, map: Res<Map>, roads: Res<Roads>, tiles: Res<Tiles>, co
     let low = (1.0 - (agl - 160.0) / 260.0).clamp(0.0, 1.0);
     let h = clim.hour;
     let flow = if !(5.5..23.5).contains(&h) { 0.42 } else if (7.0..9.5).contains(&h) || (17.0..20.0).contains(&h) { 1.0 } else { 0.78 };
-    town.traffic.want = (380.0 * flow * low * town.amount) as usize;
-    let foot = (1.0 - (agl - 25.0) / 60.0).clamp(0.0, 1.0);
-    town.crowd.want = (210.0 * foot * town.amount) as usize;
+    town.traffic.want = (440.0 * flow * low * town.amount) as usize;
+    let foot = (1.0 - (agl - 45.0) / 70.0).clamp(0.0, 1.0);
+    town.crowd.want = (260.0 * foot * town.amount) as usize;
     let mut block = vec![];
     match p.mode {
         Mode::Walk => block.push(Blocker { pos: p.walker.pos.as_vec3(), vel: p.walker.vel, radius: 0.5 }),
@@ -316,7 +322,7 @@ pub fn coat(kind: Kind, look: u32) -> u16 {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<CamState>, models: Res<Models>, folks: Res<People>, st: Res<WorldState>, mut town: ResMut<Town>, mut tf: Query<&mut Transform, Without<Body>>, mut body: Query<&mut Body>, mut mesh: Query<(&mut Mesh3d, &mut MeshTag)>, mut last: Local<(bool, f32)>, mut plain: ResMut<Assets<StandardMaterial>>) {
+fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<CamState>, models: Res<Models>, folks: Res<People>, st: Res<WorldState>, mut town: ResMut<Town>, mut tf: Query<&mut Transform, Without<Body>>, mut body: Query<&mut Body>, mut mesh: Query<(&mut Mesh3d, &mut MeshTag)>, mut last: Local<(bool, f32)>, mut plain: ResMut<Assets<StandardMaterial>>, mats: Res<crate::gfx::Mats>) {
     let town = &mut *town;
     let lit = st.lamps > 0.05 || st.rain > 0.4;
     // 한순간에 모두 켜지지 않고 차마다 조금씩 다르게
@@ -324,7 +330,7 @@ fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
     last.0 = lit;
     let eye = cam.pos.as_vec3();
     let zoom = (cam.fov.to_radians() * 0.5).tan() / 0.577;
-    let Town { traffic, cars, .. } = town;
+    let Town { traffic, cars, beams, .. } = town;
     cars.retain(|id, v| {
         let ok = traffic.list.iter().any(|c| c.id == *id);
         if !ok {
@@ -354,8 +360,20 @@ fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
                 commands.spawn((crate::rays::Shape(m.clone(), coat.clone()), Transform::default(), ChildOf(e)));
                 coat
             });
-            CarView { e, lod: 9, wheels: vec![], roll: 0.0, was: c.pos, rider: None, tag, coat }
+            let (hl, two) = (c.kind.size().0, if c.kind == Kind::Bike { 2 } else { 0 });
+            let beam = [0, 1].map(|i| {
+                let z = if i == 0 { -hl } else { hl };
+                commands.spawn((Mesh3d(beams[two + i].clone()), mats.beacon.clone(), Transform::from_xyz(0.0, 0.0, z), Visibility::Hidden, bevy::light::NotShadowCaster, ChildOf(e))).id()
+            });
+            CarView { e, lod: 9, wheels: vec![], roll: 0.0, was: c.pos, rider: None, tag, beam, shone: false, coat }
         });
+        let shine = on && st.lamps > 0.02;
+        if v.shone != shine {
+            v.shone = shine;
+            for b in v.beam {
+                commands.entity(b).insert(if shine { Visibility::Inherited } else { Visibility::Hidden });
+            }
+        }
         if v.lod != lod {
             v.lod = lod;
             for w in v.wheels.drain(..) {

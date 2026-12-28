@@ -1,4 +1,4 @@
-import bevy_pbr::render::mesh_functions::get_tag;
+import bevy_pbr::render::mesh_functions::{get_tag, get_world_from_local};
 import bevy_pbr::render::pbr_bindings::{base_color_texture, base_color_sampler, emissive_texture, emissive_sampler, metallic_roughness_texture, metallic_roughness_sampler, occlusion_texture, occlusion_sampler};
 // 단추 그림과 계기 눈금을 모은 판(dash.png, 2048칸). q는 판 위의 칸 위치
 fn print_(q: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> { return textureSampleGrad(emissive_texture, emissive_sampler, q / 2048.0, dx / 2048.0, dy / 2048.0); }
@@ -126,6 +126,15 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         case 3: { s.base = vec3(0.020) * (0.8 + 0.5 * grime); s.rough = 0.92; }
         case 4: { s.base = vec3(0.60, 0.61, 0.63); s.rough = 0.24; s.metal = 0.95; }
         case 5: { s.base = vec3(0.008, 0.011, 0.013); s.rough = 0.05; s.refl = 0.65; s.glow = vec3(0.35, 0.40, 0.5) * 0.2 * w.lamps; }
+        case 41: { // 버스 창: 유리 너머로 밝은 천장 등과 손잡이, 앉고 선 승객의 그림자가 비친다. 밤에는 안이 환하다
+            let M = get_world_from_local(vin.instance_index); let R = mat3x3(M[0].xyz, M[1].xyz, M[2].xyz); let lp = (wp - M[3].xyz) * R; let ld = normalize((wp - view.world_position) * R); let ax = max(abs(ld.x), 0.12); let flank = abs(lp.x) > 1.15;
+            let t = select(1.1 / max(abs(ld.z), 0.2), 1.05 / ax, flank); let q = lp + ld * t; let far_ = smoothstep(0.02, 0.10, length(fwidth(wp))); var c = mix(vec3(0.30, 0.31, 0.32), vec3(0.62, 0.62, 0.60), smoothstep(1.3, 2.5, q.y));
+            let row = q.z / 0.82; let id = floor(row) + f32(tag >> 24u); let x = fract(row) - 0.5; let h = hash2(vec2(id, 5.0)); // 의자와 사람: 머리는 둥글고 어깨가 넓다
+            let seat = 1.0 - smoothstep(-0.02, 0.02, max(abs(x) - 0.30, q.y - 1.62)); c = mix(c, vec3(0.05, 0.12, 0.30), seat);
+            let up = select(1.60, 1.98, h.y > 0.6); let head_ = length(vec2(x * 0.82 - (h.x - 0.5) * 0.10, q.y - up)) - 0.115; let body_ = max(abs(x * 0.82 - (h.x - 0.5) * 0.10) - 0.21 + 0.25 * max(q.y - up + 0.32, 0.0), q.y - up + 0.13); let who = (1.0 - smoothstep(-0.02, 0.02, min(head_, body_))) * step(h.x, 0.62);
+            c = mix(c, mix(vec3(0.03, 0.025, 0.022), pick(vec3(0.10, 0.11, 0.14), vec3(0.30, 0.27, 0.22), vec3(0.24, 0.05, 0.05), vec3(0.06, 0.12, 0.20), h.y), step(head_, 0.0) * 0.0 + step(0.0, head_)), who); let bar = band(q.z / 1.1, 0.48, 0.52, 0.03) * step(1.2, q.y); c = mix(c, vec3(0.66, 0.50, 0.06), bar * 0.8);
+            let tube_ = smoothstep(2.30, 2.42, q.y); c = mix(c, vec3(0.34, 0.34, 0.33), far_ * 0.6);
+            s.base = vec3(0.010, 0.013, 0.015); s.rough = 0.05; s.refl = 0.65; s.glow = c * (vec3(1.0, 0.98, 0.92) * (9.0 + 16.0 * tube_) * w.lamps * w.night + dot(w.amb, vec3(0.33)) * 0.10 * (1.0 - w.night)); }
         case 6: { s.base = vec3(0.036, 0.035, 0.034) * (0.85 + 0.3 * grime); s.rough = 0.72; s.occ = 0.6; }
         case 7: { s.base = vec3(0.34, 0.32, 0.29); s.rough = 0.8; s.occ = 0.6; }
         case 8: { s.base = vec3(0.75, 0.78, 0.80); s.rough = 0.12; s.refl = 0.7; s.glow = vec3(1.0, 0.95, 0.86) * select(dim(2600.0, 60.0, w.night), dim(9000.0, 520.0, w.night), low) * select(1.0, 0.0, (tag & 0x100000u) != 0u); }

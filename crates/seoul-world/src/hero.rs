@@ -33,6 +33,18 @@ pub fn patch(w: &World, t: &mut TileData) {
         }
         t.buildings.push(Building { kind: 5, floors: (e.h / 4.1) as u8, height: e.h, base, low: base - 0.5, lift: e.lift, open: 0.0, label: 0, seed: 90, pts, style: e.s, hero: true, shops: vec![], marks });
     }
+    // 이순신 장군 동상 앞의 네모난 잔디밭
+    if let Some(p) = here(t, LAWN[0], LAWN[1]) {
+        let k = |v: f32| (v * 0.5).round() as usize;
+        for j in k(p[1])..k(p[1] + LAWN[3] - LAWN[1] + 6.0) {
+            for i in k(p[0] - 6.0)..k(p[0] + 14.0) {
+                let v = &mut t.cover[j * COVER + i];
+                if *v & 160 == 0 && *v & 31 != 9 {
+                    *v = if j < k(p[1] + LAWN[3] - LAWN[1]) && i >= k(p[0]) && i < k(p[0] + LAWN[2] - LAWN[0]) { 1 } else { 6 };
+                }
+            }
+        }
+    }
     // 종로타워: 유리 몸통, 금속 원기둥 셋, 꼭대기의 열린 고리
     if let Some(p) = here(t, 5223.0, -5022.0) {
         let n = |s: &str| w.looks.names.get(s).copied().unwrap_or(0);
@@ -208,8 +220,74 @@ pub fn build(t: &TileData, m: &mut CityMesh) {
     }
 }
 
+/// 광화문광장 이순신 장군 동상 앞의 잔디밭 (서쪽, 북쪽, 동쪽, 남쪽 끝)
+const LAWN: [f32; 4] = [4626.0, -5022.0, 4634.0, -4994.0];
+/// 광장에 놓인 꽃과 나무 화분: 이름, 자리, 모형의 +x가 향하는 방향. 기준은 참고 사진의 이순신 장군 동상 앞
+fn plaza() -> Vec<(&'static str, V2, V2)> {
+    let e = [1.0, 0.0];
+    let mut v = vec![("hut", [4605.0, -4999.0], [0.0, 1.0])];
+    v.extend([[4619.4, -4996.5], [4615.6, -4995.6], [4618.4, -5002.6], [4614.6, -5001.8], [4617.4, -5008.8], [4613.6, -5008.0]].map(|q| ("yew_pot", q, e)));
+    v.extend([[4620.6, -4990.6], [4612.4, -4990.2], [4616.6, -4990.8], [4608.8, -4991.6]].map(|q| ("flower_box", q, e)));
+    v.extend([(0, 4624.2, -5026.0), (1, 4628.6, -5026.4), (2, 4633.0, -5026.0), (2, 4626.4, -5030.0), (0, 4630.8, -5030.2)].map(|(k, x, z)| (["trough0", "trough1", "trough2"][k], [x, z], e)));
+    // 배롱나무는 동쪽 산책로 안쪽에 줄지어 선다
+    v.extend((0..12).map(|i| -5024.0 - 4.7 * i as f32).filter(|z| *z > -5078.0).map(|z| ("myrtle", [4638.7 - (z + 5016.0) * 0.105 - 3.6, z], e)));
+    // 이순신 장군과 세종대왕 사이: 꽃 화분과 주목이 두 줄로 이어진다
+    for i in 0..13 {
+        let z = -5078.0 - 13.5 * i as f32;
+        for s in [-1.0f32, 1.0] {
+            let q = [4627.0 - (z + 5048.0) * 0.012 + s * 8.6, z];
+            v.push(match (i + (s > 0.0) as i32) % 3 { 0 => ("yew_pot", q, e), 1 => (["trough0", "trough1", "trough2"][(i % 3) as usize], q, [0.0, 1.0]), _ => ("flower_box", q, [0.0, 1.0]) });
+        }
+    }
+    v
+}
+
 /// 동상과 전광판.
 pub fn scene(c: &Ctx, m: &mut PropMesh) {
+    for (name, q, d) in plaza() {
+        let Some(p) = here(c.t, q[0], q[1]) else { continue };
+        if c.cover(p) & (128 | 32) != 0 {
+            continue;
+        }
+        let r = match name { "hut" => 3.0, "myrtle" => 1.8, "yew_pot" => 1.2, _ => 1.4 };
+        for k in if name == "hut" { -2..=2 } else { 0..=0 } {
+            c.take(add(p, mul(d, k as f32 * 2.8)), r);
+        }
+        m.put(name, [p[0], c.y(p) + 0.03, p[1]], d);
+    }
+    // 잔디밭 둘레의 화강석 띠와 가운데 물길
+    if let Some(p) = here(c.t, LAWN[0], LAWN[1]) {
+        let (w, l) = (LAWN[2] - LAWN[0], LAWN[3] - LAWN[1]);
+        let stone = |k: f32| [0.27 * k, 0.264 * k, 0.250 * k, 0.0];
+        // 땅의 기울기를 따라 이어지는 길이 1 m의 판석
+        let mut slab = |a: V2, b: V2, hw: f32, h: f32, k: f32| {
+            let n = mul(right(norm(sub(b, a))), hw);
+            let at = |q: V2, s: f32, up: f32| { let r = add(q, mul(n, s)); [r[0], c.y(q) + up, r[1]] };
+            let from = m.solid.pos.len();
+            m.solid.quad([at(a, 1.0, h), at(b, 1.0, h), at(b, -1.0, h), at(a, -1.0, h)], [[0.0; 2]; 4], stone(k));
+            m.solid.quad([at(a, 1.0, -0.1), at(b, 1.0, -0.1), at(b, 1.0, h), at(a, 1.0, h)], [[0.0; 2]; 4], stone(k * 0.9));
+            m.solid.quad([at(b, -1.0, -0.1), at(a, -1.0, -0.1), at(a, -1.0, h), at(b, -1.0, h)], [[0.0; 2]; 4], stone(k * 0.9));
+            m.solid.uv[from..].fill([1.0, 0.0]);
+        };
+        for i in 0..l as i32 {
+            let z = p[1] + i as f32;
+            for (x, hw, h) in [(0.05, 0.36, 0.11), (w - 0.05, 0.36, 0.11), (w * 0.62, 0.16, 0.06)] {
+                slab([p[0] + x, z], [p[0] + x, z + 0.992], hw, h, 0.90 + 0.04 * ((i * 7 + x as i32) % 5) as f32);
+            }
+            if i % 2 == 0 {
+                c.take([p[0] + w * 0.5, z + 1.0], 4.6);
+            }
+        }
+        for i in 0..w as i32 {
+            for z in [0.05, l - 0.05] {
+                slab([p[0] + i as f32, p[1] + z], [p[0] + i as f32 + 0.992, p[1] + z], 0.36, 0.115, 0.92 + 0.03 * (i % 4) as f32);
+            }
+        }
+        // 동상을 가리지 않게 횡단보도 앞에는 가로수를 세우지 않는다
+        for i in 0..5 {
+            c.take([p[0] - 6.0 + i as f32 * 5.0, p[1] + l + 7.0], 5.0);
+        }
+    }
     let g = &c.w.glyphs;
     let black = |i: u8| signs::Ink { bg: [0; 3], ink: i, font: 3, glow: signs::DARK, seed: 0.4 };
     let south = |p: V2, y: f32| signs::Face { at: [p[0], y, p[1]], right: [1.0, 0.0], out: [0.0, 1.0] };

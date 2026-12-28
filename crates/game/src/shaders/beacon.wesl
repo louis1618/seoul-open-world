@@ -6,6 +6,11 @@ import bevy_pbr::render::{forward_io::{Vertex, decompress_vertex}, mesh_function
 fn vertex(vin: Vertex) -> VertexOutput {
     var o: VertexOutput; let v = decompress_vertex(vin, vin.instance_index); let w = world(); let k = i32(floor(v.color.a * 16.0));
     let c = mesh_functions::mesh_position_local_to_world(mesh_functions::get_world_from_local(vin.instance_index), vec4(v.position, 1.0)).xyz;
+    if k == 9 || k == 10 { // 달리는 차의 불빛이 길에 드리운 자국: 앞은 희게 길고, 뒤는 붉게 짧다
+        o.world_position = vec4(c, 1.0); o.position = position_world_to_clip(c); o.world_normal = vec3(0.0, 1.0, 0.0); o.uv = v.uv; let d0 = length(view.world_position - c);
+        o.color = vec4(v.color.rgb * w.lamps * mix(1.0, 0.55, w.wet) * (1.0 - smoothstep(260.0, 420.0, d0)), select(3.0, 2.0, k == 9));
+        @if(VERTEX_OUTPUT_INSTANCE_INDEX) { o.instance_index = vin.instance_index; }
+        return o; }
     let to = view.world_position - c; let d = max(length(to), 0.01); let L = to / d; let n = normalize(mesh_functions::mesh_normal_local_to_world(v.normal, vin.instance_index));
     // 빛무리 반지름(m), 가장 작은 화소 반지름, 밝기, 멀 때 남는 밝기, 앞으로 당기는 비율
     var r = 0.9; var px = 1.25; var pow_ = 6.0; var keep = 0.30; var pull = 0.0; var on = w.lamps; var col = v.color.rgb;
@@ -19,6 +24,8 @@ fn vertex(vin: Vertex) -> VertexOutput {
     else if k == 5 { r = 0.5; px = 1.5; pow_ = 7.0; keep = 0.35; on = max(w.night, 0.10); }
     else if k == 6 { r = 2.0; px = 2.4; pow_ = 34.0; keep = 0.5; pull = 0.10; col = vec3(0.92, 0.96, 1.0); on = max(w.night, 0.22 * haze) * smoothstep(0.06, 0.0, abs(fract(w.time * 1.1) - v.color.g * 0.62)); }
     else if k == 7 { r = 0.45; px = 1.15; pow_ = 5.0; keep = 0.16; pull = 0.08; on = w.night; }
+    else if k == 11 { r = 0.95; px = 1.1; pow_ = 7.0; keep = 0.22; }
+    else if k == 12 { r = 0.55; px = 0.9; pow_ = 3.2; keep = 0.20; }
     else if k == 8 { r = 2.6; px = 2.6; pow_ = 40.0; keep = 0.6; on = max(w.night, 0.22); }
     // 내 비행기에 달린 등은 눈앞에서 화면을 덮지 않게
     if k == 3 || k == 4 || k == 8 { let s = mix(0.22, 1.0, smoothstep(14.0, 110.0, d)); r *= s; pow_ *= mix(0.45, 1.0, s); }
@@ -36,6 +43,10 @@ fn vertex(vin: Vertex) -> VertexOutput {
 }
 @fragment
 fn fragment(vin: VertexOutput) -> FragmentOutput {
+    if vin.color.a > 1.5 { var o: FragmentOutput; let x = vin.uv.x - 0.5; let y = vin.uv.y; var g = 0.0;
+        if vin.color.a < 2.5 { let wide = 0.10 + 0.26 * y; let a = (abs(x) - 0.13 * (1.0 - 0.6 * y)) / wide; g = exp(-a * a * 1.6) * smoothstep(0.0, 0.16, y) * pow(max(1.0 - y, 0.0), 1.7) * smoothstep(0.5, 0.36, abs(x)); }
+        else { let q = vec2(x * 2.0, y); g = exp(-dot(q, q) * 3.4) * smoothstep(1.0, 0.7, y) * smoothstep(0.5, 0.36, abs(x)); }
+        o.color = vec4(vin.color.rgb * g, 0.0); return o; }
     let r2 = dot(vin.uv, vin.uv); let edge = max(1.0 - r2, 0.0);
     // 가까우면 작고 센 알맹이와 옅은 빛무리, 멀면 고른 점
     let near = exp(-r2 * 70.0) * 1.6 + 0.10 * edge * edge * exp(-r2 * 5.0); let g = mix(exp(-r2 * 3.0) * edge, near, smoothstep(0.35, 1.0, vin.color.a));

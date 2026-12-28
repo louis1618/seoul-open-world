@@ -96,6 +96,9 @@ pub struct Vehicle {
     pub horn: bool,
     /// 길을 터 주려고 뒤로 물러나는 남은 시간 (음수면 다시 물러나기 전 쉬는 시간)
     back: f32,
+    /// 정지선을 넘는 순간 빨간불이었는지
+    pub ran: bool,
+    before: bool,
 }
 /// 교통이 피해야 하는 것 (플레이어의 차, 사람).
 #[derive(Clone, Copy, Debug)]
@@ -215,6 +218,7 @@ impl Traffic {
             c.advance(dt, net, &mut rng);
             c.lane_change(dt, net, &lanes, i);
             c.shake(dt);
+            c.note(net, sc.time);
         }
         // 갈 곳이 없어진 차를 치운다
         let far = |c: &Vehicle| Vec2::new(c.pos.x - sc.eye.x, c.pos.z - sc.eye.z).length();
@@ -467,7 +471,7 @@ impl Traffic {
         let total = self.pool.last().map_or(0.0, |p| p.1);
         // 도로가 적은 곳에서는 차도 적게, 밤에는 한산하게
         let busy = [0.35, 0.25, 0.22, 0.2, 0.25, 0.45, 0.7, 1.0, 1.0, 0.95, 0.85, 0.85, 0.9, 0.9, 0.9, 0.9, 0.95, 1.0, 1.0, 1.0, 0.9, 0.8, 0.65, 0.5][(sc.hour as usize).min(23)];
-        let want = ((total / 32.0) as usize).min(self.want) as f32 * busy;
+        let want = ((total / 21.0) as usize).min(self.want) as f32 * busy;
         let fresh = std::mem::take(&mut self.fresh) || (self.list.is_empty() && total > 0.0);
         if self.pool.is_empty() {
             self.fresh = fresh;
@@ -487,21 +491,22 @@ impl Traffic {
             if b <= a {
                 continue;
             }
-            let s = rng.range(a, b);
+            // 빨간불 앞에는 줄이 서 있다
+            let q = fwd as usize;
+            let red = e.sig[q] && signal_state(e.node[q], e.axis[q], sc.time) == 0;
+            let s = if red && rng.chance(0.55) { b - rng.f() * (b - a).min(75.0) } else { rng.range(a, b) };
+            let queue = red && b - s < 80.0;
             let n = e.lanes_dir();
             let roll = rng.f();
             let night = sc.hour < 5.5 || sc.hour > 23.0;
-            let mut kind = match roll {
-                r if r < 0.36 => Kind::Sedan,
-                r if r < 0.58 => Kind::Suv,
-                r if r < 0.67 => Kind::Mini,
-                r if r < 0.80 => Kind::Taxi,
-                r if r < 0.86 => Kind::Van,
-                r if r < 0.93 => Kind::Truck,
-                r if r < 0.965 => Kind::Bus,
-                r if r < 0.99 => Kind::Bike,
-                _ => Kind::Sport,
+            // 큰길에는 버스와 배달 오토바이가 많고, 골목에는 승용차와 짐차가 많다 (종로3가 사진: 여덟 대 가운데 버스 석 대)
+            let share: [(f32, Kind); 9] = if e.k <= 4 && e.k >= 2 {
+                [(0.28, Kind::Sedan), (0.17, Kind::Suv), (0.05, Kind::Mini), (0.15, Kind::Taxi), (0.06, Kind::Van), (0.07, Kind::Truck), (0.12, Kind::Bus), (0.09, Kind::Bike), (0.01, Kind::Sport)]
+            } else {
+                [(0.35, Kind::Sedan), (0.21, Kind::Suv), (0.09, Kind::Mini), (0.11, Kind::Taxi), (0.06, Kind::Van), (0.07, Kind::Truck), (0.03, Kind::Bus), (0.07, Kind::Bike), (0.01, Kind::Sport)]
             };
+            let mut left = roll;
+            let mut kind = share.iter().find(|(w, _)| { left -= w; left <= 0.0 }).map_or(Kind::Sedan, |x| x.1);
             if kind == Kind::Bus && (e.k > 4 || night) {
                 kind = Kind::Taxi;
             }
@@ -525,7 +530,8 @@ impl Traffic {
             if flat > FAR || flat < if fresh { 22.0 } else if seen { 260.0 } else { NEAR } {
                 continue;
             }
-            if self.list.iter().any(|o| (o.pos - p).length_squared() < 13.0 * 13.0) || sc.blockers.iter().any(|b| (b.pos - p).length() < 16.0) {
+            let gap = if queue { 2.6 + kind.size().0 } else { 9.0 };
+            if self.list.iter().any(|o| (o.pos - p).length() < if queue && (o.lane != lane || o.edge != id) { 3.0 + (kind.size().0 - 2.4).max(0.0) + (o.kind.size().0 - 2.4).max(0.0) } else { gap + o.kind.size().0 }) || sc.blockers.iter().any(|b| (b.pos - p).length() < 16.0) {
                 continue;
             }
             let (_, dir) = e.along(fwd, s);
@@ -536,7 +542,7 @@ impl Traffic {
                 continue;
             }
             self.seq += 1;
-            let mut c = Vehicle { id: self.seq, kind, look: rng.below(1 << 24), edge: id, fwd, lane, s, next: None, curve: None, lat: e.lane_x(lane), v: (e.limit() * 0.7).min((5.0 * (room - 1.0)).sqrt()), acc: 0.0, front: p, rear: p - f * kind.size().0 * 1.15, pos: p, yaw: 0.0, pitch: 0.0, roll: e.tilt(fwd, s, e.lane_x(lane)).1.atan(), brake: false, blink: 0, shove: Vec3::ZERO, shove_v: Vec3::ZERO, spin: 0.0, spin_v: 0.0, hurt: 0.0, wait: 0.0, factor: rng.range(0.82, 1.08), swap: rng.range(2.0, 12.0), side: 0.0, side_to: 0.0, horn: false, back: 0.0 };
+            let mut c = Vehicle { id: self.seq, kind, look: rng.below(1 << 24), edge: id, fwd, lane, s, next: None, curve: None, lat: e.lane_x(lane), v: (e.limit() * 0.7).min((5.0 * (room - 1.0)).sqrt()) * if queue { 0.08 } else { 1.0 }, acc: 0.0, front: p, rear: p - f * kind.size().0 * 1.15, pos: p, yaw: 0.0, pitch: 0.0, roll: e.tilt(fwd, s, e.lane_x(lane)).1.atan(), brake: false, blink: 0, shove: Vec3::ZERO, shove_v: Vec3::ZERO, spin: 0.0, spin_v: 0.0, hurt: 0.0, wait: 0.0, factor: rng.range(0.82, 1.08), swap: rng.range(2.0, 12.0), side: 0.0, side_to: 0.0, horn: false, back: 0.0, ran: false, before: false };
             c.choose(net, rng);
             c.pose();
             self.list.push(c);
@@ -566,6 +572,21 @@ fn turn_angle(k: &Curve) -> f32 {
 }
 
 impl Vehicle {
+    /// 정지선을 넘는 순간의 신호를 적어 둔다.
+    fn note(&mut self, net: &Net, time: f64) {
+        let Some(e) = net.edges.get(&self.edge) else { return };
+        let end = self.fwd as usize;
+        if self.curve.is_some() || !e.sig[end] {
+            return;
+        }
+        let half = self.kind.size().0;
+        let line = 9.8f32.min((e.len - leave(e, self.fwd) - enter(e, self.fwd) - 2.0 * half) * 0.5).max(0.5);
+        if e.len - leave(e, self.fwd) - self.s - line - half > -1.4 {
+            (self.before, self.ran) = (true, false);
+        } else if std::mem::take(&mut self.before) {
+            self.ran = signal_state(e.node[end], e.axis[end], time) == 0;
+        }
+    }
     /// 이 도로가 끝나면 갈 길.
     fn choose(&mut self, net: &Net, rng: &mut Rng) {
         self.next = None;

@@ -283,6 +283,7 @@ for x in np.arange(-4.4, 4.5, 1.1): quad(p, (x-.01, .02, 5.91), (x+.01, .02, 5.9
 for r, ax in ((.62, 0), (.60, 1), (.58, 2)): p.tube([(4.3+r*(np.cos(a) if ax else 0), 1.25+r*np.sin(a)*(1 if ax != 1 else .35), 9.2+r*(np.cos(a) if not ax else (np.sin(a)*.94 if ax == 1 else 0))) for a in np.linspace(0, 2*np.pi, 33)], .030, I["verd"], 6)
 p.lathe([(0, .55), (.10, .55), (.14, .16), (.5, .10), (.62, .20), (.66, .001)], I["verd"], 16, axis=1, c=(4.3, 0, 9.2)); p.box((-4.3, .45, 9.2), (.34, .45, .34), I["gran1"], .03); p.lathe([(.90, .14), (1.30, .14), (1.30, .115), (1.0, .11)], I["verd"], 18, axis=1, c=(-4.3, 0, 9.2))
 statue("sejong", (.170, .118, .072), .55, p)
+import gardens; gardens.colors(col); I.update(C); gardens.build(put, I)
 M = Part(); head_ = {"colors": [(list(c)+[0])[:5] for c in T], "parts": {}}; blob = b""
 for k, (v, i) in out.items():
     head_["parts"][k] = [len(blob), len(v), len(i)]; blob += v[:, :6].astype("<f4").tobytes()+v[:, 8].astype("u1").tobytes()+(v[:, 9] if v.shape[1] > 9 else np.full(len(v), 255)).astype("u1").tobytes()+b"\0"*((-2*len(v)) % 4)+i.astype("<u4").tobytes(); print(f"{k:14s} 꼭짓점 {len(v):6d} 삼각형 {len(i)//3:6d} 크기 {np.ptp(v[:, :3], 0).round(2)}")

@@ -69,6 +69,10 @@ fn stout(name: &str) -> Option<(f32, f32)> {
         "kiosk" | "stall" => (1.0, 2.4),
         "shade_o" => (0.10, 3.0),
         "phone" => (0.45, 2.2),
+        "yew_pot" => (0.80, 3.4),
+        "flower_box" | "myrtle" => (0.72, 1.4),
+        "trough0" | "trough1" | "trough2" => (0.62, 0.6),
+        "hut" => (2.3, 4.0),
         _ => return None,
     })
 }

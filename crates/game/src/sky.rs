@@ -247,7 +247,7 @@ pub fn view() -> impl Bundle {
         soft,
         Bloom { intensity: BLOOM[0], ..Bloom::NATURAL },
         // 그늘의 푸른 기를 눌러 눈으로 보는 느낌에 가깝게
-        ColorGrading { global: ColorGradingGlobal { post_saturation: f("SEOUL_SAT", 1.06), exposure: f("SEOUL_EV", 0.0), ..default() }, shadows: ColorGradingSection { saturation: 0.82, contrast: f("SEOUL_CON", 1.05), ..default() }, highlights: ColorGradingSection { contrast: f("SEOUL_CON", 1.05), ..default() }, midtones: ColorGradingSection { saturation: 0.97, contrast: f("SEOUL_CON", 1.05), ..default() }, ..default() },
+        ColorGrading { global: ColorGradingGlobal { post_saturation: f("SEOUL_SAT", 1.17), exposure: f("SEOUL_EV", 0.0), ..default() }, shadows: ColorGradingSection { saturation: 0.92, contrast: f("SEOUL_CON", 1.05), ..default() }, highlights: ColorGradingSection { contrast: f("SEOUL_CON", 1.05), ..default() }, midtones: ColorGradingSection { saturation: 0.97, contrast: f("SEOUL_CON", 1.05), ..default() }, ..default() },
         TemporalAntiAliasing::default(),
         ScreenSpaceAmbientOcclusion::default(),
         // 강물이 화면의 풍경을 비추려고 읽는 그림 (water.wesl)
@@ -393,7 +393,7 @@ fn light(rail: Res<crate::metro::Rail>, c: Res<Climate>, pupil: Res<Pupil>, at: 
     }
     // 눈이 어둠에 적응하듯 해 높이에 맞춘 노출
     let s = d.y.asin().to_degrees();
-    let pts = [(-90.0, 2.7), (-10.0, 2.8), (-6.0, 3.9), (-4.0, 5.5), (-2.0, 8.0), (2.0, 11.3), (10.0, 12.9), (30.0, 13.7), (90.0, 14.0)];
+    let pts = [(-90.0, 2.7), (-10.0, 2.8), (-6.0, 3.9), (-4.0, 5.5), (-2.0, 8.0), (2.0, 11.4), (10.0, 13.05), (30.0, 13.9), (90.0, 14.2)];
     let mut ev = pts[pts.len() - 1].1;
     // 흐린 날은 해가 낮을 때 그만큼 먼저 어두워진다
     let low = s - 5.5 * cloud * smooth(7.0, -2.0, s);
@@ -449,7 +449,7 @@ fn light(rail: Res<crate::metro::Rail>, c: Res<Climate>, pupil: Res<Pupil>, at: 
             // 맑은 낮에는 볕과 그늘의 차이를 또렷하게. 엔진의 대비(0.5에서 곧게 벌리기)는 어두운 값을 모두 0으로 잘라
             // 그늘이 새까매지므로, 필름처럼 0.4를 축으로 거듭제곱 곡선을 쓴다
             if std::env::var("SEOUL_CON").is_err() {
-                let p = 1.06 + 0.12 * (1.0 - night) * (1.0 - cloud);
+                let p = 1.0 + 0.20 * (1.0 - night) * (1.0 - cloud);
                 let gain = 0.4f32.powf((1.0 - p) / p);
                 let g = &mut *g;
                 for s in [&mut g.shadows, &mut g.midtones, &mut g.highlights] {
@@ -461,7 +461,7 @@ fn light(rail: Res<crate::metro::Rail>, c: Res<Climate>, pupil: Res<Pupil>, at: 
             b.intensity = if fx() >> 8 & 1 == 0 { 0.0 } else { BLOOM[0] + (BLOOM[1] - BLOOM[0]) * night };
         }
         // 하늘빛만으로는 그늘이 새파래서, 햇빛이 땅과 벽에 되비친 빛을 더한다
-        let clear = (d.y.max(0.0) + 0.05 * smooth(-0.07, 0.04, d.y)) * 12800.0;
+        let clear = (d.y.max(0.0) + 0.05 * smooth(-0.07, 0.04, d.y)) * 7400.0;
         a.brightness = night * 2.6 + (1.0 - night) * (clear + (ev.exp2() * 1.65 * open - clear) * cloud);
         a.color = if night > 0.5 { Color::srgb(0.90, 0.90, 1.0) } else { Color::srgb(1.0, 0.92 + 0.06 * cloud, 0.80 + 0.18 * cloud) };
     }

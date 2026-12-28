@@ -205,6 +205,10 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if st.pat == 5 && v / max(vin.uv_b.y, 1.0) > 0.711 { st.pat = 1; st.x0 = 0.03; st.x1 = 0.97; st.y0 = 0.0; st.y1 = 1.0; st.dep = 0.08; st.s0 = 0.72; st.s1 = 0.99; st.acc = vec3(0.10, 0.13, 0.15); st.wall = vec3(0.42, 0.44, 0.45); st.glass = vec3(0.030, 0.050, 0.062); st.mirror = 0.6; }
     // 주택 양식이어도 가게가 든 앞면 1층은 유리 가게로 (city.rs의 layout과 같은 규칙)
     if part == 1 && st.gtype == 0 { st.gtype = 1; st.gf = 3.4; }
+    // 같은 양식이라도 건물마다 창의 폭과 살, 창틀 색이 다르다. 이름난 건물은 표에 적은 대로 둔다
+    let plain = !special && kind <= 5 && kind != 3 && (id < 37 || id > 76);
+    if plain { let jh = hash2(vec2(seed * 173.0 + 5.0, s2 * 61.0)); if st.x0 > 0.02 && st.x1 < 0.98 && kind != 4 { let j = (jh.x - 0.45) * 0.15; st.x0 = clamp(st.x0 + j, 0.035, 0.40); st.x1 = clamp(st.x1 - j, 0.60, 0.965); }
+        if kind <= 2 { st.nx = clamp(st.nx + floor(jh.y * 3.0) - 1.0, 1.0, 5.0); if jh.x > 0.35 { st.frame = pick(vec3(0.60, 0.60, 0.585), vec3(0.070, 0.070, 0.075), vec3(0.150, 0.080, 0.042), vec3(0.36, 0.37, 0.38), fract(jh.y * 7.3)); } } }
     var s = surf(st.wall, st.rough, N);
     let vert = abs(N.y) < 0.6;
     let grime = 0.86 + 0.22 * fbm(vec2(u * 0.35 + seed * 50.0, v * 0.07));
@@ -419,8 +423,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let r = hash2(cc); let r3 = hash1(cc * 1.7 + 9.0);
     let use_ = select(select(0, 1, office), 2, mode == 1); let wake = awake(w.sky, use_);
     let fl = hash1(vec2(cc.y * 3.1, seed * 77.0)); // 사무실은 층 단위로도 불이 켜진다
-    var on = step(r.x, lit * wake * select(1.0, mix(0.30, 1.75, step(0.52, fl)), office)); if mode == 2 || mode == 3 { on = 1.0; }
-    let farlit = clamp(lit * wake, 0.0, 1.0) * select(1.0, mix(0.35, 1.7, step(0.52, fl)), office && wy < 0.7) * mix(1.0, 0.55 + 0.9 * hash1(floor(cc / vec2(3.0, 1.0)) + 3.0), 1.0 - smoothstep(0.8, 2.5, wx));
+    var on = step(r.x, lit * wake * select(1.0, mix(0.62, 1.85, step(0.45, fl)), office)); if mode == 2 || mode == 3 { on = 1.0; }
+    let farlit = clamp(lit * wake, 0.0, 1.0) * select(1.0, mix(0.62, 1.75, step(0.45, fl)), office && wy < 0.7) * mix(1.0, 0.55 + 0.9 * hash1(floor(cc / vec2(3.0, 1.0)) + 3.0), 1.0 - smoothstep(0.8, 2.5, wx));
     // 한 칸이 화소보다 잘아져도 창이 한 덩어리로 뭉개지지 않게, 화소 크기에 맞춰 묶은 칸마다 켜고 끈다
     let lv = log2(max(vec2(wx, wy) * 1.5, vec2(1.0))); let l0 = floor(lv); let lt = smoothstep(0.35, 0.65, fract(max(lv.x, lv.y))); let few = clamp(farlit * 0.62, 0.0, 0.8);
     let sp0 = step(hash1(floor(cc / exp2(l0)) + l0 * 7.0), few); let sp1 = step(hash1(floor(cc / exp2(l0 + 1.0)) + (l0 + 1.0) * 7.0), few);
@@ -438,10 +442,22 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 커튼·블라인드
     let curtain = select(select(0.42, 0.30, office), 0.0, mode > 0); let cy = q.y / size.y; let cover_ = step(r3, curtain * 1.6) * step(mix(0.15, 0.75, r.y), cy) * (1.0 - sp);
     let cur = mix(vec3(0.60, 0.57, 0.50), vec3(0.42, 0.45, 0.48), r.y) * (0.86 + 0.14 * select(sin(q.x * 42.0), sin(q.y * 120.0), office) * (1.0 - far));
+    // 위층은 층마다 세 든 가게가 다르다: 색 시트지, 반쯤 내린 블라인드, 창마다 붙인 포스터
+    var film = 0.0; var ftone = vec3(0.0);
+    if plain && (kind == 0 || (kind == 5 && HH < 45.0)) && mode == 0 {
+        let ft = hash2(vec2(cell.y * 7.7 + 3.0, seed * 133.0 + s2 * 17.0)); let qy = clamp((q.y - lo.y) / max(hi.y - lo.y, 0.1), 0.0, 1.0); let hc = fract(ft.y * 5.31); let many = select(1.0, 0.55, kind == 5);
+        let hue = select(pick(vec3(0.40, 0.020, 0.025), vec3(0.020, 0.090, 0.380), vec3(0.62, 0.38, 0.020), vec3(0.020, 0.210, 0.090), hc * 2.0), pick(vec3(0.62, 0.170, 0.020), vec3(0.030, 0.270, 0.420), vec3(0.42, 0.030, 0.170), vec3(0.62, 0.62, 0.60), hc * 2.0 - 1.0), hc > 0.5);
+        if ft.x < 0.17 * many { film = mix(step(qy, 0.36 + 0.30 * ft.y), 0.45, far); ftone = hue; }
+        else if ft.x < 0.27 * many { film = mix(step(0.12, hash1(cc * 2.7)), 0.85, far); ftone = mix(hue, vec3(0.60), 0.18) * (0.75 + 0.35 * step(0.5, fract(qy * 2.0 + 0.24))); }
+        else if ft.x < 0.45 * many { film = mix(step(0.10 + 0.75 * hash1(cc * 5.3), qy), 0.5, far); ftone = mix(vec3(0.66, 0.64, 0.58), vec3(0.52, 0.56, 0.60), step(0.6, hc)) * (0.90 + 0.10 * sin(q.y * 130.0) * (1.0 - far)); }
+        else if ft.x < 0.60 * many { let hp = hash2(cc * 3.9 + 2.0); let bl = step(0.45 + 0.2 * hp.y, qy); film = mix(step(0.25, hp.x), 0.7, far); let c1 = pick(vec3(0.62, 0.44, 0.020), vec3(0.44, 0.022, 0.030), vec3(0.025, 0.120, 0.420), vec3(0.64, 0.63, 0.60), hp.y); let c2 = pick(vec3(0.05), vec3(0.64, 0.62, 0.58), vec3(0.62, 0.150, 0.020), vec3(0.020, 0.200, 0.110), fract(hp.x * 9.1)); ftone = mix(mix(c1, c2, bl), (c1 + c2) * 0.5, far); }
+        film *= 1.0 - sp;
+    }
     // 진짜 방이 놓인 칸: 24 m 안에서는 그린 방 대신 유리 너머가 비친다
     var clear = 0.0; if ext.w > 6.5 { let mid = wp - T * (pos.x - size.x * 0.5); clear = 1.0 - smoothstep(25.0, 32.0, length(mid.xz - view.world_position.xz)); }
     var see = mix(inside_, cur, cover_ * (1.0 - far) + curtain * 0.5 * far);
     var pane = glass * select(mix(0.42, 0.8, far), 0.05, store) + see * mix(select(select(0.055, 0.018, store), 0.030, mode >= 2), 0.04, w.night) + cur * cover_ * 0.12 * (1.0 - far); var prough = 0.05; var pmetal = 0.0; var refl = 0.5 + 1.05 * st.mirror; var pn = N;
+    if film > 0.0 { pane = mix(pane, ftone * 0.80, film); see = mix(see, ftone * 0.85, film * 0.9); prough = mix(prough, 0.16, film); refl = mix(refl, 0.55, film); }
     pane = mix(pane, st.acc * tone_, sp); prough = mix(prough, 0.22, sp); refl = mix(refl, 0.5, sp); on *= 1.0 - sp;
     // 가게 유리에 붙은 전단과 색띠, 내려진 셔터
     var shutter = 0.0;
@@ -471,12 +487,19 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     s.n = normalize(mix(s.n, normalize(pn + T * tilt.x + vec3(0.0, tilt.y, 0.0)), seen * (1.0 - bar)));
     s.occ = mix(s.occ, s.occ * mix(1.0, 0.80, clamp(dep * 2.0, 0.0, 1.0)) * select(1.0, 0.45, mode == 3), seen);
     // 가까이에서는 방 안이 보이도록 눈부심을 줄이고, 멀리서는 불빛 한 점으로 또렷하게
-    let lum = select(select(mix(10.0, 21.0, far), mix(10.0, 23.0, far), office), select(mix(17.0, 42.0, far), 15.0, mode >= 2), mode > 0) * select(mix(0.16, 1.30, pow(fract(r.y * 0.62 + r3 * 0.71), 1.7)) * mix(0.62, 1.18, clamp(q.y / size.y, 0.0, 1.0)), mix(0.45, 1.2, r.y), mode > 0) * mix(1.0, 2.3, smoothstep(350.0, 1300.0, dist)); // 창마다 밝기가 크게 다르고, 천장 등에 가까운 위쪽이 밝다
+    let lum = select(select(mix(13.0, 23.0, far), mix(15.0, 27.0, far), office), select(mix(17.0, 42.0, far), 15.0, mode >= 2), mode > 0) * select(mix(0.16, 1.30, pow(fract(r.y * 0.62 + r3 * 0.71), 1.7)) * mix(0.62, 1.18, clamp(q.y / size.y, 0.0, 1.0)), mix(0.45, 1.2, r.y), mode > 0) * mix(1.0, 2.3, smoothstep(350.0, 1300.0, dist)); // 창마다 밝기가 크게 다르고, 천장 등에 가까운 위쪽이 밝다
     let dayin = select(0.0, select(0.20, 1.45, store), store || mode >= 2) * (0.35 + 0.65 * il) * (1.0 - w.night) * dot(w.amb, vec3(0.33)) * (1.0 - shutter); // 낮에도 가게 안은 조명과 하늘빛으로 어렴풋이 보인다
     s.glow = see * (tone * il * lum * on + dayin) * seen * (1.0 - bar) * (1.0 - clear) + s.base * street_glow(w, v) * (1.0 - seen) * (0.72 + 9.0 * far_pool(wp.xz + w.origin, w, dist));
     // 멀어서 따로 세우지 않는 간판의 불빛: 상가 아래쪽에 색색으로 흩어진다
     let fs = smoothstep(450.0, 1000.0, dist) * w.lamps;
     if fs > 0.0 && st.gtype == 1 { let cs = floor(vec2(u0 / 4.5, v / 3.2)); let hs = hash2(cs + floor(seed * 251.0)); let hue = pick(vec3(1.0, 0.13, 0.06), vec3(0.16, 0.50, 1.0), vec3(0.95, 0.95, 1.0), vec3(1.0, 0.70, 0.30), hs.x); s.glow += hue * step(hs.y, 0.34) * step(v, 13.0) * 30.0 * fs; }
+    // 벽을 비추는 경관 조명: 기둥마다 아래에서 위로 쏘는 등과 꼭대기를 훑는 등. 건물마다 빛깔이 다르고, 반쯤은 끈 채다
+    if part <= 1 && (kind == 0 || kind == 4 || kind == 5) && HH > 13.0 && w.lamps > 0.0 {
+        let hf = hash2(vec2(floor(seed * 251.0) + 13.0, floor(s2 * 97.0))); let warm_ = pick(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.86, 0.66), vec3(0.74, 0.86, 1.0), vec3(1.0, 0.62, 0.50), hf.y);
+        let step_ = select(6.4, 4.2, kind == 0); let x_ = (fract(u0 / step_) - 0.5) * step_; let rise_ = max(v - 3.6, 0.0); let cone_ = exp(-x_ * x_ / (0.20 + 0.075 * rise_ * rise_)) / (1.0 + 0.055 * rise_ * rise_) * smoothstep(3.4, 4.2, v);
+        let crown = exp(-max(HH - v, 0.0) / 3.2) * step(0.35, hf.y); let use2 = select(0.50, 0.34, kind == 0);
+        s.glow += (s.base * (1.0 - s.metal) + 0.012) * warm_ * (cone_ * 26.0 + crown * 15.0) * step(hf.x, use2) * (1.0 - 0.85 * seen) * w.lamps * (1.0 - smoothstep(500.0, 1100.0, dist) * 0.6);
+    }
     // 고층 사옥 상부 경관 조명
     if (kind == 4 || kind == 10) && HH > 90.0 && part <= 1 { s.glow += vec3(0.90, 0.92, 1.0) * stripe(v, HH - 1.0, HH - 0.5, fv) * 40.0 * w.night * step(0.45, seed); }
     s.h = max(v, 0.5); var out_ = shade(vin, front, weather(s, w, vec2(u, v), 0.0, 0.0, N));

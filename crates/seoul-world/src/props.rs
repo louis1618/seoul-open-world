@@ -72,6 +72,7 @@ pub const THINGS: &[(&str, f32)] = &[
     ("exit_sign", 240.0), ("exit_mast", 240.0), ("bike", 90.0), ("dock", 90.0), ("bike_sign", 160.0), ("moto0", 130.0), ("moto1", 130.0), ("moto2", 130.0), ("moto3", 130.0), ("moto_plain", 130.0),
     ("bollard", 110.0), ("bollard_g", 110.0), ("hydrant", 110.0), ("bins", 130.0), ("cabinet", 190.0), ("cabinet_s", 170.0), ("bench_g", 130.0), ("bench_w", 130.0), ("planter", 160.0), ("planter_r", 130.0),
     ("kiosk", 240.0), ("stall", 240.0), ("shade_o", 260.0), ("fence", 200.0), ("post", 150.0), ("cone", 110.0), ("cctv", 200.0), ("phone", 200.0), ("pole", 330.0), ("pole_t", 330.0), ("yi", 1600.0), ("sejong", 1300.0),
+    ("yew_pot", 420.0), ("flower_box", 220.0), ("trough0", 260.0), ("trough1", 260.0), ("trough2", 260.0), ("myrtle", 420.0), ("banner_arm", 160.0), ("hut", 700.0),
 ];
 thread_local! {
     /// 숲에 빽빽이 심는 나무는 타일 메시에 합친다
@@ -382,6 +383,10 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
                 if c.inside(q) && vf & 2 == 0 && (!ground || (v & (128 | 32) == 0) || half > 5.0 && v & 128 == 0) {
                     c.take(q, 0.8);
                     lamp(m, [q[0], if ground { c.y(q) + 0.05 } else { y }, q[1]], mul(right(d), -side), if e.k <= 3 { 9.5 } else { 7.0 });
+                    let street = crate::signs::hash(c.w.name(e.name));
+                    if ground && (2..=3).contains(&e.k) && e.name != 0 && (street >> 9) % 10 < 7 && c.t.buildings.iter().any(|b| !b.shops.is_empty() && len(sub(b.pts[0], q)) < 60.0) {
+                        banner(c, m, [q[0], c.y(q) + 0.05, q[1]], d, street >> 3);
+                    }
                 }
                 alt = -alt;
                 s += step;
@@ -442,6 +447,31 @@ fn lamp(m: &mut PropMesh, p: V3, inward: V2, h: f32) {
     let (id, y, reach) = if h > 8.0 { ("lamp_hi", 9.5, 2.44) } else { ("lamp_lo", 6.6, 1.54) };
     m.put(id, p, [-inward[1], inward[0]]);
     m.lamps.push([p[0] + inward[0] * reach, p[1] + y, p[2] + inward[1] * reach]);
+}
+
+/// 큰길 가로등에 단 천 배너 한 쌍. 길마다 빛깔과 글귀가 같다. 앞뒤로 보인다.
+fn banner(c: &Ctx, m: &mut PropMesh, p: V3, d: V2, street: u32) {
+    const SETS: [([u8; 3], [u8; 3], u8, &str); 8] = [
+        ([214, 30, 86], [250, 196, 40], 1, "책읽는서울"), ([20, 128, 190], [240, 240, 236], 1, "걷기좋은길"), ([238, 118, 24], [30, 96, 60], 1, "꽃피는거리"), ([26, 140, 92], [244, 214, 60], 1, "숨쉬는도시"),
+        ([112, 48, 160], [240, 110, 150], 1, "빛나는서울"), ([236, 190, 30], [28, 60, 130], 0, "함께걷는길"), ([24, 60, 150], [226, 60, 48], 1, "문화의거리"), ([206, 34, 40], [246, 244, 236], 1, "축제의계절"),
+    ];
+    let (a, b, ink, text) = SETS[(street as usize) % SETS.len()];
+    m.put("banner_arm", p, right(d));
+    for s in [-1.0f32, 1.0] {
+        let (top, low) = if s > 0.0 { (a, b) } else { (b, a) };
+        for f in [-1.0f32, 1.0] {
+            let out = mul(d, f);
+            let q = add([p[0], p[2]], add(mul(right(d), 0.43 * s), mul(out, 0.018)));
+            let face = |y: f32| crate::signs::Face { at: [q[0], p[1] + y, q[1]], right: mul(right(d), -f), out };
+            let k = |bg: [u8; 3], ink: u8| crate::signs::Ink { bg, ink, font: 0, glow: crate::signs::DARK, seed: 0.3 };
+            crate::signs::plate(&mut m.signs, &c.w.glyphs, face(4.26), 0.66, 1.40, 0.0, 0.2, "", k(top, ink));
+            crate::signs::plate(&mut m.signs, &c.w.glyphs, face(3.31), 0.66, 0.50, 0.0, 0.17, "서울", k(low, if low[1] > 180 { 0 } else { 1 }));
+            let ink = if top[1] > 180 { 0 } else { ink };
+            for (i, ch) in text.chars().enumerate() {
+                crate::signs::letters(&mut m.letters, &c.w.glyphs, face(4.78 - i as f32 * 0.26), 0.24, &ch.to_string(), k(top, ink), 0.006, 1);
+            }
+        }
+    }
 }
 
 type At<'a> = dyn Fn(f32) -> (V2, V2, f32, bool, u8) + 'a;

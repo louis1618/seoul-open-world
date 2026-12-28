@@ -26,7 +26,7 @@ fn run(name: &str, lat: f64, lon: f64) {
     let w = world();
     let (net, col, eye) = setup(&w, lat, lon);
     let (mut tr, mut cr) = (Traffic::default(), Crowd::default());
-    (tr.want, cr.want) = (140, 110);
+    (tr.want, cr.want) = (320, 220);
     tr.reset();
     cr.reset();
     let dt = 1.0 / 30.0;
@@ -56,7 +56,7 @@ fn run(name: &str, lat: f64, lon: f64) {
                     let q = if d(0) < d(o.pts.len() - 1) { 0 } else { 1 };
                     if o.sig[q] && o.len > 40.0 {
                         crossed += 1;
-                        if (0..5).all(|k| signal_state(o.node[q], o.axis[q], time - k as f64) == 0) {
+                        if c.ran && (0..4).all(|k| signal_state(o.node[q], o.axis[q], time - k as f64) == 0) {
                             red += 1;
                         }
                     }
@@ -90,13 +90,14 @@ fn run(name: &str, lat: f64, lon: f64) {
                     let (c, _) = seoul_world::util::closest([q[0][0], q[0][2]], [q[1][0], q[1][2]], [p.pos.x, p.pos.z]);
                     (Vec2::from(c) - Vec2::new(p.pos.x, p.pos.z)).length() < e.half - 0.8
                 }));
-                let _ = v;
+                if on && p.doing != Doing::Cross && p.doing != Doing::Dodge && i % 900 == 0 { println!("  길 위 {:?} {:.0} {:.0} 덮개 {} 갈래 {:?}", p.doing, p.pos.x, p.pos.z, v, p.path()); }
                 road += (on && p.doing != Doing::Cross && p.doing != Doing::Dodge) as usize;
             }
         }
     }
     let ms = t0.elapsed().as_secs_f32() * 1000.0 / steps as f32;
     println!("{name}: 차 {} 평균 {:.1} m/s, 멈춤 {:.0}%, 겹침 {:.2}%, 신호 통과 {crossed} 중 위반 {red}, 순간이동 {jump}, 사람 {} 차도 위 {:.2}%, 한 단계 {ms:.2} ms", tr.list.len(), speed / n.max(1) as f32, stuck as f32 * 100.0 / n.max(1) as f32, overlap as f32 * 100.0 / n.max(1) as f32, cr.list.len(), road as f32 * 100.0 / pn.max(1) as f32);
+    println!("   횡단보도 {}곳, 버스 {} 이륜차 {}", cr.ways().len(), tr.list.iter().filter(|c| c.kind == Kind::Bus).count(), tr.list.iter().filter(|c| c.kind == Kind::Bike).count());
     let kinds: Vec<_> = [Doing::Walk, Doing::Wait, Doing::Cross, Doing::Dodge, Doing::Stand].iter().map(|k| cr.list.iter().filter(|p| p.doing == *k).count()).collect();
     println!("   걷기·기다림·건너기·비키기·서 있기 {kinds:?}");
     assert!(tr.list.len() > 25 && cr.list.len() > 15, "너무 한산함");
@@ -117,6 +118,15 @@ fn gangnam() {
 #[test]
 fn hongdae() {
     run("홍대입구", 37.5563, 126.9235);
+}
+#[test]
+fn jongno() {
+    run("종로3가", 37.5704, 126.9920);
+}
+/// 이순신 동상 앞: 갈라진 세종대로를 건너는 횡단보도에도 사람이 있어야 한다
+#[test]
+fn gwanghwamun() {
+    run("광화문", 37.5702, 126.9769);
 }
 #[test]
 fn routes() {

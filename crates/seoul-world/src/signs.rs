@@ -24,6 +24,8 @@ pub const NEON: f32 = 5.0;
 pub const POSTER: f32 = 6.0;
 /// 위에서 등으로 비춘 나무·금속 판
 pub const WASH: f32 = 7.0;
+/// 천막 차양: 천을 뚫고 가게 불빛이 비친다. ink 0 무지, 1 흰 줄무늬
+pub const CLOTH: f32 = 8.0;
 
 /// 간판이 놓인 평면: 가운데, 보는 사람의 오른쪽, 바깥쪽.
 #[derive(Clone, Copy)]
@@ -298,7 +300,7 @@ impl Pen<'_> {
         }
         let bg = linear(k.bg);
         let c = if led { [0.30, 0.24, 0.20] } else if k.glow == LETTERS { bg.map(|v| 0.16 + v * 0.4) } else { bg.map(|v| v * 0.85 + 0.05) };
-        let s = half[0] * half[1] * 4.0 * (0.55 + 0.75 * (k.seed * 3.1).fract());
+        let s = half[0] * half[1] * 4.0 * (0.90 + 1.10 * (k.seed * 3.1).fract());
         self.lit.push(Light { p: [f.at[0], f.at[2]], y: (f.at[1] - self.base).max(0.0), n: f.out, rgb: c.map(|v| v * s) });
     }
     fn text(&mut self, g: &Glyphs, f: &Face, o: f32, em: f32, wide: f32, text: &str, k: Ink) {
@@ -448,6 +450,29 @@ impl Pen<'_> {
         rim(self.s, f, half, o, 0.035, &k);
         self.lit.push(Light { p: [f.at[0], f.at[2]], y: f.at[1] - self.base, n: f.out, rgb: linear(rgb).map(|c| c * half[0].min(4.0) * 5.0) });
     }
+    /// 가게 앞 천막 차양: f는 천이 벽에 붙는 줄의 가운데, w 폭, d 내민 길이, drop 앞이 처진 높이.
+    pub fn awning(&mut self, f: &Face, w: f32, d: f32, drop: f32, rgb: [u8; 3], striped: bool, seed: f32) {
+        let k = Ink { bg: rgb, ink: striped as u8, font: 0, glow: CLOTH, seed };
+        let hw = w * 0.5;
+        let uv = |u: f32, v: f32| [u / 8.0, v / 8.0];
+        let mut quad = |p: [V3; 4], v: [f32; 2]| {
+            let t = [uv(-hw, v[0]), uv(hw, v[0]), uv(hw, v[1]), uv(-hw, v[1])];
+            self.s.quad(p, t, k.color());
+            self.s.quad([p[1], p[0], p[3], p[2]], [t[1], t[0], t[3], t[2]], k.color());
+            self.s.uv1.resize(self.s.pos.len(), [k.glow, k.seed]);
+        };
+        let (y1, y2) = (-drop, -drop - 0.20);
+        quad([f.p(-hw, y1, d), f.p(hw, y1, d), f.p(hw, 0.0, 0.03), f.p(-hw, 0.0, 0.03)], [0.2, 0.2 + d]);
+        quad([f.p(-hw, y2, d + 0.004), f.p(hw, y2, d + 0.004), f.p(hw, y1, d + 0.004), f.p(-hw, y1, d + 0.004)], [0.0, 0.2]);
+        // 양옆의 세모꼴 천
+        for s in [-hw, hw] {
+            let p = [f.p(s, y1, d), f.p(s, 0.0, 0.03), f.p(s, y1, 0.03)];
+            for q in [[p[0], p[1], p[2], p[2]], [p[1], p[0], p[2], p[2]]] {
+                self.s.quad(q, [uv(0.0, 0.3), uv(0.0, 0.3), uv(0.0, 0.3), uv(0.0, 0.3)], k.color());
+            }
+            self.s.uv1.resize(self.s.pos.len(), [k.glow, k.seed]);
+        }
+    }
     /// 가게 위 가로 간판.
     pub fn fascia(&mut self, g: &Glyphs, f: Face, w: f32, h: f32, b: &Board) {
         let (hw, hh, t) = (w * 0.5, h * 0.5, 0.17);
@@ -513,12 +538,14 @@ fn f_at(f: &Face, v: f32) -> Face {
 }
 
 /// 체인이 아닌 가게의 배색: (바탕, 글자색 번호, 방식, 곁들인 색). 종로 거리 사진의 간판 비율에 맞췄다.
-const SCHEMES: [([u8; 3], u8, f32, [u8; 3]); 26] = [
+const SCHEMES: [([u8; 3], u8, f32, [u8; 3]); 38] = [
     ([28, 28, 30], 0, LETTERS, [200, 40, 40]), ([22, 22, 24], 0, PANEL, [214, 32, 40]), ([36, 34, 33], 8, LETTERS, [180, 140, 80]), ([248, 248, 244], 1, PANEL, [206, 30, 36]), ([246, 244, 236], 2, PANEL, [30, 32, 36]), ([248, 248, 248], 3, PANEL, [236, 120, 30]),
     ([190, 24, 30], 0, PANEL, [250, 220, 60]), ([206, 30, 30], 5, PANEL, [30, 26, 26]), ([24, 70, 160], 0, PANEL, [250, 250, 250]), ([14, 110, 80], 0, PANEL, [240, 230, 180]), ([250, 206, 30], 1, PANEL, [200, 26, 32]), ([244, 246, 240], 4, PANEL, [16, 110, 70]),
     ([96, 62, 40], 8, LETTERS, [226, 200, 150]), ([74, 50, 36], 0, LETTERS, [230, 170, 70]), ([58, 62, 66], 0, LETTERS, [90, 200, 220]), ([252, 214, 40], 2, PANEL, [30, 30, 34]), ([20, 44, 60], 0, LETTERS, [240, 200, 70]), ([230, 100, 24], 0, PANEL, [40, 28, 24]),
     ([250, 250, 248], 1, PANEL, [240, 190, 30]), ([50, 34, 110], 0, PANEL, [250, 210, 60]), ([22, 22, 24], 5, PANEL, [206, 28, 34]), ([244, 244, 246], 9, PANEL, [110, 50, 150]), ([0, 120, 190], 0, PANEL, [250, 250, 250]), ([110, 40, 130], 0, PANEL, [250, 230, 90]),
     ([252, 252, 252], 2, PANEL, [20, 70, 160]), ([26, 26, 30], 10, LETTERS, [230, 60, 150]),
+    ([216, 14, 40], 0, PANEL, [250, 220, 40]), ([255, 122, 0], 0, PANEL, [30, 26, 26]), ([0, 150, 84], 0, PANEL, [250, 214, 40]), ([18, 52, 190], 5, PANEL, [240, 60, 40]), ([252, 224, 0], 1, PANEL, [220, 20, 30]), ([226, 0, 104], 0, PANEL, [250, 240, 90]),
+    ([0, 156, 214], 0, PANEL, [250, 210, 30]), ([128, 196, 30], 1, PANEL, [20, 90, 50]), ([252, 226, 20], 3, PANEL, [20, 60, 160]), ([210, 20, 30], 0, PANEL, [250, 250, 250]), ([20, 84, 200], 0, PANEL, [250, 220, 30]), ([250, 250, 250], 2, PANEL, [250, 200, 0]),
 ];
 /// 업종마다 어울리는 글꼴: 식당과 술집은 붓글씨와 둥근 글씨, 병원과 학원은 반듯한 글씨.
 fn face_of(trade: u8, h: u32) -> u8 {
