@@ -203,7 +203,9 @@ fn greens(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
             let v = c.cover(p);
             let (a, h, r) = (rng.f(), rng.f(), rng.f());
             let q = add(c.o, p);
-            if v & (128 | 32) != 0 || LAWNS.iter().any(|l| len(sub(q, [l[0], l[1]])) < l[2]) {
+            // 광화문광장 한가운데는 동상과 북악산이 한눈에 보이게 비어 있다
+            let axis = q[1] > -5480.0 && q[1] < -4955.0 && (q[0] - 4627.0 - (q[1] + 5048.0) * 0.010).abs() < 15.0;
+            if v & (128 | 32) != 0 || axis || LAWNS.iter().any(|l| len(sub(q, [l[0], l[1]])) < l[2]) {
                 continue;
             }
             let (prob, h0, h1, kind) = match v & 31 {

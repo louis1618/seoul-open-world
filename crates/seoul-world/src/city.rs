@@ -955,7 +955,7 @@ fn clutter(w: &mut MeshBuf, b: &Building, lay: &Layout, backs: &[Wall], rng: &mu
         if rng.chance(0.55) {
             pipe(w, q.face(q.len * 0.5 - 0.25, 0.0, 0.0), b.base, b.base + b.height - 0.1, 0.05, code(b.kind, METAL, b.seed, 1.0, 1.0));
         }
-        if b.kind != 0 && rng.chance(0.6) {
+        if rng.chance(0.6) && matches!(b.kind, 1 | 2) && lay.floors < 7.0 {
             let u = -(q.len * 0.5 - 0.35);
             pipe(w, q.face(u, 0.0, 0.0), b.low - 0.2, b.base + b.height - 1.6, 0.022, code(b.kind, TANK_Y, b.seed, 1.0, 1.0));
         }

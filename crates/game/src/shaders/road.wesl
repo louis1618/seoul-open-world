@@ -164,7 +164,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let d = vec2(x - side * (half - 1.4), y - 11.2 - k * 32.0); let r = dot(d, d) / 75.0; g += 1.0 / ((1.0 + r) * (1.0 + r));
         }
         // 가까이는 빛 지도(town_light)가 실제 등 자리대로 비추므로 멀리서만 그린다
-        s.glow += s.base * SODIUM * w.lamps * (1.0 + 14.0 * g * smoothstep(360.0, 500.0, dist)) * mix(1.0, 5.5, smoothstep(300.0, 800.0, dist));
+        s.glow += s.base * SODIUM * w.lamps * (1.0 + 14.0 * g * smoothstep(360.0, 500.0, dist)) * mix(1.0, select(5.5, 9.0, m <= 3), smoothstep(300.0, 800.0, dist));
     } else if m != 11 && m != 10 && m != 8 { s.glow += s.base * street_glow(w, 0.0) * select(0.7, 1.3, m == 15); }
     // 멀리 있는 큰길의 차들: 가까워지면 실제 교통으로 바뀐다
     if m <= 4 && lanes >= 1.0 && dist > 420.0 && w.snow < 2.0 {
@@ -172,7 +172,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let v = mix(9.0, 21.0, f32(4 - m) / 4.0) * (0.85 + 0.3 * hash1(vec2(id, 3.0)));
         let gap = mix(46.0, 27.0, step(f32(m), 2.5)); let q = (y - dir * v * w.time) / gap + hash1(vec2(id, half)) * 7.0;
         let c0 = floor(q); let h = hash2(vec2(c0, id + half * 3.0)); let off = (fract(q) - 0.2 - 0.6 * h.x) * gap * dir;
-        let on = step(h.y, 0.62) * smoothstep(420.0, 520.0, dist); let ax = (fract(lx) - 0.5) * lw;
+        let on = step(h.y, mix(0.62, 0.86, w.night)) * smoothstep(420.0, 520.0, dist); let ax = (fract(lx) - 0.5) * lw;
         let grow = max(fx, 0.0) * 0.6; let gy = fy * 0.6;
         let body = stripe(off, -2.3, 2.3, fy) * stripe(ax, -0.95, 0.95, fx) * on;
         let paint = select(select(vec3(0.62), vec3(0.03), h.x > 0.45), select(vec3(0.30, 0.31, 0.33), vec3(0.55, 0.28, 0.03), h.x > 0.90), h.x > 0.72);
@@ -180,7 +180,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         // 다가오는 쪽은 전조등, 멀어지는 쪽은 미등
         let away = step(0.0, dot(vec2(dir, 0.0), vec2(dpdy(y) * -1.0, 0.0)));
         let dotl = stripe(off, -2.4 - gy, 2.4 + gy, fy) * stripe(abs(ax), 0.25 - grow, 0.85 + grow, fx);
-        s.glow += mix(vec3(1.0, 0.90, 0.74) * 170.0, vec3(1.0, 0.05, 0.02) * 46.0, away) * dotl * on * w.lamps;
+        s.glow += mix(vec3(1.0, 0.90, 0.74) * 260.0, vec3(1.0, 0.05, 0.02) * 95.0, away) * dotl * on * w.lamps;
         s.glow += s.base * vec3(1.0, 0.92, 0.8) * stripe(off, 2.0, 16.0, fy) * on * 26.0 * w.lamps * (1.0 - away);
     }
     let rut = select(0.0, smoothstep(0.16, 0.0, abs(abs(fract(lx) - 0.5) - 0.25)), big);

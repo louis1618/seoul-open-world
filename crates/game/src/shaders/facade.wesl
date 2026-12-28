@@ -390,8 +390,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let lv = log2(max(vec2(wx, wy) * 1.5, vec2(1.0))); let l0 = floor(lv); let lt = smoothstep(0.35, 0.65, fract(max(lv.x, lv.y))); let few = clamp(farlit * 0.62, 0.0, 0.8);
     let sp0 = step(hash1(floor(cc / exp2(l0)) + l0 * 7.0), few); let sp1 = step(hash1(floor(cc / exp2(l0 + 1.0)) + (l0 + 1.0) * 7.0), few);
     let sparkle = mix(farlit, mix(sp0, sp1, lt) * 1.9, 0.80);
-    on = mix(on, sparkle, far) * w.night;
-    var tone0 = vec3(0.0); if mode == 1 { let ti = till(w, seed, cell.x, trade, lit); on = mix(ti.on, sparkle, far) * w.night * select(1.0, 0.0, trade == 12); tone0 = ti.tone; }
+    on = mix(on, sparkle, far) * w.night * w.dusk;
+    var tone0 = vec3(0.0); if mode == 1 { let ti = till(w, seed, cell.x, trade, lit); on = mix(ti.on, sparkle, far) * w.night * w.dusk * select(1.0, 0.0, trade == 12); tone0 = ti.tone; }
     var tone = select(mix(vec3(1.0, 0.70, 0.40), vec3(1.0, 0.86, 0.68), r.y), mix(vec3(1.0, 0.92, 0.80), vec3(0.94, 0.97, 1.0), step(0.55, r3)), office); if mode == 1 { tone = tone0; }
     var inside_ = vec3(0.10); var il = 0.75; let store = mode == 1;
     if lod < 0.6 && seen > 0.0 {

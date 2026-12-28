@@ -3,6 +3,7 @@ import bevy_pbr::render::mesh_functions::get_tag;
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let tag = get_tag(vin.instance_index); let k = (tag >> 8u) & 31u; let gp = vin.world_position.xz + w.origin; let id = vin.uv.x; let h = vin.uv.y; let season = w.season;
+    if w.snow > 0.20 + 0.75 * hash1(vec2(id * 53.0, 1.0)) { discard; } // 눈에 묻힌 풀
     var c = mix(mix(vec3(0.140, 0.172, 0.078), vec3(0.108, 0.140, 0.064), clamp(season, 0.0, 1.0)), mix(vec3(0.18, 0.175, 0.075), vec3(0.215, 0.185, 0.125), clamp(season - 2.0, 0.0, 1.0)), clamp(season - 1.0, 0.0, 1.0));
     let dry = vec3(0.27, 0.225, 0.125); if k == 14u || k == 5u { c = mix(c, dry, 0.25 + 0.35 * hash1(vec2(id * 91.0, 3.0))); } if k == 2u { c = mix(c * 0.6, dry * 0.7, 0.35); }
     c *= 0.72 + 0.56 * fbm(gp * 0.021); c = mix(c, c * vec3(1.18, 1.02, 0.72), smoothstep(0.45, 0.75, fbm(gp * 0.06 + 9.0)) * 0.7);

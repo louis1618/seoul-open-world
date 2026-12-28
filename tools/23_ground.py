@@ -53,6 +53,9 @@ def job(j):
             any_ = True; d.polygon([(float(a)/2+H, float(b)/2+H) for a, b in p], fill=1, outline=1)
         if any_:
             da = nd.distance_transform_edt(np.asarray(im) == 0)*2; bed = np.isin(new, (0, 7)) & ((w & 160) == 0) & (da > 0) & (da < 5.5+5*n1) & (dr > 2) & (noise(i, j, 7, 3) > 0.30); new[bed] = 1; got[3] += bed[H:-H, H:-H].sum()
+        # 5) 숭례문 둘레의 마사토는 실제로 깔린 잿빛 판석으로
+        gx = (np.arange(N+2*H)-H+(i+X0)*N)*2+1-4490; gz = (np.arange(N+2*H)-H+(j+Z0)*N)*2+1+3820
+        if np.abs(gx).min() < 75 and np.abs(gz).min() < 75: sand = ((new & 31) == 3) & (np.hypot(gx[None, :], gz[:, None]) < 75); new[sand] = new[sand]-3+6
         cut = slice(H, -H); got[:3] += [m[cut, cut].sum() for m in (bank, wild, yard)]; q = new[cut, cut]
         out.append(None if (q == c).all() else q.astype(np.uint8))
     rows = [out[i].tobytes() if out[i] is not None else None for i in range(NX)]

@@ -12,6 +12,7 @@ use seoul_world::mesh::MeshBuf;
 use std::path::{Path, PathBuf};
 
 const H_LEAF_PRE: Handle<Shader> = uuid_handle!("5b1f4c02-6d0a-4a3e-9a51-0000000000f5");
+const H_SHOP_PRE: Handle<Shader> = uuid_handle!("5b1f4c02-6d0a-4a3e-9a51-0000000000f6");
 /// 화질 기법 스위치: 0 잡음, 1 법선 지도, 2 거칠기, 3 구석 그늘, 4 부드러운 그림자, 5 빛 스밈, 6 반사, 7 안개, 8 빛 번짐, 9 톤 매핑, 10 움직임 번짐, 11 렌즈. 견줄 때만 `SEOUL_FX`로 끈다.
 pub fn fx() -> u32 {
     std::env::var("SEOUL_FX").ok().and_then(|v| v.parse().ok()).unwrap_or(u32::MAX)
@@ -60,7 +61,7 @@ macro_rules! ext {
                 $h.into()
             }
             fn prepass_fragment_shader() -> ShaderRef {
-                if $h == H_LEAF { H_LEAF_PRE.into() } else { ShaderRef::Default }
+                if $h == H_LEAF { H_LEAF_PRE.into() } else if $h == H_SHOP { H_SHOP_PRE.into() } else { ShaderRef::Default }
             }
             fn enable_prepass() -> bool {
                 $prepass
@@ -92,6 +93,7 @@ ext!(Grass, H_GRASS, "5b1f4c02-6d0a-4a3e-9a51-000000000016", "grass.wesl", true)
 ext!(Shop, H_SHOP, "5b1f4c02-6d0a-4a3e-9a51-000000000014", "shop.wesl", true);
 ext!(FarGround, H_FAR, "5b1f4c02-6d0a-4a3e-9a51-000000000009", "far.wesl", false);
 ext!(Fall, H_FALL, "5b1f4c02-6d0a-4a3e-9a51-00000000000b", "fall.wesl", false);
+ext!(Film, H_FILM, "5b1f4c02-6d0a-4a3e-9a51-000000000016", "film.wesl", false);
 ext!(Vehicle, H_VEHICLE, "5b1f4c02-6d0a-4a3e-9a51-00000000000c", "vehicle.wesl", true);
 ext!(Person, H_PERSON, "5b1f4c02-6d0a-4a3e-9a51-00000000000d", "person.wesl", true);
 ext!(Beacon, H_BEACON, "5b1f4c02-6d0a-4a3e-9a51-00000000000f", "beacon.wesl", false);
@@ -211,7 +213,7 @@ impl Plugin for GfxPlugin {
                 MaterialPlugin::<Mat<Prop>>::default(),
                 (MaterialPlugin::<Mat<Mono>>::default(), MaterialPlugin::<Mat<Jet>>::default(), MaterialPlugin::<Mat<Shop>>::default(), MaterialPlugin::<Mat<Spray>>::default(), MaterialPlugin::<Mat<Grass>>::default()),
                 MaterialPlugin::<Mat<FarGround>>::default(),
-                MaterialPlugin::<Mat<Fall>>::default(),
+                (MaterialPlugin::<Mat<Fall>>::default(), MaterialPlugin::<Mat<Film>>::default()),
                 MaterialPlugin::<Mat<Vehicle>>::default(),
                 MaterialPlugin::<Mat<Person>>::default(),
             ))
@@ -233,6 +235,8 @@ impl Plugin for GfxPlugin {
         Jet::load(&mut sh); Spray::load(&mut sh); Grass::load(&mut sh);
         FarGround::load(&mut sh);
         Fall::load(&mut sh);
+        Film::load(&mut sh);
+        sh.insert(&H_SHOP_PRE, Shader::from_wesl(include_str!("shaders/shop_pre.wesl"), "seoul/shop_pre.wesl")).unwrap();
         Vehicle::load(&mut sh);
         Person::load(&mut sh);
         Beacon::load(&mut sh);
@@ -297,7 +301,8 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
         shop: MeshMaterial3d(shop.add(Mat { base: base(), extension: Shop { gcol: goods, ..Shop::new(&sh, Vec4::ZERO) } })),
         facade: MeshMaterial3d(facade.add(Mat { base: base(), extension: Facade { cover: looks.clone(), ..Facade::new(&sh, Vec4::ZERO) } })),
         road: MeshMaterial3d(road.add(Mat { base: base(), extension: Road::new(&sh, Vec4::ZERO) })),
-        water: MeshMaterial3d(water.add(Mat { base: base(), extension: Water::new(&sh, Vec4::ZERO) })),
+        // 이미 그린 화면을 읽어 물에 비추려고 투과 단계에서 그린다 (water.wesl의 mirror)
+        water: MeshMaterial3d(water.add(Mat { base: StandardMaterial { specular_transmission: 0.001, ..base() }, extension: Water::new(&sh, Vec4::ZERO) })),
         leaf: MeshMaterial3d(leaf.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, diffuse_transmission: 0.3, ..mask(trees[0].clone()) }, extension: Leaf::new(&sh, Vec4::ZERO) })),
         sign: MeshMaterial3d(sign.add(Mat { base: StandardMaterial { base_color_texture: Some(glyphs.clone()), emissive_texture: Some(posters.clone()), ..base() }, extension: Sign { cover: looks.clone(), ..Sign::new(&sh, Vec4::ZERO) } })),
         letters: MeshMaterial3d(sign.add(Mat { base: StandardMaterial { base_color_texture: Some(glyphs), emissive_texture: Some(posters), alpha_mode: AlphaMode::Blend, ..base() }, extension: Sign { cover: looks, ..Sign::new(&sh, Vec4::X) } })),

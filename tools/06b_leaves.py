@@ -30,6 +30,24 @@ def frame(p, spread, side, lean=.0):
         out.append(seg)
     out.append([(*pts[i], *pts[i+1], math.atan2(pts[i+1][1]-pts[i][1], pts[i+1][0]-pts[i][0])) for i in range(2, 7)])
     return out
+def spray(p, spread, side, bare):
+    """잔가지: 가운데 가지에서 옆가지가, 옆가지에서 다시 더 가는 가지가 갈라진다. 겨울에는 더 잘게 갈라진다"""
+    q, W_ = p.q, p.w; out = []; x, y, a = W_/2, W_*.995, -math.pi/2; pts = [(x, y)]
+    for i in range(7): a += q.normal(0, .12)-.25*(a+math.pi/2); x += math.cos(a)*W_*.128; y += math.sin(a)*W_*.128; pts.append((x, y))
+    for i in range(7): p.twig(pts[i], pts[i+1], 13-1.5*i, 11.5-1.5*i)
+    def go(px, py, an, L, w, n):
+        seg = []; m = 4
+        for j in range(m):
+            an += q.normal(0, .13); nx, ny = px+math.cos(an)*L/m, py+math.sin(an)*L/m
+            if not (W_*.03 < nx < W_*.97 and W_*.03 < ny < W_*.97): break
+            p.twig((px, py), (nx, ny), w*(1-.16*j), w*(.84-.16*j)); seg.append((px, py, nx, ny, an)); px, py = nx, ny
+            if n and q.random() < (.92 if bare else .70): go(px, py, an+(1 if j % 2 else -1)*(.45+.35*q.random()), L*(.42+.2*q.random())*(1-.12*j), max(w*.62, 3.0), n-1)
+        if seg: out.append(seg)
+    for i in range(side):
+        t = .7+5.9*(i+.5)/side; k = min(int(t), 6); f = t-k; bx = pts[k][0]+(pts[k+1][0]-pts[k][0])*f; by = pts[k][1]+(pts[k+1][1]-pts[k][1])*f; g = 1 if i % 2 else -1
+        go(bx, by, -math.pi/2+g*(1.02-.42*t/6.6+q.normal(0, .12)), W_*spread*(1-.50*(t/6.6)**1.5)*(.75+.45*q.random()), 7.5, 2 if bare else 1)
+    out.append([(*pts[i], *pts[i+1], math.atan2(pts[i+1][1]-pts[i][1], pts[i+1][0]-pts[i][0])) for i in range(3, 7)])
+    return out
 def leaves(p, segs, per, size, wid, shape, tuft=1, droop=0., bare=False):
     q = p.q
     if bare: return
@@ -46,9 +64,9 @@ def leaves(p, segs, per, size, wid, shape, tuft=1, droop=0., bare=False):
                 ex, ey = X+math.cos(b)*l, Y+math.sin(b)*l
                 if not (8 < ex < W-8 and 8 < ey < W-8 and 8 < X < W-8 and Y < W-8): continue
                 p.leaf(X, Y, b, l, w, .34+.17*layer+.24*q.random(), q.random(), shape)
-def zelkova(bare): p = Pen(3); leaves(p, frame(p, .46, 15), 13, .042, .42, SAW, bare=bare); return p.im
-def ginkgo(bare): p = Pen(4); leaves(p, frame(p, .47, 17), 6, .034, .66, FAN, tuft=3, bare=bare); return p.im
-def cherry(bare): p = Pen(5); leaves(p, frame(p, .45, 13), 11, .052, .46, SAW, droop=.25, bare=bare); return p.im
+def zelkova(bare): p = Pen(3); leaves(p, spray(p, .52, 11, bare), 3, .043, .42, SAW, bare=bare); return p.im
+def ginkgo(bare): p = Pen(4); leaves(p, spray(p, .48, 11, bare), 1, .036, .66, FAN, tuft=4, bare=bare); return p.im
+def cherry(bare): p = Pen(5); leaves(p, spray(p, .52, 10, bare), 3, .050, .46, SAW, droop=.25, bare=bare); return p.im
 def tuft(p, x, y, a, l, n, v, open_=1.25):
     """솔잎 다발: 가지 끝에서 앞쪽으로 둥글게 퍼진다. 속은 어둡고 끝은 밝다"""
     q = p.q
@@ -80,11 +98,11 @@ def clump(bare):
     def go(x, y, a, l, w, n, sh):
         ex, ey = x+math.cos(a)*l, y+math.sin(a)*l
         if not (W*.07 < ex < W*.93 and W*.06 < ey): return
-        k = 5 if bare else 2; p.twig((x, y), (ex, ey), max(w, k), max(w*.7, k), .32); tips.append((ex, ey, sh)); tips.append(((x+ex)/2, (y+ey)/2, sh-.06))
+        k = 3 if bare else 2; p.twig((x, y), (ex, ey), max(w, k), max(w*.7, k), .32); tips.append((ex, ey, sh)); tips.append(((x+ex)/2, (y+ey)/2, sh-.06))
         if n:
             for s in (-1, 1):
                 if q.random() < .90: go(ex, ey, a+s*(.20+.46*q.random()), l*(.62+.26*q.random()), w*.66, n-1, sh+q.normal(0, .035))
-    for b in range(7): go(W/2, W*.99, -math.pi/2+(b-3)*.33+q.normal(0, .07), W*(.215+.06*q.random()-.012*abs(b-3)), 13, 5, q.normal(0, .10))
+    for b in range(7): go(W/2, W*.99, -math.pi/2+(b-3)*.33+q.normal(0, .07), W*(.215+.06*q.random()-.012*abs(b-3)), 13, 6 if bare else 5, q.normal(0, .10))
     if bare: return p.im
     for layer in range(3):
         for i in q.permutation(len(tips)):
@@ -123,7 +141,7 @@ def far(kind, bare):
     for i in range(170):
         t = q.random(); a = q.random()*math.tau; r = math.sqrt(q.random())
         if kind == 0: cy = .10+.62*t; rx = .30*math.sin(math.pi*min(1, .16+.80*t))**.8; cl.append((.5+math.cos(a)*r*rx, cy+math.sin(a)*.03, .050+.030*q.random()))   # 은행: 위로 긴 달걀꼴
-        else: cl.append((.5+math.cos(a)*r*(.40+.04*math.sin(a)), .40+math.sin(a)*r*.31, .060+.045*q.random()))
+        else: g = r*(.80+.30*math.sin(a*3+1.3)*math.sin(a*5)+.12*q.random()); cl.append((.5+math.cos(a)*g*(.41+.04*math.sin(a)), .40+math.sin(a)*g*.33, .042+.042*q.random()))
     cl.sort(key=lambda c: -c[1])
     for x, y, r in cl:
         for k in range(300): a = q.random()*math.tau; g = math.sqrt(q.random())*r; ox, oy = math.cos(a)*g, math.sin(a)*g*.8; v = .24+.34*(1-(y-.08)/.66)+.36*(-oy/r)+.18*q.random(); p.leaf((x+ox)*w, (y+oy)*h, q.random()*math.tau, 24, 10, v, q.random(), OVAL, False)

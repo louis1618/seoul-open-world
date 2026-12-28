@@ -94,7 +94,7 @@ pub fn build(w: &World, t: &TileData, lod: u8) -> RoadMesh {
     let step = [4.0, 16.0, 40.0][lod as usize];
     let maxk = [10, 10, 3][lod as usize];
     let extra = [0.0, 0.10, 0.5][lod as usize];
-    let ribs: Vec<Option<Vec<Rib>>> = t.edges.iter().map(|e| (!e.low() && e.k <= maxk && (lod < 2 || e.k != 9)).then(|| ribbon(w, o, e, step))).collect();
+    let ribs: Vec<Option<Vec<Rib>>> = t.edges.iter().map(|e| (!e.low() && e.k <= maxk && (lod < 2 || e.k != 9) && (lod == 0 || !shaded(t, e))).then(|| ribbon(w, o, e, step))).collect();
     for (i, e) in t.edges.iter().enumerate() {
         let Some(rb) = &ribs[i] else { continue };
         if rb.len() < 2 {
@@ -217,7 +217,7 @@ fn structure(w: &World, o: V2, e: &Edge, rb: &[Rib], t: &TileData, ribs: &[Optio
                 quad1(m, [[qa[0], la, qa[1]], [qb[0], lb, qb[1]], [pb[0], lb, pb[1]], [pa[0], la, pa[1]]], uv, conc(2.0));
             }
             // 난간: 다른 길과 합쳐지는 곳은 비운다
-            if clear > 0.7 && lod == 0 && !overlapped(t, ribs, me, mul(add(pa, pb), 0.5), (a.y + b.y) * 0.5) {
+            if clear > 0.7 && lod == 0 && half > 1.0 && !overlapped(t, ribs, me, mul(add(pa, pb), 0.5), (a.y + b.y) * 0.5) {
                 let h = if e.k == 9 { 1.1 } else { 0.95 };
                 let th = 0.28;
                 let (ia, ib) = (add(a.p, mul(a.n, side * (half - th))), add(b.p, mul(b.n, side * (half - th))));
@@ -236,7 +236,7 @@ fn structure(w: &World, o: V2, e: &Edge, rb: &[Rib], t: &TileData, ribs: &[Optio
             let gy = g(a.p);
             if a.y - gy > 4.0 && !covered(t, a.p, e) {
                 let big = half > 6.0;
-                let r = if e.k == 9 { 0.3 } else if big { 1.25 } else { 0.8 };
+                let r = if e.k == 9 { 0.3 } else if big { 1.25 } else if half < 1.0 { 0.45 } else { 0.8 };
                 let n = norm(a.n);
                 let cy = a.y - 1.5 - 1.3;
                 let off: &[f32] = if big { &[-0.55, 0.55] } else { &[0.0] };
@@ -244,7 +244,7 @@ fn structure(w: &World, o: V2, e: &Edge, rb: &[Rib], t: &TileData, ribs: &[Optio
                     let c = add(a.p, mul(n, half * f));
                     m.tube([c[0], gy - 2.0, c[1]], [c[0], cy + 0.1, c[1]], r, r, if lod == 0 { 12 } else { 6 }, conc(4.0), false);
                 }
-                m.block2([a.p[0], cy, a.p[1]], n, half * 0.92, r * 1.1, 1.35, conc(4.0), conc(4.0), true);
+                m.block2([a.p[0], cy, a.p[1]], n, (half * 0.92).max(r), r * 1.1, 1.35, conc(4.0), conc(4.0), true);
                 sync(m);
             }
             next_pier = a.s + if half > 6.0 && g(a.p) < 1.0 { 50.0 } else { 34.0 };
@@ -252,6 +252,11 @@ fn structure(w: &World, o: V2, e: &Edge, rb: &[Rib], t: &TileData, ribs: &[Optio
     }
 }
 /// 아래로 다른 땅 위 도로가 지나가면 교각을 세우지 않는다.
+/// 숲속 오솔길은 위에서 보면 나무에 가려 보이지 않는다.
+fn shaded(t: &TileData, e: &Edge) -> bool {
+    let wood = |x: f32, z: f32| (t.cover_at(x, z) & 31 == 2) as usize;
+    e.width < 6.0 && e.pts.iter().map(|p| wood(p[0] - 7.0, p[2]) + wood(p[0] + 7.0, p[2]) + wood(p[0], p[2] - 7.0) + wood(p[0], p[2] + 7.0)).sum::<usize>() * 2 > e.pts.len() * 4
+}
 fn covered(t: &TileData, p: V2, me: &Edge) -> bool {
     p[0] > 0.0 && p[1] > 0.0 && p[0] < TILE && p[1] < TILE && {
         let v = t.cover_at(p[0], p[1]);

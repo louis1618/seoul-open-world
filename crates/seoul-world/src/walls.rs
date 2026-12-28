@@ -22,13 +22,18 @@ pub fn build(w: &World, t: &TileData, detail: bool, m: &mut MeshBuf) {
         let h = half(f.k);
         let g = |p: V2| w.height(o[0] + p[0], o[1] + p[1]) + 0.1;
         let (ga, gb) = (g(f.a), g(f.b));
+        // 숭례문 양옆의 성벽은 문에서 멀어지며 비스듬히 내려온다
+        let gate = |p: V2| len([o[0] + p[0] - 4493.7, o[1] + p[1] + 3829.0]);
+        let by_gate = f.k == 1 && gate(f.a) < 90.0;
+        let fall = |p: V2| if by_gate { (f.h - 1.7) * ((gate(p) - 18.0) / 14.0).clamp(0.0, 1.0) } else { 0.0 };
+        let (da, db) = (fall(f.a), fall(f.b));
         // 토막마다 색이 튀지 않게 담 하나에서는 같은 씨앗을 쓴다
         let seed = (((f.h * 10.0) as u32 * 37 + (f.k as u32) * 11) % 40) as u8;
-        let p = |e: bool, s: f32, y: f32| { let (q, g) = if e { (f.b, gb) } else { (f.a, ga) }; [q[0] + r[0] * s, g + y, q[1] + r[1] * s] };
+        let p = |e: bool, s: f32, y: f32| { let (q, g, d) = if e { (f.b, gb, db) } else { (f.a, ga, da) }; [q[0] + r[0] * s, g + y - if y > 0.0 { d } else { 0.0 }, q[1] + r[1] * s] };
         let u = [f.s, f.s + l];
         let (c, style) = match f.k {
             0 => (code(STONE, 0, 215, f.h, l), None),
-            1 => (code(STONE, 0, if f.h > 6.8 { 150 } else { 72 }, f.h, l), None),
+            1 => (code(STONE, 0, if by_gate { 60 } else if f.h > 6.8 { 150 } else { 72 }, f.h, l), None),
             2 => (code(STONE, 0, 110 + seed, f.h, l), None),
             4 => (code(STONE, 0, 150, f.h, l), None),
             3 => (code(5, WALL, 90, f.h, 60.0), Some(styles[2])),
@@ -87,7 +92,7 @@ pub fn build(w: &World, t: &TileData, detail: bool, m: &mut MeshBuf) {
             // 성곽 위의 여장: 토막마다 타구 하나
             if f.k == 1 {
                 let q = add(f.a, mul(sub(f.b, f.a), 0.5));
-                m.block([q[0] + r[0] * (h - 0.25), (ga + gb) * 0.5 + f.h - 0.2, q[1] + r[1] * (h - 0.25)], d, l * 0.5 - 0.14, 0.25, 1.25, code(STONE, 0, if f.h > 6.8 { 165 } else { 70 }, 1.2, l));
+                m.block([q[0] + r[0] * (h - 0.25), (ga + gb - da - db) * 0.5 + f.h - 0.2, q[1] + r[1] * (h - 0.25)], d, l * 0.5 - 0.14, 0.25, 1.25, code(STONE, 0, if by_gate { 66 } else if f.h > 6.8 { 165 } else { 70 }, 1.2, l));
             }
         }
         m.uv1.resize(m.pos.len(), [0.0; 2]);

@@ -420,10 +420,11 @@ pub fn hold_umbrella(p: &People, female: bool, pose: &mut Pose, time: f32) {
 pub fn umbrella_at(bones: &[Affine3A; N]) -> Transform {
     let hand = Vec3::from(bones[bone::R_HAND].translation) + Vec3::Y * 0.05;
     let head = Vec3::from(bones[bone::HEAD].translation);
-    let over = Vec3::new(head.x + (hand.x - head.x) * 0.22, (head.y + 0.36).max(hand.y + 0.70), head.z - 0.06);
+    let over = Vec3::new(head.x + (hand.x - head.x) * 0.22, (head.y + 0.47).max(hand.y + 0.70), head.z - 0.06);
     let mut d = over - hand;
     d.y = d.y.max(0.62);
-    Transform::from_translation(hand).with_rotation(Quat::from_rotation_arc(Vec3::Y, d.normalize()))
+    // 살대를 머리가 우산 안에 들어올 만큼 뽑는다
+    Transform::from_translation(hand).with_rotation(Quat::from_rotation_arc(Vec3::Y, d.normalize())).with_scale(Vec3::new(1.0, (d.length() / 0.80).clamp(1.0, 1.6), 1.0))
 }
 /// 땅바닥에 앉은 자세 (무릎을 세우고).
 pub fn sit_down(p: &People, who: usize, time: f32) -> [Affine3A; N] {

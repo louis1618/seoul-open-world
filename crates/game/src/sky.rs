@@ -248,6 +248,8 @@ pub fn view() -> impl Bundle {
         ColorGrading { global: ColorGradingGlobal { post_saturation: f("SEOUL_SAT", 1.06), exposure: f("SEOUL_EV", 0.0), ..default() }, shadows: ColorGradingSection { saturation: 0.82, contrast: f("SEOUL_CON", 1.05), ..default() }, highlights: ColorGradingSection { contrast: f("SEOUL_CON", 1.05), ..default() }, midtones: ColorGradingSection { saturation: 0.97, contrast: f("SEOUL_CON", 1.05), ..default() }, ..default() },
         TemporalAntiAliasing::default(),
         ScreenSpaceAmbientOcclusion::default(),
+        // 강물이 화면의 풍경을 비추려고 읽는 그림 (water.wesl)
+        bevy::pbr::ScreenSpaceTransmission { steps: 1, quality: bevy::pbr::ScreenSpaceTransmissionQuality::Low },
         AtmosphereSettings { aerial_view_lut_max_distance: 48_000.0, ..default() },
         AtmosphereEnvironmentMapLight::default(),
         AmbientLight { color: Color::srgb(1.0, 0.86, 0.68), brightness: 0.0, ..default() },
@@ -459,14 +461,16 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 enum Around {
     Cloud,
     Fall(bool),
+    /// 젖은 바닥의 비침을 그리는 화면 막과, 화면을 베껴 두게 하는 빈 물 조각
+    Film,
 }
 #[derive(Resource)]
-struct Falling([Handle<Mat<Fall>>; 2]);
+struct Falling([Handle<Mat<Fall>>; 2], Handle<Mat<Film>>);
 /// 지붕이나 터널 아래에서는 비와 눈이 보이지 않는다.
 #[derive(Resource, Default)]
 pub struct Sheltered(pub bool);
 
-fn curtains(mut commands: Commands, shared: Res<Shared>, seats: Res<Seats>, mut meshes: ResMut<Assets<Mesh>>, mut clouds: ResMut<Assets<Mat<Cloud>>>, mut falls: ResMut<Assets<Mat<Fall>>>) {
+fn curtains(mut commands: Commands, shared: Res<Shared>, seats: Res<Seats>, mut meshes: ResMut<Assets<Mesh>>, mut clouds: ResMut<Assets<Mat<Cloud>>>, mut falls: ResMut<Assets<Mat<Fall>>>, mut films: ResMut<Assets<Mat<Film>>>, mats: Res<Mats>) {
     use bevy::{asset::RenderAssetUsages, camera::visibility::NoFrustumCulling, light::{NotShadowCaster, NotShadowReceiver}, mesh::Indices};
     commands.init_resource::<Sheltered>();
     let sky = |ext| Cloud { par: shared.par.clone(), ext, vol: seats.vol.clone(), seat: seats.seat.clone() };
@@ -508,14 +512,30 @@ fn curtains(mut commands: Commands, shared: Res<Shared>, seats: Res<Seats>, mut 
         commands.spawn((Around::Fall(snow), Mesh3d(m.clone()), MeshMaterial3d(h.clone()), Transform::default(), Visibility::Hidden, NoFrustumCulling, NotShadowCaster, NotShadowReceiver));
         hs.push(h);
     }
-    commands.insert_resource(Falling([hs[0].clone(), hs[1].clone()]));
+    let film = films.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Premultiplied, ..base() }, extension: Film::new(&shared, Vec4::ZERO) });
+    let sheet = meshes.add(Rectangle::new(2.0, 2.0));
+    commands.spawn((Around::Film, Mesh3d(sheet.clone()), MeshMaterial3d(film.clone()), Transform::default(), Visibility::Hidden, NoFrustumCulling, NotShadowCaster, NotShadowReceiver)).with_children(|c| {
+        c.spawn((Mesh3d(sheet), mats.water.clone(), Transform::from_scale(Vec3::splat(1e-6)), NoFrustumCulling, NotShadowCaster, NotShadowReceiver));
+    });
+    commands.insert_resource(Falling([hs[0].clone(), hs[1].clone()], film));
 }
 
-fn follow(c: Res<Climate>, play: Res<crate::player::Player>, eye: Res<crate::stream::Eye>, shelter: Res<Sheltered>, falling: Res<Falling>, mut falls: ResMut<Assets<Mat<Fall>>>, cam: Query<&Transform, (With<Camera3d>, Without<Around>)>, mut q: Query<(&Around, &mut Transform, &mut Visibility)>) {
+fn follow(c: Res<Climate>, play: Res<crate::player::Player>, eye: Res<crate::stream::Eye>, shelter: Res<Sheltered>, falling: Res<Falling>, st: Res<WorldState>, mut falls: ResMut<Assets<Mat<Fall>>>, mut films: ResMut<Assets<Mat<Film>>>, cam: Query<&Transform, (With<Camera3d>, Without<Around>)>, mut q: Query<(&Around, &mut Transform, &mut Visibility)>) {
     let Some(at) = cam.iter().next() else { return };
     let deck = crate::clouds::deck(c.now);
     for (a, mut t, mut v) in &mut q {
         t.translation = at.translation;
+        if let Around::Film = a {
+            let on = st.wet > 0.05 && !shelter.0 && fx() >> 6 & 1 == 1;
+            v.set_if_neq(if on { Visibility::Visible } else { Visibility::Hidden });
+            t.translation += at.forward() * 0.09;
+            t.rotation = at.rotation;
+            t.scale = Vec3::splat(0.5);
+            let near = if play.first && play.mode != crate::player::Mode::Walk { 2.6 } else { 0.0 };
+            if on && films.get(&falling.1).is_some_and(|m| m.extension.ext.x != near) && let Some(mut m) = films.get_mut(&falling.1) {
+                m.extension.ext.x = near;
+            }
+        }
         if let Around::Fall(snow) = a {
             let k = c.now[if *snow { 3 } else { 2 }] * (1.0 - smooth(deck[0], deck[0] + deck[1] * 0.6, eye.pos.y as f32));
             v.set_if_neq(if k > 0.02 && !shelter.0 { Visibility::Visible } else { Visibility::Hidden });

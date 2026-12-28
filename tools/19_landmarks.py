@@ -17,6 +17,7 @@ col("shaft", .72, .72, .70, .62, 15); col("deckw", .56, .565, .56, .2); col("obs
 col("lotteg", .300, .345, .375, 0, 11); col("fin", .50, .52, .53, .75); col("seamg", .060, .085, .095, 0, 11); col("tradeg", .230, .300, .345, 0, 12); col("panel", .46, .47, .47, .3, 17); col("coexg", .060, .090, .100, 0, 5); col("roofm", .42, .44, .45, .5, 4); col("led", .02, .02, .02, 0, 13); col("signl", .82, .84, .85, .98, 15)
 col("alu", .520, .530, .540, 0, 9); col("aluu", .500, .505, .510, .9, 9); col("grass", .075, .120, .040, 0, 19); col("concw", .40, .395, .38, 0, 3); col("pavw", .36, .355, .345, 0, 17); col("deck", .30, .20, .12, .1); col("glow0", .32, .40, .43, .0, 18); col("glow1", .36, .40, .42, .35, 18); col("glow2", .38, .40, .40, .7, 18)
 col("pier", .43, .45, .475, .2); col("asph", .085, .085, .087, 0, 3); col("redway", .27, .085, .065, 0, 3); col("yel", .70, .42, .03, .1); [col("jet%d" % i, i/12, 0, 0) for i in range(12)]
+col("castle", .60, .555, .480, .55, 3); col("castleb", .46, .40, .33, .45, 1); col("cone", .040, .105, .250, .35, 4); col("gildc", .62, .42, .10, .8); col("rides", .70, .70, .69, .3); col("rider", .50, .045, .035, .3)
 CAT = {n: i for n, i in C.items()}; M = {}
 def make(f): M[f.__name__] = f; return f
 def pitched(f, L, n): return [(-L/2+L*(i+.5)/n) for i in range(n)]
@@ -441,6 +442,37 @@ def banpo():
                 A, B = (f(ss-wd, q*(14.4+u), y), f(ss+wd, q*(14.4+u), y)) if k == 0 else (f(ss, q*(14.4+u), y-wd), f(ss, q*(14.4+u), y+wd)); j.grid(np.stack([A, B], 1), c["jet%d" % (i // 4 % 12)], uv=np.stack([np.stack([-np.ones(15), T_+i*7.0], 1), np.stack([np.ones(15), T_+i*7.0], 1)], 1), smooth=60)
     R = lambda a, b, w0, w1: [tuple(np.array(k)+O) for k in f.ring([(a, w0), (b, w0), (b, w1), (a, w1)])]
     return dict(at=O, parts={"": p, "_d": d, "_j": j}, id=0, y=0.0, blocks=[(R(s-1.9, s+1.9, q*9.6-2.6, q*9.6+2.6), -6, 14.5) for s in np.arange(S0, S1, 25.0) for q in (-1, 1)], gone=[])
+
+@make
+def magic():
+    """롯데월드 매직아일랜드의 성: 몸체 25 x 17, 가운데 첨탑 끝 47, 모서리마다 푸른 고깔지붕을 쓴 망루. 동쪽에 자이로드롭 탑 70. 자리는 지도의 건물 윤곽, 높이와 놀이기구 자리는 어림이다"""
+    O = np.array([15493., 1843.]); p, d = Part(), Part(); c = C; a = np.radians(-27); f = Frame((0, 0), (np.cos(a), np.sin(a)))
+    def tur(u, w, r, y0, y1, h, n=20, win=2):
+        at = np.array(f(u, w)); lathe(p, at, [(r, y0), (r, y1-1.3), (r*1.22, y1-.5), (r*1.22, y1+.4), (r*1.05, y1+.4)], c["castle"], n, 40); lathe(p, at, [(r*1.36, y1+.35), (r*.86, y1+.35+h*.30), (r*.42, y1+.35+h*.64), (.06, y1+.35+h)], c["cone"], n, 40); lathe(d, at, [(.05, y1+h), (.16, y1+h+.35), (.05, y1+h+.7), (.02, y1+h+1.9)], c["gildc"], 8, 40)
+        for j in range(win):
+            for q in range(4): t = a+np.pi/4*(1+2*q); y = y1-3.2-4.2*j; v = np.array([np.cos(t), np.sin(t)]); g = Frame(at+v*r, (-v[1], v[0])); box(d, g, 0, 0, y, y+1.7, .34, .10, c["dark"]) if y > y0+.5 else None
+        for q in range(n): t = 2*np.pi*q/n; v = np.array([np.cos(t), np.sin(t)]); box(d, Frame(at+v*r*1.15, (-v[1], v[0])), 0, 0, y1-.55, y1+.40, r*.13, .10, c["castleb"]) if q % 2 == 0 else None
+    def keep(hu, hw, y0, y1, holes):
+        R = [f(-hu, -hw), f(hu, -hw), f(hu, hw), f(-hu, hw)]; R = [np.array(q) for q in R]; P = ccw(np.array(R))
+        for i in range(4):
+            A, B = P[i], P[(i+1) % 4]; L = np.hypot(*(B-A)); punched(p, A, B, y0, y1, holes(L), c["castle"], c["castleb"])
+            t = (B-A)/L; k = int(L/1.3)
+            for j in range(k): box(d, Frame(A+t*(j+.5)*L/k, t), 0, 0, y1, y1+.9, L/k*.29, .22, c["castle"]) if j % 1 == 0 else None
+            box(d, Frame((A+B)/2, t), 0, 0, y1-.45, y1-.10, L/2+.15, .26, c["castleb"])
+        lid(p, P, y1-.2, c["roofc"])
+    keep(12.4, 8.4, -2, 13, lambda L: [(L/2-2.4, L/2+2.4, .1, 5.6, 1.2, c["dark"])]+[(s-.62, s+.62, y, y+2.2, .35, c["dark"]) for y in (2.4, 7.6) for s in np.arange(2.8, L-2, 2.9) if abs(s-L/2) > 3.2 or y > 6])
+    keep(7.6, 5.2, 12.8, 21, lambda L: [(s-.55, s+.55, 15.2, 18.2, .35, c["dark"]) for s in np.arange(2.2, L-1.6, 2.5)])
+    for su in (-1, 1):
+        for sw in (-1, 1): tur(su*12.4, sw*8.4, 2.35, -2, 18.5, 8.2, 24, 3); tur(su*7.6, sw*5.2, 1.55, 12.8, 26.0, 7.0)
+        tur(su*3.3, -8.7, 1.25, -2, 15.5, 5.6, 16, 1); tur(su*3.3, 8.7, 1.25, -2, 15.5, 5.6, 16, 1)
+    tur(0, 0, 3.5, 20, 33.5, 13.5, 28, 3); tur(3.6, 1.8, 1.05, 24, 35.0, 5.4, 14, 1); tur(-3.7, -1.2, 1.15, 22, 30.5, 5.2, 14, 1)
+    # 자이로드롭: 희고 붉은 마디의 기둥과 둘레 의자
+    g = (84., -21.)
+    for i in range(14): lathe(p, g, [(1.15, 5*i), (1.15, 5*i+5)], c["rides"] if i % 2 == 0 else c["rider"], 16, 40)
+    lathe(p, g, [(4.6, -1), (4.6, 1.0), (0, 1.0)], c["stair"], 28); lathe(p, g, [(1.2, 69.5), (2.5, 70.2), (2.5, 71.6), (.2, 72.8), (.05, 77)], c["rides"], 18); lathe(p, g, [(1.3, 9.0), (3.3, 9.2), (3.5, 9.8), (3.3, 10.5), (1.3, 10.9)], c["rider"], 28)
+    for i in range(28): t = 2*np.pi*i/28; v = np.array([np.cos(t), np.sin(t)]); box(d, Frame(np.array(g)+v*3.75, (-v[1], v[0])), 0, 0, 8.4, 9.9, .30, .28, c["navy"] if i % 2 else c["gildc"])
+    R = lambda u, w: [tuple(np.array(k)+O) for k in f.ring([(-u, -w), (u, -w), (u, w), (-u, w)])]
+    return dict(at=O, parts={"": p, "_d": d}, id=0, blocks=[(R(12.4, 8.4), -2, 13), (R(7.6, 5.2), 13, 26), (R(3.5, 3.5), 26, 44), ([(O[0]+g[0]+k*1.2, O[1]+g[1]+m*1.2) for k, m in ((-1, -1), (1, -1), (1, 1), (-1, 1))], -1, 72)], gone=[])
 
 def job(n):
     f = CACHE+n+".pkl"; r = M[n](); o = {}

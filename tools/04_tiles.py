@@ -117,6 +117,9 @@ def strip(q, side, end):
     return shapely.linestrings([a-d*end, b+d*end]).buffer(q["w"]/2+side, cap_style="flat")
 RWC = shapely.union_all([strip(q, 12 if q["w"] < 40 else 45, 60 if q["w"] < 40 else 150) for q in RW]); shapely.prepare(RWC)
 TWC = shapely.union_all(shapely.buffer(tg, 16)); shapely.prepare(TWC)
+# 모노레일은 가는 빔 하나 위를 달린다
+for e in E:
+    if e["k"] == 8 and "모노레일" in (e["nm"] or ""): e["w"] = 1.3
 # --- 건물 ---
 ba, bg = load("building", "coalesce(is_underground,false)=false", f"id,height,min_height mh,num_floors nf,class,{KO},has_parts hp,facade_color fc")
 bg = shapely.make_valid(bg); ct = shapely.get_coordinates(shapely.centroid(bg)); area = shapely.area(bg)
@@ -195,6 +198,19 @@ for i, j in parts:
     top = qa["height"][i] or qa["nf"][i]*3.6; lo = qa["mh"][i] or 0
     if top <= lo: continue
     for c in rings(qg[i]): rec.append((c, int(kind[j]), int(max(1, round(top/3.7))), float(top), float(lo), int(label[j]), int(r[j]*255)))
+# 높이가 적힌 부분이 몸체의 일부뿐인 건물: 부분에 들지 않은 나머지 몸체를 채운다 (롯데월드, 용산역, 박물관들)
+BODY = {"롯데월드": 34, "국립중앙박물관": 34, "서울역사박물관": 15, "국립민속박물관": 16, "영등포역": 30, "용산역": 34, "한국은행 화폐박물관": 15, "문화역서울284": 16, "국립현대미술관 과천관": 15}
+byb = {}
+for i, j in parts: byb.setdefault(j, []).append(i)
+nrest = 0
+for j, q in byb.items():
+    base = [shapely.buffer(qg[i], .3) for i in q if (qa["mh"][i] or 0) < 4]; left = shapely.make_valid(bg[j]).difference(shapely.union_all(base)).buffer(-1).buffer(1) if base else bg[j]
+    if left.area < 400 and left.area < area[j]*.12 or left.area < 60: continue
+    top = max(qa["height"][i] or qa["nf"][i]*3.6 for i in q); h = BODY.get(nm[j]) or (min(hh[j], 18.0) if top > 28 and top >= hh[j]*.6 else hh[j])
+    for g_ in shapely.get_parts(left):
+        if g_.geom_type == "Polygon" and g_.area > 40:
+            for c in rings(g_): rec.append((c, 7 if nm[j] in BODY else int(kind[j]), int(max(1, round(h/3.9))), float(h), 0.0, int(label[j]), int(r[j]*255))); nrest += 1
+log("부분 건물의 나머지 몸체", nrest)
 # 차로를 침범한 건물은 길 폭만큼 잘라 낸다. 거의 다 겹치면 길 위로 들어 올리거나(높은 건물) 뺀다
 def open_air(e):
     g = samp(H, e["x"], e["z"]); return ~(np.isfinite(e["y"]) & (np.nan_to_num(e["y"]) < g-5.4))   # 깊은 굴이 아닌 곳

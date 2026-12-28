@@ -209,10 +209,10 @@ pub fn grow(kind: usize, variant: u32, lod: u8) -> MeshBuf {
     if lod == 0 {
         let cell = [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [2.0, 0.0]][kind];
         for (q, d, k) in &tips {
-            for _ in 0..if *k > 0.5 || kind == 3 { 2 } else { 1 } + (kind == 2) as u32 {
+            for _ in 0..if kind == 3 { 2 } else if *k > 0.5 { 3 } else { 2 } + (kind == 2) as u32 {
                 let dir = norm3([d[0] + g.range(-0.55, 0.55), d[1] + g.range(-0.25, 0.65), d[2] + g.range(-0.55, 0.55)]);
                 let up = [g.range(-0.8, 0.8), 1.0, g.range(-0.8, 0.8)];
-                let l = g.range(0.85, 1.35) * [1.0, 1.0, 0.82, 0.85][kind];
+                let l = g.range(0.95, 1.50) * [1.0, 1.0, 0.86, 0.85][kind];
                 let (u, b) = deep(mad(*q, dir, l * 0.5));
                 sprig(&mut m, mad(*q, dir, -0.12), dir, up, l, l * 0.98, cell, true, center, tint(u, b));
             }

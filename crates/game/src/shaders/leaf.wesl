@@ -41,6 +41,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     }
     // 밤: 잎은 등을 마주 본 아래쪽만 은은하게 받는다 (스스로 빛나 보이지 않게)
     s.glow = c * street_glow(w, 5.0) * (0.055 + 0.15 * (1.0 - up) * clamp(0.5 - 0.5 * N0.y, 0.0, 1.0)) * select(1.0, 0.04, wild);
+    // 낮: 잎 사이로 스며 여러 번 튄 하늘빛. 그늘진 잎이 새까매지지 않는다
+    s.glow += c * vec3(0.92, 1.05, 0.80) * w.amb * (1.0 - w.night) * mix(0.34, 0.22, up);
     s.base *= mix(1.0, 0.42, w.night * step(0.5, w.lamps));
     s = weather(s, w, gp, up * 0.75, -1.0, N); s.rough = max(s.rough, 0.68);
     var q = pbr_input_from_standard_material(vin, front);

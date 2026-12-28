@@ -3,7 +3,7 @@
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); var o: FragmentOutput; let rad = vin.color.r * 16.0; let snow = ext.x > 0.5; if rad < ext.w { discard; }
     let amount = select(w.rain, ext.y, snow);
-    let arc = vin.uv.x * rad * 6.2832; let k = select(vec2(0.050 + rad * 0.011, 0.62 + rad * 0.10), vec2(0.13 + rad * 0.035), snow);
+    let arc = vin.uv.x * rad * 6.2832; let k = select(vec2(0.040 + rad * 0.008, 0.40 + rad * 0.075), vec2(0.13 + rad * 0.035), snow);
     var a = 0.0; let n = select(1, 2, snow);
     for (var i = 0; i < n; i++) {
         let col = floor(arc / k.x + f32(i) * 0.37); let h = hash2(vec2(col, rad * 3.0 + f32(i) * 17.0));
@@ -14,11 +14,11 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             f.x += sin(w.time * 1.6 + r.x * 30.0) * 0.16; let c = vec2(0.3 + 0.4 * r.x, 0.3 + 0.4 * r.y); let sz = (0.012 + 0.012 * r.y) / k.x;
             a += (1.0 - smoothstep(sz * 0.4, sz, length(f - c))) * step(r.x, 0.75);
         } else {
-            let thin = 1.0 - smoothstep(0.0, 0.08, abs(f.x - 0.2 - 0.6 * r.x)); a += thin * smoothstep(0.0, 0.5, f.y) * smoothstep(1.0, 0.75, f.y) * step(r.y, 0.46) * 0.36;
+            let thin = 1.0 - smoothstep(0.0, 0.055, abs(f.x - 0.2 - 0.6 * r.x)); a += thin * smoothstep(0.0, 0.5, f.y) * smoothstep(1.0, 0.75, f.y) * step(r.y, 0.46) * 0.30;
         }
     }
     let edge = smoothstep(1.0, 0.45, abs(vin.uv.y) / (rad * 1.6));
-    let c = (w.amb * select(0.95, 1.5, snow) + SODIUM * w.lamps * 2.2) * view.exposure;
+    let c = (w.amb * select(0.95, 1.5, snow) + SODIUM * w.lamps * 3.4) * view.exposure;
     o.color = vec4(c, clamp(a, 0.0, 1.0) * amount * edge * select(0.55, 0.95, snow));
     return o;
 }

@@ -252,7 +252,27 @@ def store(W, r, v):
             for z in (-1.6, -2.8, -4.0): [pack(q_, 0, 0, .08, int(r.integers(16)), .13, .13, .1) or g.add(q_, s*(W/2-.28), z+a, 90*-s, y) for y in (.42, .80, 1.18) for a in (-.34, -.12, .12, .34) for q_ in [Kit()]]
     c = counter(1.4, r, WOOD, PALE, (1, 1, 1)); c.item("CashRegister_01", .2, 0, 180, 1.0); g.add(c, 0, -4.35); g.box(-W/2+1, W/2-1, 1.5, 1.53, Z1+.02, Z1+.28, WOOD); [pack(g, x, 1.53, Z1+.22, int(r.integers(16)), .15, .18, .1) for x in np.arange(-W/2+1.1, W/2-1.1, .19)]; frame(g, 0, 1.95, Z1+.03, .9, .6, cell(2, 9)); door(g, W, 1, r); return g
 @trade("empty")
-def empty(W, r, v):
+def lobby(W, r, v):
+    """큰 건물의 로비: 0 안내대, 1 쉬는 자리, 2 출입 개찰구, 3 비어 있는 상가"""
+    if v == 3: return vacant(W, r, v)
+    g = Kit(); shell(g, W, [TILE, PALE, TILE][v], WHITE, WHITE, [WOOD, WHITE, CONC][v], tf=[(.62, .60, .57), (.80, .78, .74), (.34, .34, .35)][v], tw=(.60, .58, .54), tc=(.80, .79, .77), tb=[(.85, .74, .60), (.44, .41, .37), (.55, .54, .52)][v], sf=1.4)
+    for x in np.arange(-W/2+.6, W/2-.3, 1.1): [(g.lathe(x, z, [(.06, H-.012), (0, H-.013)], 10, tint=(1.0, .90, .74), k=LAMP), g.lamp(x, z, H-.05, .28)) for z in (-1.0, -2.6, -4.2)]
+    g.box(-W/2+.1, W/2-.1, H-.10, H-.07, Z1+.10, Z1+.14, tint=(1.0, .84, .60), k=LAMP); [g.lamp(x, Z1+.30, H-.25, .45) for x in np.linspace(-W/2+.6, W/2-.6, 4)]   # 뒷벽을 훑는 간접등
+    if v == 0:
+        [g.box(x-.018, x+.018, 0, H-.12, Z1+.02, Z1+.07, WOOD, (.75, .62, .48)) for x in np.arange(-W/2+.08, W/2, .13)]; L = min(W-1.6, 2.8); g.box(-L/2, L/2, 0, 1.06, -4.05, -3.55, TILE, (.50, .47, .43), step=.6, size=1.2); g.box(-L/2-.05, L/2+.05, 1.06, 1.10, -4.10, -3.50, PALE); g.box(-L/2+.05, L/2-.05, .06, .09, -3.55, -3.53, tint=(1.0, .80, .55), k=LAMP); g.lamp(0, -3.35, .15, .3)
+        monitor(g, -.45, -3.85, 1.0, 180, .5); g.item("ceramic_vase_01", L/2-.3, -3.8, 0, 1.10, 1.1); swivel(g, .2, -4.45, 0); frame(g, 0, 1.75, Z1+.09, 1.7, .42, WHITE, edge=(.35, .30, .22)); [g.add(plant(r, 1.7, (.16, .16, .17)), s*(W/2-.45), z) for s, z in ((-1, -4.4), (1, -.95))]; couch(g, -W/2+.50, -1.7, 90, 1.7, (.09, .10, .11))
+    elif v == 1:
+        g.box(-1.35, 1.35, .004, .016, -3.6, -1.35, CLOTH, (.34, .33, .31), step=.6); couch(g, 0, -3.75, 0, min(W-1.4, 2.2), (.30, .27, .23)); [g.item("mid_century_lounge_chair", s*.95, -1.75, 180-18*s, 0, .85) for s in (-1, 1)]; g.item("coffee_table_round_01", 0, -2.65, 0); g.item("ceramic_vase_03", .1, -2.6, 0, .42, .5); q = Kit(); q.box(-1.05, 1.05, 0, 1.30, -.05, 0, tint=(.10, .09, .08))
+        cols = [(.52, .30, .10), (.10, .20, .26), (.62, .56, .46), (.36, .10, .07), (.20, .26, .18)]; [q.box(x0, x0+w_, y0, y0+h_, 0, .008+.006*i, tint=cols[i % 5]) for i, (x0, y0, w_, h_) in enumerate(((-.98, .06, 1.96, 1.18), (-.80, .20, .70, .80), (-.20, .48, .85, .62), (.25, .15, .55, .52), (-.55, .75, .42, .36)))]; g.add(q, 0, Z1+.07, 0, 1.05); g.lamp(0, Z1+.9, 2.6, .8)
+        g.lathe(-W/2+.45, -4.4, [(.14, 0), (.14, .02), (.012, .03), (.012, 1.55)], 12, tint=(.08, .08, .08), k=METAL); g.lathe(-W/2+.45, -4.4, [(.19, 1.52), (.14, 1.82), (.13, 1.82), (.18, 1.52)], 14, tint=(1.0, .84, .62), k=LAMP); g.lamp(-W/2+.45, -4.2, 1.6, .5); [g.add(plant(r, h, (.60, .58, .54)), x, z) for x, z, h in ((W/2-.45, -4.45, 1.9), (W/2-.40, -.9, 1.3))]
+    else:
+        n = max(int((W-1.0)/.95), 2)
+        for i in range(n+1):
+            x = (i-n/2)*.92; g.box(x-.09, x+.09, 0, .98, -3.5, -2.1, tint=(.62, .63, .64), k=METAL); g.box(x-.095, x+.095, .98, 1.01, -3.52, -2.08, tint=(.03, .03, .035), k=GLOSS); g.box(x-.03, x+.03, 1.012, 1.016, -2.30, -2.20, tint=(.10, .85, .35), k=LAMP)
+            if i < n: [g.box(x+.10+.40*s, x+.44+.40*s, .22, .92, -2.83, -2.815, tint=(.40, .50, .50), k=GLOSS) for s in (0, 1)]
+        [g.box(x-.42, x+.42, 0, 2.2, Z1+.02, Z1+.06, tint=(.42, .42, .43), k=METAL) for x in np.arange(-W/2+.9, W/2-.6, 1.25)]; [g.box(x-.005, x+.005, 0, 2.2, Z1+.061, Z1+.065, tint=(.03, .03, .03)) for x in np.arange(-W/2+.9, W/2-.6, 1.25)]; [g.box(x+.52, x+.58, 1.10, 1.22, Z1+.02, Z1+.04, tint=(1.0, .55, .20), k=LAMP) for x in np.arange(-W/2+.9, W/2-.9, 1.25)]; [g.add(plant(r, 1.6, (.16, .16, .17)), s*(W/2-.40), -1.05) for s in (-1, 1)]
+    door(g, W, 1, r); return g
+def vacant(W, r, v):
     g = Kit(); shell(g, W, CONC, CONC, CONC, tf=(.55, .55, .54), tw=(.62, .62, .60), tc=(.42, .42, .42), sf=1.2); g.lamp(0, -2.5, 2.7, .6); g.item("wooden_ladder", -W/4, -3.6, 25); [g.item("cardboard_box_01", x, z, a, y) for x, z, a, y in ((W/4, -4.3, 10, 0), (W/4+.5, -4.4, -20, 0), (W/4+.2, -4.35, 40, .34), (-W/3, -1.6, 70, 0))]; g.item("trashbag", W/3, -3.4, 0); g.item("cement_bag" if "cement_bag" in ITEMS else "compost_bags", -W/3, -4.4, 0); g.item("plastic_broom", W/2-.5, -2.2, 60); [g.tube((x, H, z), (x+.1, 2.2, z+.05), .006, (.05, .05, .05), 0, 3) for x, z in ((-W/5, -2), (W/6, -3.2))]; g.item("plastic_crate_03", 0, -2.6, 30); return g
 
 def bake(g, W):
@@ -281,7 +301,7 @@ def job(a):
     q["p"] = np.round(P.reshape(-1, 3)*2000); q["n"] = np.round(N*127); q["k"] = np.repeat(K, 3); q["l"] = np.repeat(L, 3); q["u"] = np.round(np.clip(U.reshape(-1, 2), 0, 1)*65535); q["e"] = np.clip(E/3*255, 0, 255); q["f"] = np.clip(F*255, 0, 255); q["c"] = np.round(np.clip(np.repeat(C, 3, 0), 0, 1)**(1/2.2)*255)
     u, i = np.unique(q, return_inverse=True); return a, u, i.reshape(-1).astype("<u4")
 def main():
-    w = sys.argv[1:]; J = [(n, W, v) for n in G for W in (3.6, 4.6, 5.8) for v in ((0,) if n in ("empty", "mart") else (0, 1)) if not w or n in w]
+    w = sys.argv[1:]; J = [(n, W, v) for n in G for W in (3.6, 4.6, 5.8) for v in {"mart": (0,), "empty": (0, 1, 2, 3)}.get(n, (0, 1)) if not w or n in w]
     with Pool(4) as p: R = p.map(job, J, 1)
     head = {}; data = b""
     for (n, W, v), u, i in R: head[f"{n}_{int(W*10)}_{v}"] = [len(data), len(u), len(i)]; data += u.tobytes(); data += i.tobytes(); print(n, W, v, "꼭짓점", len(u), "삼각형", len(i)//3)

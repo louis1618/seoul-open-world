@@ -247,7 +247,7 @@ fn parc(s: &mut Shape, f: &Frame, hx: f32, hz: f32, h: f32) {
     let top: Vec<V3> = ring.iter().map(|p| f.p(p[0], p[1], h - 2.5)).collect();
     cap(&mut s.solid, &top, code(12, 3, 60, h, 30.0));
     let a = s.prop.pos.len();
-    let red = [0.42, 0.055, 0.045, 0.15];
+    let red = [0.33, 0.045, 0.036, 0.15];
     // 네 모서리에 두 개씩, 여덟 개의 기둥
     for (sx, sz) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
         for (px, pz) in [(sx * (x - cut + 0.6), sz * (z + 0.9)), (sx * (x + 0.9), sz * (z - cut + 0.6))] {

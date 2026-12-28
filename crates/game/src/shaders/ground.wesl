@@ -39,12 +39,13 @@ fn canopy(p: vec2<f32>, w: World, fine: f32) -> vec4<f32> {
     c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.76);
     return vec4(c * 0.46 * mix(1.0, 0.45 + 1.1 * h, fine) * (0.8 + 0.4 * t), h);
 }
+fn spline(t: f32) -> vec4<f32> { let u = 1.0 - t; return vec4(u * u * u, 3.0 * t * t * t - 6.0 * t * t + 4.0, 3.0 * u * u * u - 6.0 * u * u + 4.0, t * t * t) / 6.0; }
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let N = normalize(vin.world_normal); let wp = vin.world_position.xyz; let gp = wp.xz + w.origin;
     let dist = length(wp - view.world_position); let near = 1.0 - smoothstep(80.0, 500.0, dist);
     // ext.xy: 이 조각이 쓰는 지표 자료의 시작 좌표(월드), z: 칸 크기, w: 0=가까운 타일 1=전체 자료 2=자료 밖(산지)
-    var c = vec3(0.0); var rough = 0.0; var green = 0.0; var layer = 3; var scale = 0.2; var wood = 0.0; var slab = 0.0;
+    var c = vec3(0.0); var rough = 0.0; var green = 0.0; var layer = 3; var scale = 0.2; var wood = 0.0; var slab = 0.0; var edge = 0.0;
     if ext.w > 1.5 {
         let slope = 1.0 - N.y; let l = lay(select(5u, 2u, slope > 0.004 || wp.y > 60.0), w.season);
         c = l.c; rough = l.rough; green = 1.0; layer = l.layer; scale = l.scale; wood = smoothstep(0.003, 0.012, slope);
@@ -54,10 +55,26 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let q = (gp - ext.xy) / ext.z - 0.5 + jit; let i = floor(q); let f = smoothstep(vec2(0.0), vec2(1.0), fract(q));
         // 바위산: 화강암이 드러난 곳 사이사이를 숲이 메운다
         let tors = 1.0 - smoothstep(0.54, 0.60, fbm(gp / 21.0) * 0.62 + 0.38 * vnoise(gp * vec2(0.13, 0.05)));
+        // 둘레 16칸을 매끄럽게 섞은 뒤 가장 짙은 두 종류만 남겨 또렷하게 가른다: 비스듬한 잔디밭 가장자리가 계단처럼 보이지 않는다
+        var ids = array<u32, 4>(99u, 99u, 99u, 99u); var ws = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
+        if ext.w < 0.5 && dist < 420.0 {
+            let q3 = (gp - ext.xy) / ext.z - 0.5 + jit * mix(1.0, 0.30, w.town); let i3 = floor(q3); let bx = spline(q3.x - i3.x); let by = spline(q3.y - i3.y);
+            for (var n = 0; n < 16; n++) {
+                let o = vec2(n & 3, n >> 2u); let id = cls(vec2<i32>(i3) + o - 1, size); let wt = bx[o.x] * by[o.y] * select(1.0, 0.004, id == 20u);
+                for (var k = 0; k < 4; k++) { if ids[k] == id || ids[k] == 99u { ids[k] = id; ws[k] += wt; break; } }
+            }
+            var a1 = 0; for (var k = 1; k < 4; k++) { if ws[k] > ws[a1] { a1 = k; } } var a2 = select(0, 1, a1 == 0); for (var k = 0; k < 4; k++) { if k != a1 && ws[k] > ws[a2] { a2 = k; } }
+            let gap = (ws[a1] - ws[a2]) / max(ws[a1] + ws[a2], 1e-4); let l1 = lay(ids[a1], w.season); let l2 = lay(select(ids[a2], ids[a1], ids[a2] == 99u), w.season);
+            let e = max(0.05, fwidth(q3.x) + fwidth(q3.y)); let m = 0.5 + 0.5 * clamp(gap / mix(e, max(e, 0.5), step(1.2, l1.green + l2.green)), 0.0, 1.0);
+            for (var k = 0; k < 4; k++) { ws[k] = select(0.0, select(1.0 - m, m, k == a1), k == a1 || k == a2); }
+            // 잔디와 포장이 만나는 자리의 낮은 돌 경계석
+            edge = (1.0 - smoothstep(0.050, 0.050 + e, gap)) * step(0.5, abs(l1.green - l2.green)) * step(0.5, max(l1.slab, l2.slab)) * (1.0 - smoothstep(60.0, 160.0, dist));
+        } else {
+            for (var k = 0; k < 4; k++) { let o = vec2(f32(k & 1), f32(k >> 1u)); let a = mix(1.0 - f, f, o); ids[k] = cls(vec2<i32>(i + o), size); ws[k] = a.x * a.y * select(1.0, 0.004, ids[k] == 20u); } // 건물 발치는 둘레의 바닥을 따른다
+        }
         var best = 0.0; var sum = 0.0;
         for (var k = 0; k < 4; k++) {
-            let o = vec2(f32(k & 1), f32(k >> 1u)); let a = mix(1.0 - f, f, o); let id = cls(vec2<i32>(i + o), size);
-            let wt = a.x * a.y * select(1.0, 0.004, id == 20u); sum += wt; // 건물 발치는 둘레의 바닥을 따른다
+            let wt = ws[k]; let id = ids[k]; if wt <= 0.0 { continue; } sum += wt;
             let l = lay(id, w.season); wood += wt * select(select(0.0, tors, id == 13u), 1.0, id == 2u); c += l.c * wt; rough += l.rough * wt; green += l.green * wt; slab += l.slab * wt;
             if wt > best { best = wt; layer = l.layer; scale = l.scale; }
         }
@@ -73,6 +90,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     c *= mix(vec3(1.0), t, 0.35 + 0.4 * near) * mix(vec3(1.0), t2, 0.5);
     c *= 0.72 + 0.56 * fbm(gp * 0.021); c = mix(c, c * vec3(1.18, 1.02, 0.72), green * smoothstep(0.45, 0.75, fbm(gp * 0.06 + 9.0)) * 0.7);
     c = mix(c, flag.c * 1.10, slab); rough = mix(rough, 0.98, slab);
+    c = mix(c, vec3(0.42, 0.41, 0.39) * (0.80 + 0.3 * hash1(floor(gp / 1.0))), edge);
     let b = bumpg(layer, gp * scale, dx, dy);
     let fw = length(fwidth(gp)); wood = smoothstep(0.35, 0.65, wood + (vnoise(gp / 14.0) - 0.5) * 0.5) * select(1.0, 0.12 + 0.78 * smoothstep(60.0, 420.0, dist), ext.w < 0.5); var GN = ground_normal(N, mix(b.xy * 0.7 * near, flag.n, slab), 1.0);
     if wood > 0.0 {

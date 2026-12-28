@@ -427,11 +427,12 @@ pub fn gate(s: &mut Shape, f: &Frame, id: u32) {
     let g = dims(id);
     let (hx, hz, h) = (g.base[0], g.base[1], g.h);
     let holes: Vec<(f32, f32, f32)> = if id == 10 { vec![(0.0, 2.55, 5.9), (-8.7, 2.15, 5.3), (8.7, 2.15, 5.3)] } else { vec![(0.0, 2.7, 5.8)] };
-    let (tone, kind) = if id == 10 { (PALE, 19.0) } else { (OLD, 28.0) };
+    // 숭례문의 묵은 돌은 거뭇한 잿빛 갈색이다 (사진 평균 143,125,112)
+    let (tone, kind) = match id { 10 => (PALE, 19.0), 11 => ([0.262, 0.226, 0.194], 28.0), _ => (OLD, 28.0) };
     stone(s, f, hx, hz, h, &holes, tone, kind);
     let mut pen = Pen { m: &mut s.mono, sky: 0.95, flood: 0.5 };
     // 여장: 검은 전돌 담에 기와를 덮었다. 광화문에는 흰 무늬판이 줄지어 있다
-    let brick = Skin(42.0, [0.085, 0.082, 0.080], Lay::Flat(0.0));
+    let brick = Skin(42.0, if id == 11 { [0.185, 0.158, 0.134] } else { [0.085, 0.082, 0.080] }, Lay::Flat(0.0));
     let tile = Skin(44.0, TILE_D, Lay::Flat(0.0));
     let white = Skin(3.0, [0.50, 0.48, 0.43], Lay::Flat(0.0));
     for k in [-1.0f32, 1.0] {

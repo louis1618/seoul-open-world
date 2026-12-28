@@ -91,7 +91,7 @@ pub fn load(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     let mut all = HashMap::default();
     for (t, n) in NAMES.iter().enumerate() {
         for (k, w) in WIDTHS.iter().enumerate() {
-            all.insert((t as u8 + 1, k), (0..2).filter_map(|v| Some(read(&mut meshes, &h, &b, &format!("{n}_{}_{v}", (w * 10.0).round() as i32))?.0)).collect());
+            all.insert((t as u8 + 1, k), (0..4).filter_map(|v| Some(read(&mut meshes, &h, &b, &format!("{n}_{}_{v}", (w * 10.0).round() as i32))?.0)).collect());
         }
     }
     commands.insert_resource(Rooms(all));

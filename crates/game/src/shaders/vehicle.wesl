@@ -116,7 +116,7 @@ fn unpack565(t: u32) -> vec3<f32> { return vec3(f32((t >> 11u) & 31u) / 31.0, f3
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let tag = get_tag(vin.instance_index); let m = i32(round(vin.color.r * 255.0)); let wp = vin.world_position.xyz; let gp = wp.xz + w.origin;
     var N = normalize(vin.world_normal); if !front { N = -N; }
-    let V = normalize(view.world_position - wp); let sc = unpack565(tag & 0xffffu); let paint = sc * sc * mix(1.0, 0.80, smoothstep(0.45, 0.80, min(sc.r * sc.r, sc.b * sc.b))); let second = select(vec3(0.75), vec3(0.03, 0.12, 0.36), ((tag >> 23u) & 1u) != 0u);
+    let V = normalize(view.world_position - wp); let sc = unpack565(tag & 0xffffu); let paint = sc * sc * mix(1.0, 0.64, smoothstep(0.35, 0.80, min(sc.r * sc.r, sc.b * sc.b))); let second = select(vec3(0.75), vec3(0.03, 0.12, 0.36), ((tag >> 23u) & 1u) != 0u);
     let low = (tag & 0x10000u) != 0u; let brake = (tag & 0x20000u) != 0u; let bl = (tag & 0x40000u) != 0u; let br = (tag & 0x80000u) != 0u; let sign = (tag & 0x200000u) != 0u; let tick = step(0.45, fract(w.time * 1.45));
     var s = surf(vec3(0.02), 0.5, N); let inside = vin.color.b > 0.5; let shut = vin.color.g; let uvd = fwidth(vin.uv); let grain = fwidth(vin.uv.x) + fwidth(vin.uv.y); let grime = fbm(wp.xy * 1.3 + wp.zz); var coat = 0.0; var alpha = 1.0; let lit = dim(6500.0, 190.0, w.night);
     switch m {
@@ -152,7 +152,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         case 37: { let g = length(fract(vin.uv / 0.0034) - 0.5); let f0 = smoothstep(0.0008, 0.0026, max(uvd.x, uvd.y)); let h = mix(1.0 - smoothstep(0.24, 0.32, g), 0.22, f0); s.base = mix(vec3(0.045, 0.045, 0.047), vec3(0.002), h); s.rough = 0.5; s.metal = 0.5 * (1.0 - h); }
         case 39: { let g = 0.5 + 0.5 * sin((vin.uv.x + vin.uv.y) * 2600.0); s.base = vec3(0.016, 0.016, 0.018) * mix(0.7 + 0.6 * g, 1.0, smoothstep(0.0006, 0.0014, grain)); s.rough = 0.62; }
         case 15: { s.base = select(vec3(0.72, 0.60, 0.16), vec3(0.78), false); s.rough = 0.4; s.glow = vec3(1.0, 0.78, 0.30) * select(0.0, dim(900.0, 34.0, w.night), sign || low); if vin.uv.x + vin.uv.y > 0.001 { let c = floor(vin.uv * vec2(56.0, 9.0)); let h = step(0.52, hash1(c + f32(tag >> 24u))) * step(1.0, c.y) * step(c.y, 7.0); s.base = vec3(0.02); s.glow = vec3(1.0, 0.62, 0.10) * h * dim(4200.0, 60.0, w.night); } }
-        case 17: { s.base = vec3(0.78, 0.79, 0.80); s.rough = 0.35; coat = 0.6; }
+        case 17: { s.base = vec3(0.60, 0.61, 0.62); s.rough = 0.35; coat = 0.6; }
         case 18: { s.base = vec3(0.20, 0.20, 0.21); s.rough = 0.35; s.metal = 0.8; }
         case 20: { s.base = vec3(0.02); s.glow = vec3(0.65, 0.8, 1.0) * dim(500.0, 12.0, w.night); }
         case 22: { let c = abs(fract(vin.uv.x) - 0.5); let o = step(c, 0.20) * step(0.14, vin.uv.y) * step(vin.uv.y, 0.86); s.base = mix(vec3(0.78, 0.79, 0.80), vec3(0.02, 0.03, 0.04), o); s.rough = mix(0.35, 0.08, o); s.glow = vec3(1.0, 0.86, 0.62) * o * 16.0 * w.lamps; }

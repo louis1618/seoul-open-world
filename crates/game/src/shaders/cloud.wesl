@@ -11,15 +11,16 @@ struct Puff { d: f32, h: f32, c: f32 };
 fn puff(p: vec3<f32>, w: World, fine: bool) -> Puff {
     var o = Puff(0.0, (p.y - w.deck.x) / w.deck.y, 0.0); if o.h <= 0.0 || o.h >= 1.0 { return o; }
     let s = textureSampleLevel(seat, csam, p.xz / TILE, 0.0).rg; o.c = smoothstep(1.0 - w.deck.z, 1.35 - w.deck.z, s.r); if o.c <= 0.0 { return o; }
+    let calm = 1.0 - smoothstep(0.45, 0.90, w.cloud); o.c *= mix(1.0, smoothstep(0.10, 0.42, o.c), calm); if o.c <= 0.0 { return o; }
     let over = smoothstep(0.45, 0.90, w.cloud); let top = mix(0.22 + 0.78 * s.g * o.c, 0.62 + 0.36 * s.g, over);
     // 바닥은 평평하고 위로 갈수록 뭉게뭉게 좁아진다. 비구름은 바닥이 늘어져 고르지 않다
     let k = smoothstep(0.0, mix(0.06, 0.30, over), o.h) * (1.0 - smoothstep(top * mix(0.62, 0.45, over), top, o.h)) * mix(o.c, 0.35 + 0.65 * o.c, over); if k <= 0.01 { return o; }
     let n0 = textureSampleLevel(vol, csam, p / vec3(3600.0, 1800.0, 3600.0) + vec3(0.0, w.time * 0.0004, 0.0), 0.0); let n1 = textureSampleLevel(vol, csam, p / vec3(1700.0, 850.0, 1700.0) + vec3(0.31, w.time * 0.0007, 0.67), 0.0);
-    let n = n0.r * 0.52 + n1.r * 0.18 + n1.g * 0.42; var d = clamp((n - (1.0 - k)) / max(k, 0.05), 0.0, 1.0); d = mix(d, clamp(d * 0.95, 0.0, 0.72), over);
+    let n = n0.r * 0.52 + n1.r * 0.18 + n1.g * 0.42 + calm * 0.26 * o.c * (1.0 - smoothstep(0.02, 0.42, o.h)); var d = clamp((n - (1.0 - k)) / max(k, 0.05), 0.0, 1.0); d = mix(d, clamp(d * 0.95, 0.0, 0.72), over);
     if fine && d > 0.0 {
         let e = textureSampleLevel(vol, csam, p / mix(vec3(560.0, 330.0, 560.0), vec3(760.0, 380.0, 760.0), over) + vec3(w.time * 0.0011, -w.time * 0.0016, 0.0), 0.0); let e2 = textureSampleLevel(vol, csam, p / mix(vec3(160.0, 100.0, 160.0), vec3(210.0, 105.0, 210.0), over), 0.0).g;
         // 아래는 실처럼 풀리고 위는 동글동글 솟는다
-        let b = mix(mix(e.a, 1.0 - (e.g * 0.62 + e2 * 0.38), smoothstep(0.06, 0.30, o.h)), 0.55 * e.a + 0.45 * (1.0 - e.g), over); let cut = mix(0.60, 0.36, over) * (1.0 - d * mix(0.88, 0.55, over)) * b; d = clamp((d - cut) / (1.0 - cut) * mix(2.0, 1.0, over), 0.0, 1.0);
+        let b = mix(mix(e.a, 1.0 - (e.g * 0.62 + e2 * 0.38), smoothstep(0.06, 0.30, o.h)), 0.55 * e.a + 0.45 * (1.0 - e.g), over); let cut = mix(0.60, 0.36, over) * (1.0 - d * mix(0.88, 0.55, over)) * b; d = clamp((d - cut) / (1.0 - cut) * mix(1.55, 1.0, over), 0.0, 1.0);
     }
     o.d = mix(d * d * (3.0 - 2.0 * d), d, over); return o;
 }

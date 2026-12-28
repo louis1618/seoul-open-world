@@ -12,7 +12,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let bg = faded * (0.80 + 0.28 * grit) * (1.0 - (0.10 + 0.34 * old) * smoothstep(0.46, 0.80, run));
     // 가게가 닫는 늦은 밤에는 하나씩 꺼진다. 열에 하나는 고장 나 어둡다
     let h = select(w.sky, w.sky + 24.0, w.sky < 5.0); let open = step(fract(r * 7.3) * 0.97, mix(0.14, 1.0, smoothstep(26.0, 22.6, h)) * smoothstep(5.0, 6.5, h)) * step(0.09, fract(r * 17.0));
-    let k = w.night * open * mix(0.55, 1.30, fract(r * 3.1));
+    let k = w.night * w.dusk * open * mix(0.55, 1.30, fract(r * 3.1));
     var base = bg; var glow = vec3(0.0); var rough = 0.42; var metal = 0.0; var on = 0.0;
     if mode < 3 {
         // 거리장 한 단위가 화면에서 차지하는 폭: 6화소 여백이 0.5

@@ -1,5 +1,5 @@
 import bevy_pbr::render::pbr_bindings::{base_color_texture, base_color_sampler};
-import bevy_pbr::render::mesh_functions::get_tag;
+import bevy_pbr::render::mesh_functions::{get_tag, get_world_from_local};
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let tag = get_tag(vin.instance_index); let gp = vin.world_position.xz + w.origin; var q = pbr_input_from_standard_material(vin, front);
@@ -14,6 +14,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let lum = dot(c, vec3(0.3, 0.59, 0.11)); let a = up[tag & 7u]; let b = dn[(tag >> 3u) & 3u];
         if (tag & 7u) != 0u { c = mix(c, a * (0.35 + lum * 2.6), cl * (1.0 - lo) * 0.88); }
         if ((tag >> 3u) & 3u) != 0u { c = mix(c, b * (0.45 + lum * 2.2), cl * lo * 0.88); }
+        // 가을부터 겨울까지, 그리고 눈 오는 날에는 드러난 다리에 긴 바지나 두꺼운 스타킹을 입힌다
+        if w.season > 1.5 || w.snow > 0.3 { let skin = max(1.0 - cl, smoothstep(1.32, 1.50, tx.r / max(tx.g, 1e-3)) * step(0.10, tx.r)); let leg = skin * step(vin.world_position.y - get_world_from_local(vin.instance_index)[3].y, 0.66); let j = select(b, vec3(0.045, 0.046, 0.052), ((tag >> 3u) & 3u) == 0u); c = mix(c, j * (0.62 + 0.5 * lum), leg); cl = max(cl, leg); }
         q.material.base_color = vec4(c, um); q.material.perceptual_roughness = mix(0.52, 0.86, cl); q.material.reflectance = vec3(mix(0.42, 0.3, cl));
         q.material.base_color = alpha_discard(q.material.flags, q.material.alpha_cutoff, q.material.base_color);
         let g0 = dot(q.material.base_color.rgb, vec3(0.3, 0.59, 0.11)); q.material.base_color = vec4(mix(q.material.base_color.rgb, vec3(g0) * vec3(1.06, 1.0, 0.93), (1.0 - cl) * 0.26), q.material.base_color.a);

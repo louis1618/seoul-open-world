@@ -12,7 +12,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         return shade(vin, front, weather(s, w, gp, N.y, -1.0, N)); }
     if kind == 4 { let p = t.r.x * 9.0; let hue = select(select(select(select(select(vec3(1.0), vec3(1.04, 0.97, 0.86), p > 3.0), vec3(0.80, 0.90, 0.84), p > 5.0), vec3(0.80, 0.86, 0.95), p > 6.0), vec3(1.05, 0.84, 0.74), p > 7.0), vec3(0.62, 0.64, 0.66), p > 8.0); c *= hue; }
     var a = 1.0; @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { a = textureLoad(screen_space_ambient_occlusion_texture, vec2<i32>(vin.position.xy - view.viewport.xy), 0).r; }
-    let on = t.on * w.night; let amb = dot(w.amb, vec3(0.33)); let day = 1.55 * amb * (1.0 - w.night) * select(1.0, 0.35, trade == 12); let lamp = t.tone * t.lum * 0.92 * on + mix(vec3(1.0), t.tone, 0.35) * day * 0.75;
+    let on = t.on * w.night * w.dusk; let amb = dot(w.amb, vec3(0.33)); let day = 1.55 * amb * (1.0 - w.night) * select(1.0, 0.35, trade == 12); let lamp = t.tone * t.lum * 0.92 * on + mix(vec3(1.0), t.tone, 0.35) * day * 0.75;
     let sky = w.amb * (1.0 - w.night) * 0.75 + SODIUM * w.lamps * 1.6; let light = (lamp * e + sky * win) * mix(1.0, a, 0.6);
     var col = c * light;
     if kind == 1 { col = c * (t.tone * t.lum * 2.4 * on + vec3(1.0, 0.98, 0.95) * amb * 3.2 * (1.0 - w.night) * select(1.0, 0.0, trade == 12)) + c * light * 0.2; }

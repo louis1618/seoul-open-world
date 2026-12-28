@@ -1,3 +1,5 @@
+import bevy_pbr::render::mesh_view_bindings::{view_transmission_texture, view_transmission_sampler};
+@if(DEPTH_PREPASS) import bevy_pbr::render::mesh_view_bindings::depth_prepass_texture;
 import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
     pbr_fragment::pbr_input_from_standard_material,
@@ -21,7 +23,7 @@ import bevy_pbr::render::{
 // [잡음
 // 화질 기법을 하나씩 끄고 켜며 견줄 때 쓰는 스위치 (gfx.rs의 fx). 보통은 모두 켜져 있다
 fn fx(i: u32) -> bool { return ((FX >> i) & 1u) != 0u; }
-struct World { time: f32, night: f32, wet: f32, snow: f32, origin: vec2<f32>, season: f32, signal: f32, rain: f32, sky: f32, wind: f32, lamps: f32, sun: vec3<f32>, cloud: f32, amb: vec3<f32>, high: f32, drift: vec4<f32>, town: f32, rt: f32, haze: f32, above: f32, deck: vec4<f32>, high_sun: vec3<f32> };
+struct World { time: f32, night: f32, wet: f32, snow: f32, origin: vec2<f32>, season: f32, signal: f32, rain: f32, sky: f32, wind: f32, lamps: f32, sun: vec3<f32>, cloud: f32, amb: vec3<f32>, high: f32, drift: vec4<f32>, town: f32, rt: f32, haze: f32, above: f32, deck: vec4<f32>, high_sun: vec3<f32>, dusk: f32 };
 fn world() -> World {
     let a = textureLoad(par, vec2<i32>(0, 0), 0);
     let b = textureLoad(par, vec2<i32>(1, 0), 0);
@@ -33,6 +35,8 @@ fn world() -> World {
     w.origin = b.xy; w.season = b.z; w.signal = b.w;
     w.rain = c.x; w.sky = c.y; w.wind = c.z; w.lamps = c.w;
     w.sun = d.xyz; w.cloud = d.w; w.amb = e.xyz; w.high = e.w; w.drift = textureLoad(par, vec2<i32>(5, 0), 0); w.town = textureLoad(par, vec2<i32>(8, 0), 0).x; let f = textureLoad(par, vec2<i32>(9, 0), 0); w.rt = f.x; w.haze = f.y; w.above = f.z; w.deck = textureLoad(par, vec2<i32>(10, 0), 0); w.high_sun = textureLoad(par, vec2<i32>(11, 0), 0).xyz;
+    // 해가 막 진 때에는 눈이 덜 열려 있어 등불이 묻힌다. 사진기가 저녁 불빛을 담듯 그동안만 등불을 돋운다
+    w.dusk = pow(max(0.12 / max(view.exposure, 1e-6), 1.0), 0.80 * (1.0 - smoothstep(0.86, 1.0, w.night))); w.lamps *= w.dusk;
     return w;
 }
 
@@ -106,8 +110,8 @@ fn courses(q: vec2<f32>, f: vec2<f32>, paint: vec3<f32>, old: f32, near: f32, wa
     let u0 = q.x / (0.92 + 0.55 * rh.x) + rh.y * 7.0; let u = u0 + 0.13 * sin(u0 * 2.4 + rh.x * 40.0) + 0.07 * sin(u0 * 5.1 + rh.y * 30.0); let ex = f.x / (0.92 + 0.55 * rh.x); let id = vec2(floor(u), row); let h = hash2(id); let far = smoothstep(0.35, 1.2, ex);
     let m = vec2(fract(u) * (0.92 + 0.55 * rh.x), y - y0); let z = vec2(0.92 + 0.55 * rh.x, hh); let c = z - m; let edge = min(min(m.x, c.x), min(m.y, c.y)) - 0.030 * old * vnoise(q * 5.0 + h * 9.0) * vnoise(q * 17.0); let e = max(f.x, f.y); let j = (1.0 - smoothstep(0.004, 0.010 + e, edge)) / (1.0 + e * 40.0);
     let hw = scan(24, q + h * 13.0, mix(1.9, 1.3, h.x)); let sc = scan(9, q + h * 5.0, 0.9); let gr = grime(vec2(q.x / 4.6, -q.y / 5.7)); let low = (smoothstep(0.075, 0.0, m.x) - smoothstep(0.075, 0.0, c.x)); let lowy = (smoothstep(0.075, 0.0, m.y) - smoothstep(0.075, 0.0, c.y));
-    var c0 = paint * mix(mix(0.90, 0.62, old) + mix(0.18, 0.62, old) * h.x, mix(0.99, 0.93, old), far); let warm = mix(vec3(1.0), mix(vec3(0.93, 0.97, 1.02), vec3(1.10, 0.96, 0.78), smoothstep(0.30, 0.75, h.y)), mix(0.30, 1.0, old)); c0 *= mix(warm, vec3(1.03, 0.97, 0.88), far);
-    c0 *= mix(vec3(1.0), hw.c, mix(0.55, 0.95, old)) * mix(vec3(1.0), sc.c, 0.45) * (0.84 + 0.30 * grit); let moss = smoothstep(0.50, 0.75, fbm(q * 1.3 + 21.0)) * (j * 0.8 + 0.7 * exp(-max(q.y, 0.0) * 1.1)) * mix(0.35, 1.0, old); c0 = mix(c0, vec3(0.060, 0.070, 0.035), clamp(moss, 0.0, 0.8));
+    var c0 = paint * mix(mix(0.90, 0.62, old) + mix(0.18, 0.62, old) * h.x, mix(0.99, 0.93, old), far); let warm = mix(vec3(1.0), mix(vec3(0.93, 0.97, 1.02), vec3(1.05, 0.975, 0.885), smoothstep(0.30, 0.75, h.y)), mix(0.30, 1.0, old)); c0 *= mix(warm, vec3(1.03, 0.97, 0.88), far);
+    c0 *= mix(vec3(1.0), mix(hw.c, vec3(dot(hw.c, vec3(0.3, 0.55, 0.15))), 0.60 * old), mix(0.55, 0.95, old)) * mix(vec3(1.0), sc.c, 0.45) * (0.84 + 0.30 * grit); let moss = smoothstep(0.50, 0.75, fbm(q * 1.3 + 21.0)) * (j * 0.8 + 0.7 * exp(-max(q.y, 0.0) * 1.1)) * mix(0.35, 1.0, old); c0 = mix(c0, vec3(0.060, 0.070, 0.035), clamp(moss, 0.0, 0.8));
     var o: Course; o.j = j; o.c = c0 * (1.0 - 0.72 * j); o.rough = clamp(0.84 + (hw.r - 0.55) * 0.3, 0.5, 0.95); o.n = hw.n * mix(0.75, 1.25, old) + sc.n * 0.3 - vec2(low, -lowy) * 0.30 * near + (h - 0.5) * 0.06 * vec2(1.0, 1.0) * old;
     o.soot = (0.34 * gr.g * smoothstep(0.30, 0.65, grit) + 0.22 * gr.b + 0.45 * gr.r * smoothstep(4.6, 7.8, q.y)) * mix(0.75, 1.0, old) * wall + 0.30 * exp(-max(q.y, 0.0) * 2.0); return o;
 }
@@ -191,6 +195,27 @@ fn sky_at(w: World, d: vec3<f32>, r: f32) -> vec3<f32> {
     let shine = mix(0.16, beam * step(0.42, win.x), sharp) * (exp(-max(d.y, 0.0) * mix(2.6, 8.0, win.y)) * 17.0 + 0.4);
     let wall = w.amb * (0.12 + 0.16 * h.y) * (1.0 - w.night) + vec3(0.16, 0.14, 0.13) * w.night + tone * w.lamps * shine * smoothstep(0.45, 0.1, r);
     return mix(c, wall, smoothstep(top + soft, top - soft, d.y) * k);
+}
+// 화면에 이미 그려진 풍경을 물에 비춘다: 튕긴 선을 따라 점점 크게 걸으며 깊이 그림과 만나는 자리를 찾는다. w: 찾은 정도
+fn mirror(p: vec3<f32>, R: vec3<f32>, ds0: f32, j: f32) -> vec4<f32> {
+    @if(DEPTH_PREPASS) {
+        var ds = ds0; var t = ds * (0.4 + j); var last = 0.0; var M = 18; @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { M = 30; } let grow = select(1.42, 1.24, M > 20); let near = view.clip_from_view[3][2];
+        for (var i = 0; i < M; i++) {
+            let c = view.clip_from_world * vec4(p + R * t, 1.0); if c.w < 0.2 { break; } let n = c.xy / c.w; if max(abs(n.x), abs(n.y)) > 1.0 { break; }
+            let d = textureLoad(depth_prepass_texture, vec2<i32>((n * vec2(0.5, -0.5) + 0.5) * view.viewport.zw), 0);
+            if d > c.z / c.w {
+                var a = last; var b = t;
+                for (var k = 0; k < 5; k++) { let m = (a + b) * 0.5; let e = view.clip_from_world * vec4(p + R * m, 1.0); let u = e.xy / e.w * vec2(0.5, -0.5) + 0.5; if textureLoad(depth_prepass_texture, vec2<i32>(u * view.viewport.zw), 0) > e.z / e.w { b = m; } else { a = m; } }
+                let e = view.clip_from_world * vec4(p + R * b, 1.0); let u = e.xy / e.w * vec2(0.5, -0.5) + 0.5; let z = near / max(textureLoad(depth_prepass_texture, vec2<i32>(u * view.viewport.zw), 0), 1e-7);
+                if e.w - z < ds0 * 1.1 + 0.03 * e.w {
+                    let side = smoothstep(0.0, 0.10, min(u.x, 1.0 - u.x)) * smoothstep(0.0, 0.06, u.y); let col = textureSampleLevel(view_transmission_texture, view_transmission_sampler, u, 0.0).rgb;
+                    return vec4(min(max(col, vec3(0.0)), vec3(12.0)), side);
+                }
+            }
+            last = t; t += ds; ds *= grow;
+        }
+    }
+    return vec4(0.0);
 }
 // 빛 계산의 마지막 단계. 정점 색은 표식으로 쓰므로 엔진이 그 색으로 구한 차폐를 버리고 다시 구한다
 // 낮에 유리와 차체에 비치는 맞은편 거리. h는 땅에서 잰 높이. xyz=밝기 w=하늘을 가린 정도
@@ -287,7 +312,7 @@ fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ_: f32, high: f32) ->
     if w.lamps > 0.01 && !room {
         let gp = vin.world_position.xz + w.origin; let hue = vnoise(gp * 0.055 + 7.0); let tint = mix(vec3(1.0, 0.80, 0.58), mix(vec3(0.80, 0.90, 1.0), vec3(1.0, 0.66, 0.66), step(0.72, vnoise(gp * 0.031))), smoothstep(0.35, 0.75, hue) * 0.8);
         let lift = (0.26 + 0.74 * exp(-max(high, 0.0) / 11.0)) * (0.45 + 1.1 * vnoise(gp * 0.10 + vin.world_position.y * 0.13)); let side = 0.62 + 0.38 * (1.0 - abs(q.N.y)) + 0.18 * max(-q.N.y, 0.0);
-        let l = town_light(vin.world_position.xz, q.N, high); let far_ = tint * (0.10 + 3.6 * near_) * lift * side; let close = l.rgb * 20.0 + tint * (0.10 + 1.55 * near_) * lift * side;
+        let l = town_light(vin.world_position.xz, q.N, high); let far_ = tint * (0.10 + 3.6 * near_ * mix(1.0, 0.42, smoothstep(50.0, 220.0, view.world_position.y - vin.world_position.y))) * lift * side; let close = l.rgb * 20.0 + tint * (0.10 + 1.55 * near_) * lift * side;
         q.material.emissive = vec4(q.material.emissive.rgb + c * (1.0 - m) * w.lamps * mix(far_, close, l.w) * min(vec3(occ), q.diffuse_occlusion) * q.material.base_color.a, 1.0);
     }
     // 가로등이 고르게 비추는 몫도 구석에서는 어두워진다
@@ -312,7 +337,7 @@ fn shade(vin: VertexOutput, front: bool, s: Surf) -> FragmentOutput {
     q.material.base_color = vec4(max(s.base, vec3(0.0)), 1.0);
     q.material.perceptual_roughness = clamp(s.rough, 0.045, 1.0);
     q.material.metallic = s.metal;
-    q.material.reflectance = vec3(s.refl); q.material.diffuse_transmission = 0.0;
+    q.material.reflectance = vec3(s.refl); q.material.diffuse_transmission = 0.0; q.material.specular_transmission = 0.0;
     q.material.emissive = vec4(s.glow, 1.0);
     q.N = s.n;
     q.clearcoat_N = s.n;
