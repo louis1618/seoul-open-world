@@ -162,7 +162,7 @@ fn weather(s0: Surf, w: World, p: vec2<f32>, up: f32, puddle: f32, geo: vec3<f32
 // [하늘
 // 도시 불빛이 번진 밤하늘
 fn night_sky(w: World, y: f32) -> vec3<f32> {
-    return mix(vec3(0.21, 0.27, 0.43), vec3(1.55, 1.28, 1.05), exp(-max(y, 0.0) * 4.0)) * mix(1.0, 1.7, w.cloud);
+    return mix(vec3(0.19, 0.25, 0.41), vec3(1.12, 0.93, 0.80), exp(-max(y, 0.0) * 6.0)) * mix(1.0, 1.7, w.cloud) * mix(1.0, 0.50, smoothstep(90.0, 320.0, view.world_position.y));
 }
 // 해가 진 뒤의 하늘: 위는 푸르고 해가 진 쪽 지평선만 붉다. 노출을 곱한 뒤의 밝기로 준다
 fn dusk(w: World, d: vec3<f32>) -> vec3<f32> {
@@ -320,6 +320,14 @@ fn shade(vin: VertexOutput, front: bool, s: Surf) -> FragmentOutput {
 }
 // 가로등이 도로변에 뿌리는 빛 (cd/m2 기준 반사 밝기의 근사)
 const SODIUM: vec3<f32> = vec3<f32>(1.0, 0.82, 0.62);
+// 빛 지도가 닿지 않는 먼 거리의 골목과 마당에 떨어지는 가로등 웅덩이. 화소보다 잘아지면 고른 밝기로 간다
+fn far_pool(p: vec2<f32>, w: World, dist: f32) -> f32 {
+    let k = smoothstep(360.0, 520.0, dist) * w.lamps; if k <= 0.0 { return 0.0; }
+    let q = p / 23.0; let c = floor(q); let h = hash2(c); let d = (fract(q) - 0.5 - (h - 0.5) * 0.4) * 23.0; let f = max(fwidth(q.x), fwidth(q.y));
+    return k * mix(exp(-dot(d, d) / 70.0) * step(h.x, 0.86), 0.34, smoothstep(0.3, 0.9, f));
+}
+// 동네마다 다른 가로등 빛깔: 오래된 골목은 주황, 큰길과 새 동네는 흰빛
+fn lamp_hue(p: vec2<f32>) -> vec3<f32> { return mix(vec3(1.0, 0.60, 0.28), vec3(1.0, 0.90, 0.76), smoothstep(0.42, 0.58, vnoise(p / 340.0))); }
 fn street_glow(w: World, h: f32) -> vec3<f32> { return SODIUM * w.lamps * mix(3.1, 1.25, w.town) * exp(-max(h, 0.0) / 8.0); }
 // 시각에 따라 불이 켜져 있는 비율: 집, 사무실, 가게
 fn awake(h: f32, kind: i32) -> f32 {

@@ -100,6 +100,61 @@ struct Air {
     haze: f32,
 }
 /// 낮(1)~밤(0) 사이를 셰이더와 게임이 함께 쓴다.
+/// 사진기의 자동 흰색 맞춤: 해가 높을 때는 흰 벽이 희게 보이고, 해가 낮아질수록 노란빛을 그대로 둔다.
+fn white_balance(sun: f32, much: f32, open: f32) -> (f32, f32) {
+    let m = air_mass(sun.max(0.0) + 0.02);
+    let f = |tau: f32, sky: f32| (-tau * m).exp() * 0.82 + sky * 0.18;
+    let (r, g, b) = (f(0.055, 0.60), f(0.130, 0.80), f(0.275, 1.18));
+    let (x, y, z) = (0.4124 * r + 0.3576 * g + 0.1805 * b, 0.2126 * r + 0.7152 * g + 0.0722 * b, 0.0193 * r + 0.1192 * g + 0.9505 * b);
+    let k = much * (0.10 * smooth(-0.02, 0.05, sun) + 0.80 * smooth(0.06, 0.42, sun)) / (x + y + z);
+    let k0 = k * (x + y + z);
+    // 해가 막 진 뒤의 하늘은 보랏빛이 지나치다. 사진기처럼 자주색을 덜어 낸다
+    let after = open * smooth(-0.20, -0.09, sun) * smooth(0.05, -0.02, sun);
+    (0.31272 * k0 - x * k - 0.006 * after, y * k - 0.32903 * k0 - 0.019 * after)
+}
+/// 필름의 색 곡선. 엔진의 색 표 한 칸을 우리 것으로 바꿔 끼운다: ACES를 바탕으로, 흰 것은 희게 하늘과 잎은 맑게.
+/// 곡선은 같은 자리에서 찍은 서울 사진의 밝기 분포에 맞췄다.
+fn film(luts: Res<bevy::core_pipeline::tonemapping::TonemappingLuts>, mut images: ResMut<Assets<Image>>) {
+    use bevy::render::render_resource::*;
+    if std::env::var("SEOUL_TM").is_ok() {
+        return;
+    }
+    const N: usize = 48;
+    let odt = |v: f32| (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081);
+    let enc = |v: f32| if v < 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+    let dec = |v: f32| if v < 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    let pts = [(0.0, 0.0), (40.0, 38.0), (80.0, 78.0), (128.0, 131.0), (170.0, 188.0), (205.0, 229.0), (235.0, 249.0), (255.0, 255.0)];
+    let curve = |y: f32| {
+        let y = y * 255.0;
+        let w = pts.windows(2).find(|w| y <= w[1].0).unwrap_or(&pts[6..8]);
+        (w[0].1 + (w[1].1 - w[0].1) * (y - w[0].0) / (w[1].0 - w[0].0)) / 255.0
+    };
+    let mut data = Vec::with_capacity(N * N * N * 8);
+    for i in 0..N * N * N {
+        let at = |k: usize| {
+            let t = (k % N) as f32 / (N - 1) as f32;
+            (t / (1.0 - t).max(1e-3)).min(1000.0)
+        };
+        let c = Vec3::new(at(i), at(i / N), at(i / N / N));
+        let a = Vec3::new(c.dot(Vec3::new(0.59719, 0.35458, 0.04823)), c.dot(Vec3::new(0.07600, 0.90834, 0.01566)), c.dot(Vec3::new(0.02840, 0.13383, 0.83777)));
+        let a = Vec3::new(odt(a.x), odt(a.y), odt(a.z));
+        let a = Vec3::new(a.dot(Vec3::new(1.60475, -0.53108, -0.07367)), a.dot(Vec3::new(-0.10208, 1.10813, -0.00605)), a.dot(Vec3::new(-0.00327, -0.07276, 1.07602))).clamp(Vec3::ZERO, Vec3::ONE);
+        let e = Vec3::new(enc(a.x), enc(a.y), enc(a.z));
+        let y = e.dot(Vec3::new(0.30, 0.59, 0.11)).clamp(0.0, 1.0);
+        let y2 = curve(y);
+        let v = e * (y2 / y.max(1e-4));
+        // 어두운 곳의 색은 그대로 두고 중간 밝기부터 맑게
+        let sat = 1.0 + 0.14 * smooth(0.10, 0.35, y);
+        let v = (Vec3::splat(y2) + (v - y2) * sat).clamp(Vec3::ZERO, Vec3::ONE);
+        for x in [dec(v.x), dec(v.y), dec(v.z), 1.0] {
+            data.extend_from_slice(&half::f16::from_f32(x).to_le_bytes());
+        }
+    }
+    let n = N as u32;
+    let mut im = Image::new(Extent3d { width: n, height: n, depth_or_array_layers: n }, TextureDimension::D3, data, TextureFormat::Rgba16Float, bevy::asset::RenderAssetUsages::default());
+    im.sampler = bevy::image::ImageSampler::linear();
+    let _ = images.insert(luts.tony_mc_mapface.id(), im);
+}
 /// 햇빛이 지나는 공기의 두께(머리 위가 1). el은 해 높이의 사인. 한여름 한낮에는 더해 준 몫 때문에 1을 넘는다
 fn air_mass(el: f32) -> f32 {
     let el = el.clamp(0.0, 1.0);
@@ -124,7 +179,7 @@ impl Plugin for SkyPlugin {
             .insert_resource(GlobalAmbientLight::NONE)
             .insert_resource(ClearColor(Color::BLACK))
             .init_resource::<Pupil>()
-            .add_systems(Startup, setup)
+            .add_systems(Startup, (setup, film))
             .add_systems(PostStartup, curtains)
             .add_systems(Update, ((advance, adapt, light).chain(), lend_sky))
             .add_systems(PostUpdate, (follow, mist).before(TransformSystems::Propagate));
@@ -180,7 +235,7 @@ const BLOOM: [f32; 2] = [0.06, 0.17];
 /// 카메라에 붙일 화면 효과 묶음.
 pub fn view() -> impl Bundle {
     let f = |n: &str, d: f32| std::env::var(n).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
-    let tm = match std::env::var("SEOUL_TM").as_deref() { Ok("agx") => Tonemapping::AgX, Ok("tony") => Tonemapping::TonyMcMapface, Ok("neutral") => Tonemapping::KhronosPbrNeutral, Ok("filmic") => Tonemapping::BlenderFilmic, Ok("aces") => Tonemapping::AcesFitted, _ if fx() >> 9 & 1 == 0 => Tonemapping::None, _ => Tonemapping::AcesFitted };
+    let tm = match std::env::var("SEOUL_TM").as_deref() { Ok("agx") => Tonemapping::AgX, Ok("tony") => Tonemapping::TonyMcMapface, Ok("neutral") => Tonemapping::KhronosPbrNeutral, Ok("filmic") => Tonemapping::BlenderFilmic, Ok("aces") => Tonemapping::AcesFitted, _ if fx() >> 9 & 1 == 0 => Tonemapping::None, _ => Tonemapping::TonyMcMapface };
     let soft = if fx() >> 4 & 1 == 0 { ShadowFilteringMethod::Hardware2x2 } else { ShadowFilteringMethod::Gaussian };
     (
         Hdr,
@@ -297,7 +352,7 @@ fn adapt(time: Res<Time>, c: Res<Climate>, map: Res<crate::stream::Map>, col: Re
         }
         let mean = if n > 0.0 { (sum / n).exp() } else { 4.0 };
         // 젖은 바닥은 검어서 그만큼 다시 연다
-        let want = ((mean / 6.0).log2() * 0.6 - 0.45 * c.wet).clamp(-1.0, 1.8) * smooth(160.0, 50.0, agl);
+        let want = ((mean / 6.0).log2() * 0.6 - 0.45 * c.wet).clamp(-1.0, 1.8) * smooth(160.0, 50.0, agl) - 0.95 * smooth(70.0, 260.0, agl);
         if shots.is_some() && (want - p.lamp).abs() > 0.02 {
             info!("밤거리 조도 {mean:.1} 노출 {want:+.2}");
         }
@@ -369,8 +424,10 @@ fn light(c: Res<Climate>, pupil: Res<Pupil>, at: Res<crate::player::CamState>, m
         if let Some(mut g) = g {
             // 그늘에서는 사진기처럼 흰색을 따뜻한 쪽으로 맞춘다
             // (햇빛 색이 변하는 곡선을 따라 두 축을 함께 옮겨야 자줏빛이 돌지 않는다)
-            let k = 0.032 * pupil.now * (1.0 - night) * (1.0 - cloud);
-            (g.global.temperature, g.global.tint) = (k, -0.85 * k);
+            let k = 0.012 * pupil.now * (1.0 - night) * (1.0 - cloud);
+            let open = 1.0 - smooth(0.4, 0.8, cloud);
+            let (warm, tint) = white_balance(d.y, (1.0 - night) * open, open);
+            (g.global.temperature, g.global.tint) = (k + warm, -0.85 * k + tint);
             // 맑은 낮에는 볕과 그늘의 차이를 또렷하게. 엔진의 대비(0.5에서 곧게 벌리기)는 어두운 값을 모두 0으로 잘라
             // 그늘이 새까매지므로, 필름처럼 0.4를 축으로 거듭제곱 곡선을 쓴다
             if std::env::var("SEOUL_CON").is_err() {
@@ -387,7 +444,7 @@ fn light(c: Res<Climate>, pupil: Res<Pupil>, at: Res<crate::player::CamState>, m
         }
         // 하늘빛만으로는 그늘이 새파래서, 햇빛이 땅과 벽에 되비친 빛을 더한다
         let clear = (d.y.max(0.0) + 0.05 * smooth(-0.07, 0.04, d.y)) * 12800.0;
-        a.brightness = night * 3.2 + (1.0 - night) * (clear + (ev.exp2() * 1.65 * open - clear) * cloud);
+        a.brightness = night * 2.6 + (1.0 - night) * (clear + (ev.exp2() * 1.65 * open - clear) * cloud);
         a.color = if night > 0.5 { Color::srgb(0.90, 0.90, 1.0) } else { Color::srgb(1.0, 0.92 + 0.06 * cloud, 0.80 + 0.18 * cloud) };
     }
 }

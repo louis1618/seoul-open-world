@@ -8,7 +8,7 @@ fn vertex(vin: Vertex) -> VertexOutput {
     let c = mesh_functions::mesh_position_local_to_world(mesh_functions::get_world_from_local(vin.instance_index), vec4(v.position, 1.0)).xyz;
     let to = view.world_position - c; let d = max(length(to), 0.01); let L = to / d; let n = normalize(mesh_functions::mesh_normal_local_to_world(v.normal, vin.instance_index));
     // 빛무리 반지름(m), 가장 작은 화소 반지름, 밝기, 멀 때 남는 밝기, 앞으로 당기는 비율
-    var r = 0.9; var px = 1.25; var pow_ = 5.0; var keep = 0.10; var pull = 0.0; var on = w.lamps; var col = v.color.rgb;
+    var r = 0.9; var px = 1.25; var pow_ = 6.0; var keep = 0.30; var pull = 0.0; var on = w.lamps; var col = v.color.rgb;
     let dim = mix(0.35, 1.0, w.night);
     // 진입등은 낮이면 내려앉을 때만 보인다 (비·먼지에는 멀리서도)
     let haze = max(smoothstep(4200.0, 1400.0, d), 0.6 * step(0.8, w.cloud) * smoothstep(7000.0, 4000.0, d));

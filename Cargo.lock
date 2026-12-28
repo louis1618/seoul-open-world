@@ -4513,6 +4513,7 @@ name = "seoul-open-world"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "half",
  "image",
  "seoul-sim",
  "seoul-sound",

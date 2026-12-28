@@ -116,7 +116,7 @@ fn unpack565(t: u32) -> vec3<f32> { return vec3(f32((t >> 11u) & 31u) / 31.0, f3
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let tag = get_tag(vin.instance_index); let m = i32(round(vin.color.r * 255.0)); let wp = vin.world_position.xyz; let gp = wp.xz + w.origin;
     var N = normalize(vin.world_normal); if !front { N = -N; }
-    let V = normalize(view.world_position - wp); let sc = unpack565(tag & 0xffffu); let paint = sc * sc; let second = select(vec3(0.75), vec3(0.03, 0.12, 0.36), ((tag >> 23u) & 1u) != 0u);
+    let V = normalize(view.world_position - wp); let sc = unpack565(tag & 0xffffu); let paint = sc * sc * mix(1.0, 0.80, smoothstep(0.45, 0.80, min(sc.r * sc.r, sc.b * sc.b))); let second = select(vec3(0.75), vec3(0.03, 0.12, 0.36), ((tag >> 23u) & 1u) != 0u);
     let low = (tag & 0x10000u) != 0u; let brake = (tag & 0x20000u) != 0u; let bl = (tag & 0x40000u) != 0u; let br = (tag & 0x80000u) != 0u; let sign = (tag & 0x200000u) != 0u; let tick = step(0.45, fract(w.time * 1.45));
     var s = surf(vec3(0.02), 0.5, N); let inside = vin.color.b > 0.5; let shut = vin.color.g; let uvd = fwidth(vin.uv); let grain = fwidth(vin.uv.x) + fwidth(vin.uv.y); let grime = fbm(wp.xy * 1.3 + wp.zz); var coat = 0.0; var alpha = 1.0; let lit = dim(6500.0, 190.0, w.night);
     switch m {

@@ -28,11 +28,11 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if w.rain > 0.0 && micro > 0.0 { let c = floor(p * 3.0); let f = fract(p * 3.0) - 0.5; let h = hash2(c); let tt = fract(w.time * 1.6 + h.x * 9.0); let d = length(f - (h - 0.5) * 0.5); n += f * sin((d - tt * 0.5) * 40.0) * smoothstep(0.12, 0.0, abs(d - tt * 0.5)) * (1.0 - tt) * 2.0 * w.rain * micro; }
     let gust = select(0.55 + 0.9 * fbm(p * 0.009 + t * 0.01), 1.0 / g, brook); var N = normalize(vec3(-n.x * g * gust, 1.0, -n.y * g * gust));
     // 멀리서는 이쪽으로 기운 물결면이 더 많이 보인다: 물가의 하늘이 아니라 조금 높은 하늘이 비친다
-    if !brook { let tilt = 0.085 * g * gust * smoothstep(0.02, 1.2, fw) * (1.0 - smoothstep(0.10, 0.45, V.y / dist)); N = normalize(N + vec3(V.x, 0.0, V.z) / dist * tilt); }
-    let murk = fbm(p * 0.004); var c = mix(vec3(0.020, 0.040, 0.036), vec3(0.036, 0.055, 0.044), murk);
+    if !brook { let tilt = 0.230 * g * gust * smoothstep(0.01, 0.35, fw) * (1.0 - smoothstep(0.10, 0.45, V.y / dist)); N = normalize(N + vec3(V.x, 0.0, V.z) / dist * tilt); }
+    let murk = fbm(p * 0.004); var c = mix(vec3(0.022, 0.043, 0.042), vec3(0.038, 0.060, 0.052), murk);
     if brook { let bed = fbm(p * vec2(0.55, 1.1) + n * 0.5); c = mix(vec3(0.012, 0.016, 0.011), vec3(0.040, 0.040, 0.026), smoothstep(0.30, 0.70, bed)) * (0.7 + 0.6 * vnoise(p * 3.0 + n)); }
     // 보이지 않게 된 잔물결은 거칠기로 옮긴다
-    var s = surf(c, mix(0.075, 0.24, smoothstep(0.1, 5.0, fw)) * mix(0.85, 1.25, gust - 0.55), N); s.refl = select(0.5, 0.75, brook); s.h = select(-7.0, 1.2, brook);
+    var s = surf(c, mix(0.075, 0.24, smoothstep(0.1, 5.0, fw)) * mix(0.85, 1.25, gust - 0.55), N); s.refl = select(0.36, 0.75, brook); s.h = select(-7.0, 1.2, brook);
     // 강변의 등불이 물에 길게 늘어진다
     s.glow = c * SODIUM * w.lamps * 0.6;
     if w.lamps > 0.0 {

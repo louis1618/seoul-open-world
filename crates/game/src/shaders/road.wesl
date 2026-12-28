@@ -164,7 +164,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let d = vec2(x - side * (half - 1.4), y - 11.2 - k * 32.0); let r = dot(d, d) / 75.0; g += 1.0 / ((1.0 + r) * (1.0 + r));
         }
         // 가까이는 빛 지도(town_light)가 실제 등 자리대로 비추므로 멀리서만 그린다
-        s.glow += s.base * SODIUM * w.lamps * (1.0 + 14.0 * g * smoothstep(360.0, 500.0, dist)) * mix(1.0, 3.2, smoothstep(150.0, 900.0, dist));
+        s.glow += s.base * SODIUM * w.lamps * (1.0 + 14.0 * g * smoothstep(360.0, 500.0, dist)) * mix(1.0, 5.5, smoothstep(300.0, 800.0, dist));
     } else if m != 11 && m != 10 && m != 8 { s.glow += s.base * street_glow(w, 0.0) * select(0.7, 1.3, m == 15); }
     // 멀리 있는 큰길의 차들: 가까워지면 실제 교통으로 바뀐다
     if m <= 4 && lanes >= 1.0 && dist > 420.0 && w.snow < 2.0 {

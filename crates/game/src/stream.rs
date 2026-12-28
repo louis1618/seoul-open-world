@@ -181,6 +181,15 @@ fn things(meshes: &mut Assets<Mesh>) -> Vec<([Option<Handle<Mesh>>; 3], f32)> {
             let c = colors[*c as usize];
             m.v([p[0], p[1], p[2]], [p[3], p[4], p[5]], [c[4], 1.0 - *s as f32 / 255.0], [c[0], c[1], c[2], c[3]]);
         }
+        // 정류장 끝의 광고판: 포스터가 놓일 자리를 적어 둔다 (glow.wesl)
+        let ad: Vec<usize> = (0..m.pos.len()).filter(|i| name.ends_with("_l") && m.col[*i][0] > 0.9 && (m.col[*i][2] - 0.15).abs() < 0.02).collect();
+        let span = |k: usize| ad.iter().fold((f32::MAX, f32::MIN), |a, i| (a.0.min(m.pos[*i][k]), a.1.max(m.pos[*i][k])));
+        let ((y0, y1), (z0, z1)) = (span(1), span(2));
+        for i in &ad {
+            let (p, n) = (m.pos[*i], m.nor[*i]);
+            let u = (p[2] - z0) / (z1 - z0);
+            m.uv[*i] = [if n[0] > 0.0 { 1.0 - u } else { u }, (y1 - p[1]) / (y1 - y0)];
+        }
         Some(meshes.add(to_mesh(m)?))
     };
     props::THINGS.iter().map(|(n, far)| (["", "_g", "_l"].map(|s| part(format!("{n}{s}"))), *far)).collect()

@@ -16,7 +16,7 @@ use bevy::{
 };
 
 /// 자리 지도 한 변(m)과 칸 수 (cloud.wesl의 TILE과 짝을 맞춘다)
-pub const TILE: f32 = 26_000.0;
+pub const TILE: f32 = 17_000.0;
 const MAP: usize = 512;
 const H_CLOUD: Handle<Shader> = uuid_handle!("5b1f4c02-6d0a-4a3e-9a51-00000000000a");
 
@@ -83,7 +83,7 @@ pub fn deck(now: [f32; 4]) -> [f32; 4] {
     let l = |a: f32, b: f32, t: f32| a + (b - a) * t;
     let (c, rain, snow) = (now[1], now[2].clamp(0.0, 1.0), now[3].clamp(0.0, 1.0));
     let over = s(0.45, 0.90, c);
-    let pts = [(0.0, 0.0), (0.10, 0.05), (0.30, 0.36), (0.86, 1.08), (1.0, 1.7)];
+    let pts = [(0.0, 0.0), (0.10, 0.05), (0.30, 0.27), (0.86, 1.08), (1.0, 1.7)];
     let mut cover = 1.7;
     for w in pts.windows(2) {
         if c >= w[0].0 && c <= w[1].0 {
@@ -91,9 +91,9 @@ pub fn deck(now: [f32; 4]) -> [f32; 4] {
         }
     }
     // 비구름은 낮고 두껍다. 눈구름은 그보다 옅고 고르다
-    let lo = l(l(l(1250.0, 900.0, over), 610.0, rain), 700.0, snow);
-    let thick = l(l(1050.0, 520.0, over), 850.0, rain.max(snow));
-    [lo, thick, cover, l(0.042, 0.020, over)]
+    let lo = l(l(l(1300.0, 900.0, over), 610.0, rain), 700.0, snow);
+    let thick = l(l(640.0, 520.0, over), 850.0, rain.max(snow));
+    [lo, thick, cover, l(0.034, 0.020, over)]
 }
 
 /// 그림자 지도의 칸 수와 덮는 반지름(m)

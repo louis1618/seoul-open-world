@@ -41,6 +41,6 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     c = mix(c, mix(mix(house, vec3(0.17, 0.172, 0.175), street_), vec3(0.075, 0.092, 0.052), park), town * (1.0 - wood));
     c *= 0.65 + 0.7 * fbm(gp * 0.004); var s = surf(c, 0.92, N); s.refl = 0.3;
     if vin.uv.y > 0.5 { s.base = vec3(0.030, 0.048, 0.050); s.rough = 0.20; s.n = vec3(0.0, 1.0, 0.0); s.refl = 0.5; }
-    else { s.glow = SODIUM * town * w.night * step(0.80, hash1(floor(gp / 40.0))) * 4.0; }
+    else { s.glow = lamp_hue(gp) * town * (1.0 - wood) * w.night * step(0.80, hash1(floor(gp / 40.0))) * 22.0; }
     return shade(vin, front, weather(s, w, gp, N.y, -0.5, N));
 }

@@ -8,6 +8,7 @@ name = "seoul"
 path = "src/main.rs"
 
 [dependencies]
+half = "2.7"
 seoul-world = { path = "../seoul-world" }
 seoul-sim = { path = "../seoul-sim" }
 seoul-sound = { path = "../seoul-sound" }

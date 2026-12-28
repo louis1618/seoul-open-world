@@ -386,8 +386,12 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let fl = hash1(vec2(cc.y * 3.1, seed * 77.0)); // 사무실은 층 단위로도 불이 켜진다
     var on = step(r.x, lit * wake * select(1.0, mix(0.30, 1.75, step(0.52, fl)), office)); if mode == 2 || mode == 3 { on = 1.0; }
     let farlit = clamp(lit * wake, 0.0, 1.0) * select(1.0, mix(0.35, 1.7, step(0.52, fl)), office && wy < 0.7) * mix(1.0, 0.55 + 0.9 * hash1(floor(cc / vec2(3.0, 1.0)) + 3.0), 1.0 - smoothstep(0.8, 2.5, wx));
-    on = mix(on, farlit, far) * w.night;
-    var tone0 = vec3(0.0); if mode == 1 { let ti = till(w, seed, cell.x, trade, lit); on = mix(ti.on, farlit, far) * w.night * select(1.0, 0.0, trade == 12); tone0 = ti.tone; }
+    // 한 칸이 화소보다 잘아져도 창이 한 덩어리로 뭉개지지 않게, 화소 크기에 맞춰 묶은 칸마다 켜고 끈다
+    let lv = log2(max(vec2(wx, wy) * 1.5, vec2(1.0))); let l0 = floor(lv); let lt = smoothstep(0.35, 0.65, fract(max(lv.x, lv.y))); let few = clamp(farlit * 0.62, 0.0, 0.8);
+    let sp0 = step(hash1(floor(cc / exp2(l0)) + l0 * 7.0), few); let sp1 = step(hash1(floor(cc / exp2(l0 + 1.0)) + (l0 + 1.0) * 7.0), few);
+    let sparkle = mix(farlit, mix(sp0, sp1, lt) * 1.9, 0.80);
+    on = mix(on, sparkle, far) * w.night;
+    var tone0 = vec3(0.0); if mode == 1 { let ti = till(w, seed, cell.x, trade, lit); on = mix(ti.on, sparkle, far) * w.night * select(1.0, 0.0, trade == 12); tone0 = ti.tone; }
     var tone = select(mix(vec3(1.0, 0.70, 0.40), vec3(1.0, 0.86, 0.68), r.y), mix(vec3(1.0, 0.92, 0.80), vec3(0.94, 0.97, 1.0), step(0.55, r3)), office); if mode == 1 { tone = tone0; }
     var inside_ = vec3(0.10); var il = 0.75; let store = mode == 1;
     if lod < 0.6 && seen > 0.0 {
@@ -432,9 +436,12 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     s.n = normalize(mix(s.n, normalize(pn + T * tilt.x + vec3(0.0, tilt.y, 0.0)), seen * (1.0 - bar)));
     s.occ = mix(s.occ, s.occ * mix(1.0, 0.80, clamp(dep * 2.0, 0.0, 1.0)) * select(1.0, 0.45, mode == 3), seen);
     // 가까이에서는 방 안이 보이도록 눈부심을 줄이고, 멀리서는 불빛 한 점으로 또렷하게
-    let lum = select(select(mix(10.0, 21.0, far), mix(10.0, 23.0, far), office), select(mix(17.0, 42.0, far), 15.0, mode >= 2), mode > 0) * mix(0.45, 1.2, r.y);
+    let lum = select(select(mix(10.0, 21.0, far), mix(10.0, 23.0, far), office), select(mix(17.0, 42.0, far), 15.0, mode >= 2), mode > 0) * mix(0.45, 1.2, r.y) * mix(1.0, 2.3, smoothstep(350.0, 1300.0, dist));
     let dayin = select(0.0, select(0.20, 1.45, store), store || mode >= 2) * (0.35 + 0.65 * il) * (1.0 - w.night) * dot(w.amb, vec3(0.33)) * (1.0 - shutter); // 낮에도 가게 안은 조명과 하늘빛으로 어렴풋이 보인다
-    s.glow = see * (tone * il * lum * on + dayin) * seen * (1.0 - bar) * (1.0 - clear) + s.base * street_glow(w, v) * (1.0 - seen) * 0.72;
+    s.glow = see * (tone * il * lum * on + dayin) * seen * (1.0 - bar) * (1.0 - clear) + s.base * street_glow(w, v) * (1.0 - seen) * (0.72 + 9.0 * far_pool(wp.xz + w.origin, w, dist));
+    // 멀어서 따로 세우지 않는 간판의 불빛: 상가 아래쪽에 색색으로 흩어진다
+    let fs = smoothstep(450.0, 1000.0, dist) * w.lamps;
+    if fs > 0.0 && st.gtype == 1 { let cs = floor(vec2(u0 / 4.5, v / 3.2)); let hs = hash2(cs + floor(seed * 251.0)); let hue = pick(vec3(1.0, 0.13, 0.06), vec3(0.16, 0.50, 1.0), vec3(0.95, 0.95, 1.0), vec3(1.0, 0.70, 0.30), hs.x); s.glow += hue * step(hs.y, 0.34) * step(v, 13.0) * 30.0 * fs; }
     // 고층 사옥 상부 경관 조명
     if (kind == 4 || kind == 10) && HH > 90.0 && part <= 1 { s.glow += vec3(0.90, 0.92, 1.0) * stripe(v, HH - 1.0, HH - 0.5, fv) * 40.0 * w.night * step(0.45, seed); }
     s.h = max(v, 0.5); var out_ = shade(vin, front, weather(s, w, vec2(u, v), 0.0, 0.0, N));

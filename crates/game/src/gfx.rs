@@ -282,6 +282,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
     };
     let glyphs = sh.glyphs.clone();
     let posters = images.add(picture(&dir.join("posters.jpg"), true));
+    let ads = images.add(picture(&dir.join("ads.jpg"), true));
     let looks = sh.looks.clone();
     let base = || StandardMaterial { perceptual_roughness: 0.9, ..default() };
     let o = Vec2::new(w.meta.tx0 as f32, w.meta.tz0 as f32) * 512.0;
@@ -300,7 +301,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
         leaf: MeshMaterial3d(leaf.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, diffuse_transmission: 0.3, ..mask(trees[0].clone()) }, extension: Leaf::new(&sh, Vec4::ZERO) })),
         sign: MeshMaterial3d(sign.add(Mat { base: StandardMaterial { base_color_texture: Some(glyphs.clone()), emissive_texture: Some(posters.clone()), ..base() }, extension: Sign { cover: looks.clone(), ..Sign::new(&sh, Vec4::ZERO) } })),
         letters: MeshMaterial3d(sign.add(Mat { base: StandardMaterial { base_color_texture: Some(glyphs), emissive_texture: Some(posters), alpha_mode: AlphaMode::Blend, ..base() }, extension: Sign { cover: looks, ..Sign::new(&sh, Vec4::X) } })),
-        glow: MeshMaterial3d(glow.add(Mat { base: StandardMaterial { double_sided: true, cull_mode: None, ..base() }, extension: Glow::new(&sh, Vec4::ZERO) })),
+        glow: MeshMaterial3d(glow.add(Mat { base: StandardMaterial { emissive_texture: Some(ads), double_sided: true, cull_mode: None, ..base() }, extension: Glow::new(&sh, Vec4::ZERO) })),
         beacon: MeshMaterial3d(beacon.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Add, double_sided: true, cull_mode: None, unlit: true, ..default() }, extension: Beacon::new(&sh, Vec4::ZERO) })),
         wire: MeshMaterial3d(wire.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, ..base() }, extension: Wire::new(&sh, Vec4::ZERO) })),
         glass: MeshMaterial3d(plain.add(StandardMaterial { base_color: Color::linear_rgba(0.35, 0.50, 0.47, 0.16), perceptual_roughness: 0.06, reflectance: 0.6, alpha_mode: AlphaMode::Blend, ..default() })),
