@@ -508,7 +508,7 @@ impl Station {
             let t = 1.62 * r.run / (r.y1 - r.y0).max(0.1);
             if t < r.run - 0.5 {
                 let (c, o) = (add(r.a, mul(r.d, t)), mul(right(r.d), r.hw));
-                w.push(Wall { a: add(c, o), b: sub(c, o), ya: r.y0, yb: r.y0, h: 1.55 });
+                w.push(Wall { a: add(c, o), b: sub(c, o), ya: r.y0, yb: r.y0, h: 1.46 });
             }
         }
         for k in self.stairs.windows(2).filter(|k| k[0].fold && k[1].fold && (k[0].y1 - k[1].y0).abs() < 0.05 && len(sub(k[0].b(), k[1].a)) < k[0].hw * 2.0 + 1.5) {

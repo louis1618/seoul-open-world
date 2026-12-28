@@ -12,9 +12,22 @@ EDGE = 1.62     # 선로 가운데에서 승강장 끝까지
 PLAT = 1.10     # 레일에서 승강장 바닥까지
 WIDE = 4.6      # 상대식 승강장 폭
 BAY = 3.3       # 벽 뒤 계단칸 폭
+# 지선이 갈라지는 역: 지선 승강장을 본선 아래층, 갈라진 쪽으로 조금 비켜 놓는다
+DEEP = {("5m", "강동"): 9.5, ("2b", "신도림"): 4.0}; AWAY = {("5m", "강동"): -200, ("2b", "신도림"): 190}
 def arc(p): return np.r_[0, np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))]
+def unfold(tr):
+    """지도의 선로가 갔다가 되돌아오는 자리(측선과 이어진 곳)를 잘라 낸다"""
+    xy, ty, D = np.asarray(tr[0], float), np.asarray(tr[1]), tr[4]; s = arc(xy); n = max(int(s[-1]/3), 2); q = np.linspace(0, s[-1], n+1); p = np.c_[np.interp(q, s, xy[:, 0]), np.interp(q, s, xy[:, 1])]; T_ = cKDTree(p); keep = np.ones(n+1, bool); i = 0; h = tangent(p)
+    while i <= n:
+        j = [k for k in T_.query_ball_point(p[i], 7.0) if 20 < k-i < 270 and h[k]@h[i] > .3 or 12 < k-i < 270 and h[k]@h[i] < -.8]
+        if j: k = max(j); keep[i+1:k] = False; i = k
+        else: i += 1
+    if keep.all(): return tr
+    K = np.nonzero(keep)[0]; ny = np.interp(q, s, D["y"])[K]; ty_ = ty[np.clip(np.searchsorted(s, q[K]), 0, len(ty)-1)]; N_ = cKDTree(p[K]); stops = [(int(N_.query(xy[i])[1]), nm) for i, nm in tr[3]]
+    return (p[K], ty_, tr[2], stops, dict(D, y=ny))
 def smooth(tr, loop, need=0.0):
     """지도의 꺾은선을 기차가 부드럽게 달릴 곡선으로"""
+    if not loop: tr = unfold(tr)
     xy, ty, D = np.asarray(tr[0]), np.asarray(tr[1]), tr[4]; s = arc(xy); n = max(int(s[-1]/STEP), 4); q = np.linspace(0, s[-1], n+1); c = np.c_[np.interp(q, s, xy[:, 0]), np.interp(q, s, xy[:, 1]), np.interp(q, s, D["y"])]
     t = ty[np.clip(np.searchsorted(s, q), 0, len(ty)-1)]; mode = "wrap" if loop else "nearest"
     if loop: c = c[:-1]; t = t[:-1]
@@ -30,6 +43,9 @@ def smooth(tr, loop, need=0.0):
             if e == 0: g = np.r_[o[::-1], g]; t = np.r_[np.full(k, t[0]), t]; S = [s_+k*STEP for s_ in S]; q = np.r_[q, q[-1]+k*STEP]
             else: g = np.r_[g, o]; t = np.r_[t, np.full(k, t[-1])]
     return g, t, [(float(a), n) for a, (_, n) in zip(S, tr[3])]
+def roof(c, ex):
+    """땅속 역의 선로가 이보다 높으면 대합실이 땅이나 출구 계단 위로 솟는다"""
+    lid = float(ground(np.array([c[0]]), np.array([c[1]]))[0]); near = [float(ground(e[1], e[2])) for e in ex if e[5] and np.hypot(e[1]-c[0], e[2]-c[1]) < 450]; return min([lid-4.4]+[g-3.135 for g in near if g > lid-7])-PLAT-3.75
 def tangent(p, loop=False):
     d = np.roll(p, -1, 0)-np.roll(p, 1, 0) if loop else np.gradient(p, axis=0); return d/np.maximum(np.hypot(*d.T), 1e-6)[:, None]
 right = lambda d: np.stack([-d[..., 1], d[..., 0]], -1)   # z가 남쪽: 앞이 북이면 오른쪽은 동
@@ -51,10 +67,11 @@ def main():
                 sb = arc(P[1]); jb = int(np.searchsorted(sb, m[0][0]).clip(0, len(P[1])-1)); k = int(K[0].query(P[1][jb, :2])[1]); ds = sa[k]-sa[i]
                 if loop and abs(ds) > sa[-1]/2: ds -= np.sign(ds)*sa[-1]
                 if 25 < abs(ds) < 260 and np.hypot(*(P[0][k, :2]-P[1][jb, :2])) < 40: i = int(np.searchsorted(sa, (sa[i]+ds/2) % sa[-1] if loop else sa[i]+ds/2).clip(0, len(P[0])-1))
+            if (l["id"], n) in AWAY: i = int(np.searchsorted(sa, sa[i]+AWAY[l["id"], n]).clip(0, len(P[0])-1))
             st.append((i, n))
         gap = near[0][0].copy(); pair = gap < 26; half = np.full(len(P[0]), np.nan); form = {}
         for i, n in st:
-            c = float(np.median(gap[np.clip(np.arange(i-8, i+9), 0, len(gap)-1)])); f = "side" if c < 9.5 else "island"; form[n, i] = (f, c)
+            c = float(np.median(gap[np.clip(np.arange(i-8, i+9), 0, len(gap)-1)])); f = "side" if c < 9.5 or c > 40 else "island"; form[n, i] = (f, c)
         if own:
             sa = arc(P[0]); want = np.clip(gap/2, 2.0, None); w = np.zeros(len(sa)); v = np.zeros(len(sa))
             for i, n in st:
@@ -72,8 +89,8 @@ def main():
                 at_ = [i, int(KK[1].query(P[0][i, :2])[1])]; both = KK[1].query(P[0][i, :2])[0] < 60; q_ = []
                 for a in (0, 1) if both else (0,):
                     sa = arc(P[a]); ds = np.abs(sa-sa[at_[a]]); ds = np.minimum(ds, sa[-1]-ds) if loop else ds; q_.append(ds)
-                L_ = l["cars"]*CLEN.get(l["id"], 20.0)/2+12; y_ = float(np.mean([Z[a][ds < L_].mean() for a, ds in enumerate(q_)]))
-                for a, ds in enumerate(q_): k = 1-np.clip((ds-L_)/150, 0, 1); k = k*k*(3-2*k); m = k > W[a]; W[a][m] = k[m]; V[a][m] = y_
+                L_ = l["cars"]*CLEN.get(l["id"], 20.0)/2+12; y_ = float(np.mean([Z[a][ds < L_].mean() for a, ds in enumerate(q_)])); top = roof(P[0][i, :2], exits.get(n, [])) if T[0][1][i] == 2 else 1e9; y_ > top+.5 and print("낮춤", l["id"], n, round(y_-top, 1)); far_ = 150+26*max(y_-top, DEEP.get((l["id"], n), 0), 0); y_ = min(y_, top)-DEEP.get((l["id"], n), 0)
+                for a, ds in enumerate(q_): k = 1-np.clip((ds-L_)/far_, 0, 1); k = k*k*(3-2*k); m = k > W[a]; W[a][m] = k[m]; V[a][m] = y_
             for a in (0, 1): P[a][:, 2] = Z[a]*(1-W[a])+V[a]*W[a]
         K = [cKDTree(p[:, :2]) for p in P]; tracks = []
         for a in (0, 1): tracks.append(dict(p=P[a], t=T[a][1], s=arc(P[a]), stops=[]))
@@ -96,8 +113,8 @@ def strip(axis, u0, u1, v0, v1, n=None):
     """굽은 역의 축을 따라 놓은 띠 모양 다각형"""
     u = np.linspace(u0, u1, max(2, int(abs(u1-u0)/3)+1)) if n is None else np.linspace(u0, u1, n); a, b = axis(u, np.full(len(u), v0)), axis(u, np.full(len(u), v1)); return shapely.Polygon(np.r_[a, b[::-1]]).buffer(0)
 def frame(l, s):
-    """역 가운데를 0으로 하는 축: (u, v) → 자리. 레일 높이도 함께"""
-    a, b = l["tracks"]; i = s["i"]; n = len(a["p"]); k = np.arange(i-34, i+35); k = k % n if l["loop"] else k[(k >= 0) & (k < n)]; q = a["p"][k]; T_ = cKDTree(b["p"][:, :2]); d, j = T_.query(q[:, :2]); o = b["p"][j]; ok = d < 40; m = np.where(ok[:, None], (q+o)/2, q); g = np.where(ok, d/2, 2.1); c = int(np.nonzero(k == (i % n))[0][0]); u = arc(m); u -= u[c]; dr = tangent(m[:, :2]); r = right(dr); flip_ = float((o[c, :2]-q[c, :2])@r[c]) > 0   # a가 왼쪽이면 참
+    """역 가운데를 0으로 하는 축: (u, v) → 자리. 레일 높이도 함께. 선로가 하나뿐인 역(6호선 응암순환)은 그 양옆이 승강장이다"""
+    a, b = l["tracks"]; i = s["i"]; n = len(a["p"]); k = np.arange(i-34, i+35); k = k % n if l["loop"] else k[(k >= 0) & (k < n)]; q = a["p"][k]; T_ = cKDTree(b["p"][:, :2]); d, j = T_.query(q[:, :2]); o = b["p"][j]; ok = d < 40; m = np.where(ok[:, None], (q+o)/2, q); g = np.where(ok, d/2, 0.0); c = int(np.nonzero(k == (i % n))[0][0]); u = arc(m); u -= u[c]; dr = tangent(m[:, :2]); r = right(dr); flip_ = float((o[c, :2]-q[c, :2])@r[c]) > 0   # a가 왼쪽이면 참
     def axis(uu, vv): uu = np.atleast_1d(uu); x = np.interp(uu, u, m[:, 0])+np.interp(uu, u, r[:, 0])*vv; z = np.interp(uu, u, m[:, 1])+np.interp(uu, u, r[:, 1])*vv; return np.c_[x, z]
     return axis, u, m, dr, r, g, bool(flip_)
 def fold(ax, v, hw, sg, rise, Lp, Uc, isl):
@@ -125,7 +142,7 @@ def dodge(a, goal, block, far=320):
         while j > i+1 and shapely.LineString([pts[i], pts[j]]).intersects(thin): j -= 1
         keep.append(j); i = j
     return shapely.LineString(pts[keep]).buffer(1.9, join_style="mitre")
-def plan(lines, group, exits, name):
+def plan(lines, group, exits, name, uf=1.0, ab=4.2):
     """이름이 같은 역 하나의 도면"""
     S_ = []; log = []
     for s in group:
@@ -139,32 +156,38 @@ def plan(lines, group, exits, name):
     halls, paid, holes, stairs, sites, gates, cols, busy, doors = [], [], [], [], [], [], [], [], []
     foot = [strip(q["axis"], -q["Lp"]/2-6, q["Lp"]/2+6, -(q["h"]+EDGE+WIDE+.8), q["h"]+EDGE+WIDE+.8) if q["s"]["form"] == "side" else strip(q["axis"], -q["Lp"]/2-6, q["Lp"]/2+6, -(q["h"]+2.6), q["h"]+2.6) for q in S_]
     for qi, q in enumerate(S_):
-        ax, Lp, h, isl = q["axis"], q["Lp"], q["h"], q["s"]["form"] == "island"; rise = abs(y-q["yp"]); run = rise/SLOPE; Uc = float(np.clip(Lp*.36, 26, 70)); vi = h+EDGE+WIDE; paidv = max(h+2.4, 6.2) if isl else (vi+BAY+.6 if kind != 1 else 9.0); side = 4.2 if kind == 2 else 0.0
+        ax, Lp, h, isl = q["axis"], q["Lp"], q["h"], q["s"]["form"] == "island"; rise = abs(y-q["yp"]); run = rise/SLOPE; Uc = float(np.clip(Lp*.36, 26, 70))*uf; vi = h+EDGE+WIDE; paidv = max(h+2.4, 6.2) if isl else (vi+BAY+.6 if kind != 1 else 9.0); side = 4.2 if kind == 2 else 0.0
         if kind != 2: Uc = min(Uc, 34.0)
-        hall = strip(ax, -Uc, Uc, -(paidv+side), paidv+side); pz = strip(ax, -Uc+11, Uc-11, -paidv, paidv); halls.append(hall); mine = []
-        lanes = [(0.0, 1.75)] if isl else [(-(vi+BAY/2+.05), BAY/2-.12), (vi+BAY/2+.05, BAY/2-.12)]
-        for k_, (v, hw) in enumerate(lanes*3):
-            if k_ and k_ % len(lanes) == 0:   # 계단이 들어갈 자리가 없으면 승강장을 양 끝으로 조금 늘려 다시 찾는다
-                if mine: break
-                q["Lp"] += 26; Lp = q["Lp"]
-            for sg in (-1, 1):
-                # 아래는 승강장 끝 쪽, 위는 가운데 쪽. 다른 노선의 승강장과 겹치면 옮겨 본다
-                best = None
-                for top in np.r_[np.arange(Uc-19, 2.4, -2.0), [1.5]]:
-                    ub = top+run
-                    if ub+3.6 > Lp/2-1 or top < 1.4 or run < 1.0: continue
-                    a, b = ax(np.array([sg*ub]), np.array([v]))[0], ax(np.array([sg*top]), np.array([v]))[0]; body = shapely.LineString([a, b]).buffer(hw+.4, cap_style="flat")
-                    if any(body.intersects(foot[k]) for k in range(len(S_)) if k != qi and abs(S_[k]["yp"]-q["yp"]) > 2) or any(body.intersects(o) for o in busy): continue
-                    best = (top, ub, a, b, body); break
-                if best is None and kind == 2 and sg*(1 if v >= 0 else -1) > 0 or best is None and isl and kind == 2 and sg > 0:
-                    fold_ = fold(ax, v, hw, sg, rise, Lp, Uc, isl)
-                    if fold_ and not any(o.intersects(fold_["body"]) for o in busy) and not any(fold_["body"].intersects(foot[k]) for k in range(len(S_)) if k != qi and abs(S_[k]["yp"]-q["yp"]) > 2):
-                        busy.append(fold_["body"]); y0_ = q["yp"]
-                        for a, b, h0, h1 in fold_["legs"]: L_ = float(np.hypot(*(b-a))); stairs.append(dict(a=a.tolist(), d=((b-a)/L_).tolist(), run=round(L_, 2), hw=round(fold_["hw"], 2), y0=round(y0_+h0, 2), y1=round(y0_+h1, 2), k=1))
-                        mine.append([*[round(float(x), 2) for x in fold_["bay"]], 1]); b, d = fold_["top"]; holes.append(shapely.LineString([b-d*5.0, b]).buffer(fold_["hw"]+.02, cap_style="flat"))
-                if best is None: continue
-                top, ub, a, b, body = best; busy.append(body); d = (b-a)/np.hypot(*(b-a)); L_ = float(np.hypot(*(b-a))); mine.append([round(sg*ub, 2), round(sg*top, 2), round(v, 2), round(hw, 2)])
-                stairs.append(dict(a=a.tolist(), d=d.tolist(), run=round(L_, 2), hw=round(hw, 2), y0=round(q["yp"], 2), y1=round(y, 2), k=0)); open_ = min(L_, (2.55+.45)/SLOPE); holes.append(shapely.LineString([b-d*open_, b]).buffer(hw+.02, cap_style="flat") if kind == 2 or q["yp"] < y else shapely.LineString([a, a+d*open_]).buffer(hw+.02, cap_style="flat"))
+        Lp0, Uc0 = Lp, Uc; was = [len(o) for o in (busy, stairs, holes)]; good = 0
+        for more in range(5):   # 모든 승강장에 계단이 날 때까지 대합실과 승강장을 함께 늘려 본다
+            if more == 4: more = good
+            Uc = Uc0+13*more; Lp = q["Lp"] = Lp0+26*more; mine = []
+            for o, k_ in zip((busy, stairs, holes), was): del o[k_:]
+            lanes = [(0.0, 1.75)] if isl else [(-(vi+BAY/2+.05), BAY/2-.12), (vi+BAY/2+.05, BAY/2-.12)]
+            for v, hw in lanes:
+                for sg in (-1, 1):
+                    # 아래는 승강장 끝 쪽, 위는 가운데 쪽. 다른 노선의 승강장과 겹치면 옮겨 본다
+                    best = None
+                    for top in np.r_[np.arange(Uc-19, 2.4, -2.0), [1.5]]:
+                        ub = top+run
+                        if ub+3.6 > Lp/2-1 or top < 1.4 or run < 1.0: continue
+                        a, b = ax(np.array([sg*ub]), np.array([v]))[0], ax(np.array([sg*top]), np.array([v]))[0]; body = shapely.LineString([a, b]).buffer(hw+.4, cap_style="flat")
+                        if any(body.intersects(foot[k]) for k in range(len(S_)) if k != qi and abs(S_[k]["yp"]-q["yp"]) > 2) or any(body.intersects(o) for o in busy): continue
+                        best = (top, ub, a, b, body); break
+                    if best is None and kind == 2 and sg*(1 if v >= 0 else -1) > 0 or best is None and isl and kind == 2 and sg > 0:
+                        fold_ = fold(ax, v, hw, sg, rise, Lp, Uc, isl)
+                        if fold_ and not any(o.intersects(fold_["body"]) for o in busy) and not any(fold_["body"].intersects(foot[k]) for k in range(len(S_)) if k != qi and abs(S_[k]["yp"]-q["yp"]) > 2):
+                            busy.append(fold_["body"]); y0_ = q["yp"]
+                            for a, b, h0, h1 in fold_["legs"]: L_ = float(np.hypot(*(b-a))); stairs.append(dict(a=a.tolist(), d=((b-a)/L_).tolist(), run=round(L_, 2), hw=round(fold_["hw"], 2), y0=round(y0_+h0, 2), y1=round(y0_+h1, 2), k=1))
+                            mine.append([*[round(float(x), 2) for x in fold_["bay"]], 1]); b, d = fold_["top"]; holes.append(shapely.LineString([b-d*5.0, b]).buffer(fold_["hw"]+.02, cap_style="flat"))
+                    if best is None: continue
+                    top, ub, a, b, body = best; busy.append(body); d = (b-a)/np.hypot(*(b-a)); L_ = float(np.hypot(*(b-a))); mine.append([round(sg*ub, 2), round(sg*top, 2), round(v, 2), round(hw, 2)])
+                    stairs.append(dict(a=a.tolist(), d=d.tolist(), run=round(L_, 2), hw=round(hw, 2), y0=round(q["yp"], 2), y1=round(y, 2), k=0)); open_ = min(L_, (2.55+.45)/SLOPE); holes.append(shapely.LineString([b-d*open_, b]).buffer(hw+.02, cap_style="flat") if kind == 2 or q["yp"] < y else shapely.LineString([a, a+d*open_]).buffer(hw+.02, cap_style="flat"))
+            n_ = len({m_[2] for m_ in mine})
+            if n_ == len(lanes): break
+            if more and n_ > good_: good, good_ = more, n_
+            elif not more: good_ = n_
+        hall = strip(ax, -Uc, Uc, -(paidv+side), paidv+side); pz = strip(ax, -Uc+11, Uc-11, -paidv, paidv); halls.append(hall)
         if kind == 1:   # 고가역: 계단이 닿는 아래쪽 디딤판도 대합실 바닥이다
             for m_ in mine: s_ = np.sign(m_[0]); halls.append(strip(ax, s_*(abs(m_[1])-4.0), s_*(abs(m_[1])+.02), m_[2]-m_[3]-.12, m_[2]+m_[3]+.12)); e_ = ax(np.array([m_[1], m_[1]]), np.array([m_[2]-m_[3], m_[2]+m_[3]])); doors.append(shapely.LineString(e_))
         if not mine: log.append(f"{q['l']['id']} 계단 자리 없음 (높이 {rise:.0f} m)")
@@ -185,16 +208,17 @@ def plan(lines, group, exits, name):
             e1 = p+d*7.2; ye = yg-3.135; drop = ye-y
             if drop < -.6: log.append(f"{no}번 출구가 대합실보다 낮다 ({drop:.1f})"); continue
             L_ = max(drop, 0)/SLOPE; e2 = e1+d*L_; keep = shapely.LineString([p-d*3.6, e2]).buffer(1.75, cap_style="flat")
-            if keep.intersects(zone):   # 계단칸과 부딪히지 않으면 유료 구역을 그만큼 물린다
-                away = keep.buffer(4.2, join_style="mitre")
-                if any(away.intersects(o) for o in busy) or any(away.distance(shapely.Point(k[0], k[1])) < k[4]*.45+1.5 for k in gates): log.append(f"{no}번 출구가 개찰구 안쪽과 겹친다"); continue
+            if any(keep.intersects(c) for c in cut): log.append(f"{no}번 출구가 다른 출구 계단과 겹친다"); continue
+            if keep.buffer(min(2.6, ab)).intersects(zone):   # 계단칸과 부딪히지 않으면 유료 구역을 그만큼 물린다
+                away = keep.buffer(ab, join_style="mitre")
+                if any(away.intersects(o.buffer(1.9)) for o in busy) or any(away.distance(shapely.Point(k[0], k[1])) < k[4]*.45+1.5 for k in gates): log.append(f"{no}번 출구가 개찰구 안쪽과 겹친다"); continue
                 zone = zone.difference(away); zone = max(shapely.get_parts(zone), key=lambda g: g.area) if zone.geom_type != "Polygon" else zone
             if L_ > .2: flights.append([no, *np.round(e1, 2).tolist(), *np.round(d, 4).tolist(), round(float(L_), 2), round(ye, 2), round(y, 2)])
             else: flights.append([no, *np.round(e1, 2).tolist(), *np.round(d, 4).tolist(), 0.0, round(ye, 2), round(y, 2)])
             cut.append(keep.buffer(.15)); ways.append((no, e2, d)); doors.append(shapely.LineString([e2+right(d)*1.5, e2-right(d)*1.5]))
         else:
             # 고가역: 보도에서 선로와 나란히 올라 대합실 옆구리로 든다
-            q = min(S_, key=lambda q: np.hypot(*(q["m"][:, :2]-p).T).min()); k = int(np.hypot(*(q["m"][:, :2]-p).T).argmin()); t_ = q["dr"][k]; uu = q["u"][k]; t_ = -t_ if uu > 0 else t_; L_ = (y-yg)/SLOPE+1.6; off = float((p-q["m"][k, :2])@q["r"][k]); lim = sites[S_.index(q)]["pv"]+1.9
+            q = min(S_, key=lambda q: np.hypot(*(q["m"][:, :2]-p).T).min()); k = int(np.hypot(*(q["m"][:, :2]-p).T).argmin()); t_ = q["dr"][k]; uu = q["u"][k]; t_ = -t_ if uu > 0 else t_; L_ = max(abs(y-yg)/SLOPE+(1.6 if y > yg else 0), 1.6); off = float((p-q["m"][k, :2])@q["r"][k]); lim = sites[S_.index(q)]["pv"]+1.9
             if abs(off) < lim: p = p+q["r"][k]*(np.sign(off or 1)*lim-off)
             e2 = p+t_*L_; flights.append([no, *np.round(p, 2).tolist(), *np.round(t_, 4).tolist(), round(float(L_), 2), round(yg, 2), round(y, 2)]); keep = shapely.LineString([p, e2]).buffer(1.6, cap_style="flat"); cut.append(keep); ways.append((no, e2, t_)); doors.append(shapely.LineString([e2+right(t_)*1.5, e2-right(t_)*1.5]))
     if cut: hall = hall.difference(shapely.unary_union(cut))
@@ -245,7 +269,14 @@ def main2():
         if s["own"] and s["type"] == 2 or s["own"]: by[s["name"], s["type"]].append(s)
     out = []; bad = 0
     for (n, ty), g in by.items():
-        try: p, log = plan(lines, g, exits.get(n, []), n)
+        try:
+            p, log = plan(lines, g, exits.get(n, []), n); lost = lambda p, log: sum("출구" in o for o in log)+4*sum("계단 자리" in o or "환승" in o for o in log)
+            if lost(p, log):   # 출구가 가장 많이 이어지는 대합실 꼴을 고른다
+                for uf, ab in ((.8, 4.2), (.62, 4.2), (1, 2.9), (.8, 2.9), (.62, 2.9), (.45, 2.9), (1.25, 2.9)):
+                    try: b, bl = plan(lines, g, exits.get(n, []), n, uf, ab)
+                    except Exception: continue
+                    if lost(b, bl) < lost(p, log): p, log = b, bl
+                    if not lost(p, log): break
         except Exception as e: print("!!", n, ty, repr(e)[:160]); bad += 1; continue
         out.append(p); up = sum(len(f) > 0 for f in p["flights"]); print(n, "고가" if ty == 1 else "지상" if ty == 0 else "지하", "출구", f"{up}/{len(exits.get(n, []))}", "계단", len(p["stairs"]), f"대합실 {p['y']:.1f}", "|", "; ".join(log)[:200]) if log or "-v" in sys.argv else None
     pickle.dump((lines, sites), open(OUT+"metro/sites.pkl", "wb")); save(lines, sites, out); print("역", len(out), "실패", bad)
