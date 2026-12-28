@@ -158,9 +158,9 @@ fn live(time: Res<Time>, map: Res<Map>, roads: Res<Roads>, tiles: Res<Tiles>, co
     let low = (1.0 - (agl - 160.0) / 260.0).clamp(0.0, 1.0);
     let h = clim.hour;
     let flow = if !(5.5..23.5).contains(&h) { 0.42 } else if (7.0..9.5).contains(&h) || (17.0..20.0).contains(&h) { 1.0 } else { 0.78 };
-    town.traffic.want = (440.0 * flow * low * town.amount) as usize;
+    town.traffic.want = (480.0 * flow * low * town.amount) as usize;
     let foot = (1.0 - (agl - 45.0) / 70.0).clamp(0.0, 1.0);
-    town.crowd.want = (260.0 * foot * town.amount) as usize;
+    town.crowd.want = (330.0 * foot * town.amount) as usize;
     let mut block = vec![];
     match p.mode {
         Mode::Walk => block.push(Blocker { pos: p.walker.pos.as_vec3(), vel: p.walker.vel, radius: 0.5 }),

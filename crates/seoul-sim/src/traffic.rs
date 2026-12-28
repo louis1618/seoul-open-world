@@ -367,10 +367,24 @@ impl Traffic {
                         acc = acc.min(if n <= 3 { -3.4 } else { -1.8 });
                         break;
                     }
-                    if !same && to_end.min(if c.curve.is_some() { 0.0 } else { to_end }) < 26.0 && Vec2::new(q.x, q.z).length() < half * 0.75 + b.radius + 1.3 && !(c.curve.is_some() && c.v > 2.0 && n <= 2) {
+                    if !same && to_end.min(if c.curve.is_some() { 0.0 } else { to_end }) < 26.0 && Vec2::new(q.x, q.z).length() < half * 0.75 + b.radius + 1.3 && !(c.curve.is_some() && c.v > 2.0 && n <= 2 && ahead < half + b.radius + 1.5) {
                         acc = acc.min(if to_end < f32::MAX { idm((to_end - 1.0 - half).max(0.0) + 1.5, 0.0, vmax) } else { -4.5 });
                         break;
                     }
+                }
+            }
+            // 꺾어 도는 동안에는 곧은 앞이 아니라 갈 굽은 길 위에 서 있는 것을 본다
+            if bv < 3.0 && let Some(k) = &c.curve && turn_angle(k).abs() > 0.4 {
+                let mut on = half;
+                while on < reach + b.radius && c.s + on < k.len + 6.0 {
+                    let at = c.s + on;
+                    let p = if at < k.len { k.at(at / k.len) } else { k.p[3] + (k.p[3] - k.p[2]).normalize_or(f) * (at - k.len) };
+                    let q = b.pos - p;
+                    if Vec2::new(q.x, q.z).length() < w + b.radius + 0.3 {
+                        acc = acc.min(idm((on - half - 0.4).max(0.0), 0.0, vmax));
+                        break;
+                    }
+                    on += 1.0;
                 }
             }
             if ahead < 0.0 || ahead > reach + b.radius {
@@ -477,7 +491,7 @@ impl Traffic {
             self.fresh = fresh;
             return;
         }
-        let tries = if fresh { want as usize * 4 } else { 4 };
+        let tries = if fresh { want as usize * 14 } else { 10 };
         for _ in 0..tries {
             if self.list.len() >= want as usize {
                 break;
@@ -524,13 +538,13 @@ impl Traffic {
             let flat = Vec2::new(d.x, d.z).length();
             let seen = d.normalize_or_zero().dot(sc.look) > 0.45;
             // 처음 채울 때는 눈에 드는 가까운 길부터 붐비게
-            if fresh && flat > 170.0 && rng.chance(0.45) {
+            if if fresh { flat > 200.0 && rng.chance(0.80) } else { flat > 300.0 && rng.chance(0.75) } {
                 continue;
             }
             if flat > FAR || flat < if fresh { 22.0 } else if seen { 260.0 } else { NEAR } {
                 continue;
             }
-            let gap = if queue { 2.6 + kind.size().0 } else { 9.0 };
+            let gap = if queue { 2.6 + kind.size().0 } else if fresh { 6.5 } else { 9.0 };
             if self.list.iter().any(|o| (o.pos - p).length() < if queue && (o.lane != lane || o.edge != id) { 3.0 + (kind.size().0 - 2.4).max(0.0) + (o.kind.size().0 - 2.4).max(0.0) } else { gap + o.kind.size().0 }) || sc.blockers.iter().any(|b| (b.pos - p).length() < 16.0) {
                 continue;
             }

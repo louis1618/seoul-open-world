@@ -425,7 +425,8 @@ fn board(p: &mut Pen, q: V2, d: V2, n: V2, y: f32, w: f32, h: f32, id: u32) {
     p.cube(q, d, y, w + 0.05, 0.04, h + 0.10, c(STEEL, 0, 0, 0));
     let e = add(q, mul(n, 0.044));
     let (a, b) = (sub(e, mul(d, w)), add(e, mul(d, w)));
-    let (a, b) = if dot(right(d), n) > 0.0 { (b, a) } else { (a, b) };
+    // 보는 사람의 왼쪽에서 글이 시작하게
+    let (a, b) = if dot(right(d), n) < 0.0 { (b, a) } else { (a, b) };
     let v = [p.at(a, y + 0.05), p.at(b, y + 0.05), p.at(b, y + 0.05 + h), p.at(a, y + 0.05 + h)];
     p.quad(v, [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]], [n[0], 0.0, n[1]], c(AD, (id % 24) as u8, 0, 0));
 }

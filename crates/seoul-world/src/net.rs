@@ -460,7 +460,8 @@ impl Route {
             let l = if bend > 0.6 { n - 1 } else if bend < -0.6 { (e.bus && n > 1) as u32 } else { fit.unwrap_or(l) };
             // 중앙정류장 승강장이 있는 길은 그 바깥 차로로
             let l = if e.isle.is_some() { l.max(2) } else { l };
-            let x = e.lane_x(l.min(n - 1));
+            // 차선 없는 좁은 길은 거의 가운데로 달려 담과 건물 모서리를 피한다
+            let x = e.lane_x(l.min(n - 1)) * if e.lanes < 2 && !e.oneway && e.half < 2.8 { 0.35 } else { 1.0 };
             let (t0, t1) = (e.trim[!*fwd as usize], e.trim[*fwd as usize]);
             let (a, b) = ((t0 + 1.0).min(e.len * 0.45), (e.len - t1 - 1.0).max(e.len * 0.55));
             let k = ((b - a) / 6.0).ceil().max(1.0) as i32;

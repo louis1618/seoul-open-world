@@ -116,8 +116,12 @@ impl Driver {
                     let sp = ov.length();
                     if sp > 1.5 && s + n < 34.0 && (o.pos.y - car.pos.y as f32).abs() < 3.5 {
                         let t = (s + n) / v.max(3.5);
-                        let hit = (Vec2::new(o.pos.x, o.pos.z) + ov * t).distance(b) < car.spec.half_wid + o.radius + 0.5 - 0.8 * push;
                         let same = ov.dot(f) / sp;
+                        // 마주 오거나 가로지르는 차는 조금 이르거나 늦어도 부딪히므로 앞뒤로 시간을 넉넉히 본다
+                        let slack = if same < 0.6 { 0.7 * (1.0 - push) } else { 0.0 };
+                        let o0 = Vec2::new(o.pos.x, o.pos.z);
+                        let (c, _) = seoul_world::util::closest((o0 + ov * (t - slack).max(0.0)).into(), (o0 + ov * (t + slack * 1.4) + f * 0.01).into(), b.into());
+                        let hit = Vec2::from(c).distance(b) < car.spec.half_wid + o.radius + 0.5 - 0.8 * push;
                         if hit && same < 0.6 {
                             let line = s + n - half - o.radius - 2.2;
                             if line > -0.5 {
