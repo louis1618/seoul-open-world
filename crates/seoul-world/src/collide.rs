@@ -142,6 +142,19 @@ impl TileCollider {
         for e in t.exits.iter().filter(|e| e.hole) {
             let kind = e.look().0;
             let (x1, z1) = if kind == 'G' { (7.1, 1.95) } else { (3.55, 1.85) };
+            // 역 안으로 이어지는 계단은 옆과 뒤만 막는다
+            if w.metro.linked(add(o, e.p), e.d) {
+                let y = w.height(o[0] + e.p[0], o[1] + e.p[1]);
+                for (a, b, c0, c1, up) in [(-3.5, x1, -z1, -1.47, 0.0), (-3.5, x1, 1.47, z1, 0.0), (x1 - 0.30, x1, -z1, z1, -0.4)] {
+                    let pts: Vec<V2> = [(a, c0), (b, c0), (b, c1), (a, c1)].iter().map(|(x, z)| crate::street::local(e.p, e.d, *x, *z)).collect();
+                    let (min, max) = bounds(&pts);
+                    for k in cells(min, max) {
+                        c.gb[k].push(c.blocks.len() as u16);
+                    }
+                    c.blocks.push(Block { pts, y0: y + up, y1: y + if kind == 'O' { 1.6 } else { 3.4 }, min, max });
+                }
+                continue;
+            }
             let pts: Vec<V2> = [(-3.5, -z1), (x1, -z1), (x1, z1), (-3.5, z1)].iter().map(|(x, z)| crate::street::local(e.p, e.d, *x, *z)).collect();
             let (min, max) = bounds(&pts);
             for k in cells(min, max) {

@@ -36,7 +36,16 @@ fn drive(t: f32, k: usize, top: f32, inside: f32) -> Params {
     let v = top * ((t - 1.0) / 9.0).clamp(0.0, 1.0);
     Params { motor: k, run: 1.0, rpm, load: if (1.0..10.0).contains(&t) { 1.0 } else { 0.0 }, roll: v, air: v, inside, city: 0.3, ..base() }
 }
-const LIST: [Scene; 18] = [
+/// 열차의 빠르기와 가속: 6초에 떠나 18 m/s까지 올랐다가 멈춘다
+fn train(t: f32) -> (f32, f32) {
+    let up = ((t - 6.0) * 0.92).clamp(0.0, 18.0);
+    let down = ((44.0 - t) * 0.92).clamp(0.0, 18.0);
+    let v = up.min(down);
+    (v, if v <= 0.0 || v >= 18.0 { 0.0 } else if up < down { 0.92 } else { -0.92 })
+}
+const LIST: [Scene; 20] = [
+    ("열차 안", 46.0, |t, s| { if (t * 100.0) as i32 == 80 { s.hit(Hit::Chime(1.0)) } let (v, a) = train(t); Params { aboard: 1.0, hall: 0.3, train: 1.0, train_v: v, train_a: a, crowd: 0.1, ..base() } }),
+    ("승강장", 30.0, |t, s| { if (t * 100.0) as i32 == 100 { s.hit(Hit::Arrive(0.9)) } if (t * 100.0) as i32 == 100 { s.hit(Hit::Beep) } let left = (24.0 - t).max(0.0); let v = (left * 0.92).min(18.0); let x = 0.5 * left * left * 0.92; Params { hall: 1.0, tunnel: 0.75, crowd: 0.3, train: (5.0 / (x - 7.0).max(5.0)).powf(0.75), train_v: v, train_a: if v > 0.0 && v < 18.0 { -0.92 } else { 0.0 }, train_pan: 0.4, ..base() } }),
     ("종로 가게 앞", 14.0, |t, s| { if (t * 100.0) as i32 == 300 { s.hit(Hit::Air(0.8, -0.4)) } if (t * 100.0) as i32 == 700 { s.hit(Hit::Bell(0.8, 0.5)) } Params { shop: 0.8, shop_pan: 0.4, fan: 0.6, crowd: 0.5, city: 0.6, ..base() } }),
     ("배달 오토바이", 6.0, |t, _| { let x: f32 = (t - 3.0) * 13.0; let d = x.hypot(4.0); let mut p = Params { city: 0.2, ..base() }; p.pass[0] = Pass { id: 9, gain: (6.0 / (d + 2.0)).min(1.0), pan: x / d, shift: 1.0 - 13.0 * x / d / 340.0, speed: 13.0, bike: 1.0, ..Default::default() }; p }),
     ("승용차 밖", 12.0, |t, _| drive(t, 0, 30.0, 0.0)),

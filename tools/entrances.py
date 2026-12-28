@@ -5,6 +5,7 @@ from meshkit import Part
 L, W = 3.2, 1.45
 def build(I, quad, face):
     out = {}
+    D_ = 19*.165; e = Part(); quad(e, (L+4, -D_, W), (L+4, -D_+2.5, W), (L+4, -D_+2.5, -W), (L+4, -D_, -W), I["tile_w"]); out["exit_end"] = (e, Part(), Part())   # 역 안으로 이어지지 않는 출구의 막다른 벽
     def stairs(p, l, tile, step=I["granite"]):
         n = 19; rise = .165; run = 2*L/n; D = n*rise
         for i in range(n):
@@ -13,7 +14,7 @@ def build(I, quad, face):
             a = [(-L, 0, s*W), (L, 0, s*W), (L, -D-2.4, s*W), (-L, -D-2.4, s*W)]; quad(p, *(a[::-1] if s < 0 else a), tile)
             for h in (.92, .68): p.tube([(-L-.30, h-.06, s*(W-.09)), (-L-.18, h, s*(W-.09)), (-L+.1, h, s*(W-.09)), (L, h-D+.1, s*(W-.09))], .021, I["steel"], 8)
             for i in range(0, n, 4): x = -L+i*run+.1; p.tube([(x, -i*rise, s*(W-.09)), (x, .92-i*rise, s*(W-.09))], .015, I["steel"], 6)
-        quad(p, (L, 0, W), (L, 0, -W), (L, -D+2.5, -W), (L, -D+2.5, W), tile); quad(p, (L, -D, W), (L+4, -D, W), (L+4, -D, -W), (L, -D, -W), step); quad(p, (L+4, -D, W), (L+4, -D+2.5, W), (L+4, -D+2.5, -W), (L+4, -D, -W), tile); quad(p, (L, -D+2.5, -W), (L+4, -D+2.5, -W), (L+4, -D+2.5, W), (L, -D+2.5, W), I["white"])
+        quad(p, (L, 0, W), (L, 0, -W), (L, -D+2.5, -W), (L, -D+2.5, W), tile); quad(p, (L, -D, W), (L+4, -D, W), (L+4, -D, -W), (L, -D, -W), step); quad(p, (L, -D+2.5, -W), (L+4, -D+2.5, -W), (L+4, -D+2.5, W), (L, -D+2.5, W), I["white"])
         for s in (-1, 1): a = [(L, -D+2.5, s*W), (L+4, -D+2.5, s*W), (L+4, -D, s*W), (L, -D, s*W)]; quad(p, *(a[::-1] if s < 0 else a), tile)
         for x in (L+.8, L+2.2): face(l, (x, -D+2.48, 0), (0, 0, W*.7), (.09, 0, 0), I["cool"])
         p.box((L-.03, -D+2.5+.42, 0), (.03, .20, W*.92), I["char"], .01)   # 계단 끝에 걸린 역 이름 띠

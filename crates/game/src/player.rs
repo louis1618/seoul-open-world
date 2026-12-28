@@ -20,6 +20,8 @@ pub enum Go {
     Place { x: f64, z: f64, yaw: Option<f32>, mode: Mode },
     /// 바로 그 자리에 두 발로
     Stand { x: f64, z: f64, yaw: f32, pitch: f32 },
+    /// 높이까지 정한 자리에 두 발로 (역 안)
+    Deep { pos: DVec3, yaw: f32, pitch: f32 },
     Runway(Runway, bool),
     Air { pos: DVec3, yaw: f32 },
 }
@@ -34,6 +36,10 @@ pub enum Cue {
     Ok,
     Shutter,
     Step(f32, u8),
+    /// 열차 문 종, 열차가 들어오는 가락, 개찰구
+    Chime(f32),
+    Arrive(f32),
+    Beep,
 }
 pub const CARS: [&str; 3] = ["sedan", "sport", "taxi"];
 pub fn spec(i: usize) -> CarSpec {
@@ -508,6 +514,11 @@ fn travel(time: Res<Time<Real>>, map: Res<Map>, tiles: Res<Tiles>, mut st: ResMu
             p.walker = Walker::new(stand(&w, &mut col.0, x as f32, z as f32).as_dvec3(), yaw);
             (cam.yaw, cam.pitch) = (yaw, pitch);
         }
+        Go::Deep { pos, yaw, pitch } => {
+            (p.mode, p.pilot) = (Mode::Walk, None);
+            p.walker = Walker::new(pos, yaw);
+            (cam.yaw, cam.pitch) = (yaw, pitch);
+        }
         Go::Runway(r, rev) => {
             p.mode = Mode::Plane;
             let q = if rev { r.b } else { r.a };
@@ -540,7 +551,7 @@ fn travel(time: Res<Time<Real>>, map: Res<Map>, tiles: Res<Tiles>, mut st: ResMu
 }
 
 #[allow(clippy::too_many_arguments)]
-fn drive(time: Res<Time>, c: Res<Ctl>, map: Res<Map>, tiles: Res<Tiles>, mut col: ResMut<Col>, clim: Res<Climate>, st: Res<WorldState>, mut town: ResMut<Town>, mut p: ResMut<Player>, mut cam: ResMut<CamState>, people: Res<People>) {
+fn drive(time: Res<Time>, mut rail: ResMut<crate::metro::Rail>, c: Res<Ctl>, map: Res<Map>, tiles: Res<Tiles>, mut col: ResMut<Col>, clim: Res<Climate>, st: Res<WorldState>, mut town: ResMut<Town>, mut p: ResMut<Player>, mut cam: ResMut<CamState>, people: Res<People>) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
@@ -600,7 +611,9 @@ fn drive(time: Res<Time>, c: Res<Ctl>, map: Res<Map>, tiles: Res<Tiles>, mut col
             }
             let from = p.walker.travel;
             if !p.sit {
-                p.walker.step(dt, &WalkInput { dir, run: c.run, jump: c.jump }, &env);
+                let was = rail.ride.and_then(|r| rail.pose(r.line, r.track, r.id, r.car));
+                p.walker.step(dt, &WalkInput { dir, run: c.run, jump: c.jump }, &crate::metro::Below { city: &env, rail: &rail, w: &map.0 });
+                crate::metro::board(&mut rail, &mut p.walker.pos, was);
             }
             // 발소리
             p.step_t += p.walker.travel - from;
@@ -617,7 +630,13 @@ fn drive(time: Res<Time>, c: Res<Ctl>, map: Res<Map>, tiles: Res<Tiles>, mut col
             let near_plane = p.plane_here && (p.plane.pos - w).length() < 5.0;
             let strip = map.0.runway_at(w.x as f32, w.z as f32).is_some();
             p.near = if near_car { Some("차 타기") } else if near_plane || strip { Some("비행기 타기") } else { None };
-            if c.enter && p.near.is_some() && p.go.is_none() {
+            let door = if p.near.is_none() { crate::metro::portal(&rail, &tiles, w) } else { None };
+            if let Some((say, go)) = door {
+                p.near = Some(say);
+                if c.enter && p.go.is_none() {
+                    p.go = Some(go);
+                }
+            } else if c.enter && p.near.is_some() && p.go.is_none() {
                 p.cues.push(Cue::Door);
                 cam.glide();
                 (cam.yaw, cam.pitch, cam.still) = (0.0, 0.0, 9.0);
@@ -844,7 +863,7 @@ fn off_line(r: &Runway, w: DVec3) -> f32 {
 }
 
 /// 건물이나 땅에 가리지 않게 카메라를 당긴다.
-fn clear(col: &Colliders, from: DVec3, dir: Vec3, dist: f32) -> f32 {
+fn clear(col: &dyn Env, from: DVec3, dir: Vec3, dist: f32) -> f32 {
     let n = (dist / 0.35).ceil() as i32;
     for i in 1..=n {
         let t = dist * i as f32 / n as f32;
@@ -858,9 +877,11 @@ fn clear(col: &Colliders, from: DVec3, dir: Vec3, dist: f32) -> f32 {
     dist
 }
 
-fn camera(time: Res<Time>, real: Res<Time<Real>>, c: Res<Ctl>, col: Res<Col>, mut p: ResMut<Player>, mut cam: ResMut<CamState>, mut eye: ResMut<Eye>) {
+fn camera(time: Res<Time>, real: Res<Time<Real>>, c: Res<Ctl>, col: Res<Col>, rail: Res<crate::metro::Rail>, map: Res<Map>, mut p: ResMut<Player>, mut cam: ResMut<CamState>, mut eye: ResMut<Eye>) {
     let dt = time.delta_secs().min(0.05);
     let cam = &mut *cam;
+    let city = CityEnv { col: &col.0, grip: 1.0, wind: Vec3::ZERO };
+    let env = crate::metro::Below { city: &city, rail: &rail, w: &map.0 };
     let look = c.look;
     cam.still = if look.length() > 0.0005 { 0.0 } else { cam.still + dt };
     cam.view = (cam.view + real.delta_secs().min(0.05) * if p.first && !cam.dress { 1.0 } else { -1.0 } / 0.26).clamp(0.0, 1.0);
@@ -875,10 +896,10 @@ fn camera(time: Res<Time>, real: Res<Time<Real>>, c: Res<Ctl>, col: Res<Col>, mu
             let h: f32 = if p.sit { 0.85 } else { 1.58 };
             let pivot = feet + DVec3::Y * h as f64;
             let side = rot * Vec3::X;
-            let s = clear(&col.0, pivot, side, 0.46);
+            let s = clear(&env, pivot, side, 0.46);
             let base = pivot + (side * s.min(0.46)).as_dvec3();
             let want = (2.9 + p.walker.speed() * 0.12 - cam.wide).clamp(1.4, 6.0);
-            let free = clear(&col.0, base, rot * Vec3::Z, want);
+            let free = clear(&env, base, rot * Vec3::Z, want);
             cam.dist = if free < cam.dist { free } else { cam.dist + (free - cam.dist) * (1.0 - (-dt * 5.0).exp()) };
             third = (base + (rot * Vec3::Z * cam.dist).as_dvec3() + DVec3::Y * 0.12, rot, 58.0);
             cam.turn = (cam.turn + real.delta_secs().min(0.05) * if cam.dress { 2.6 } else { -2.6 }).clamp(0.0, 1.0);
@@ -886,7 +907,7 @@ fn camera(time: Res<Time>, real: Res<Time<Real>>, c: Res<Ctl>, col: Res<Col>, mu
                 let k = cam.turn * cam.turn * (3.0 - 2.0 * cam.turn);
                 let a = p.walker.yaw + std::f32::consts::PI * k + (1.0 - k) * wrap(cam.yaw - p.walker.yaw) + 0.30 * k;
                 let r = Quat::from_euler(EulerRot::YXZ, -a, cam.pitch * (1.0 - k) - 0.05 * k, 0.0);
-                let far = clear(&col.0, pivot, r * Vec3::Z, 3.3 * k + cam.dist * (1.0 - k));
+                let far = clear(&env, pivot, r * Vec3::Z, 3.3 * k + cam.dist * (1.0 - k));
                 third = (pivot - DVec3::Y * (0.52 * k) as f64 + (r * Vec3::Z * far - r * Vec3::X * (0.62 * k - 0.46 * (1.0 - k))).as_dvec3(), r, 58.0 - 12.0 * k);
             }
             // 걸음마다 살짝 흔들리는 눈높이
@@ -922,7 +943,7 @@ fn camera(time: Res<Time>, real: Res<Time<Real>>, c: Res<Ctl>, col: Res<Col>, mu
             let rot = Quat::from_euler(EulerRot::YXZ, -(cam.chase + cam.yaw), (tip + lift + cam.pitch).clamp(-1.35, 1.2), 0.0);
             let pivot = pos + DVec3::Y * up;
             let want = (dist - cam.wide * 1.5).clamp(3.5, 22.0);
-            let free = clear(&col.0, pivot, rot * Vec3::Z, want);
+            let free = clear(&env, pivot, rot * Vec3::Z, want);
             cam.dist = if free < cam.dist { free } else { cam.dist + (free - cam.dist) * (1.0 - (-dt * 4.0).exp()) };
             third = (pivot + (rot * Vec3::Z * cam.dist).as_dvec3(), rot, fov);
             let cb = cabin(p.mode, p.kind);
@@ -1040,7 +1061,7 @@ fn dress_up(mut commands: Commands, mut plain: ResMut<Assets<StandardMaterial>>,
     let rain = clim.now[2] > 0.3;
     let head = p.first && cam.view > 0.55;
     let cold = clim.season == 3 || clim.now[3] > 0.5;
-    b.wear = Wear { coat: cold && p.mode == Mode::Walk && !head, mask: clim.now[0] > 18.0 && !rain && clim.now[3] < 0.3, headless: head, grip: p.mode != Mode::Walk, tag: 0, lod: 0 };
+    b.wear = Wear { coat: cold && p.mode == Mode::Walk && !head, mask: clim.now[0] > 18.0 && !rain && clim.now[3] < 0.3, headless: head, grip: p.mode != Mode::Walk, tag: if st.under > 0.5 && p.mode == Mode::Walk { 1 << 31 } else { 0 }, lod: 0 };
     let mut held = false;
     match p.mode {
         Mode::Walk => {
@@ -1053,7 +1074,7 @@ fn dress_up(mut commands: Commands, mut plain: ResMut<Assets<StandardMaterial>>,
                 if !w.grounded {
                     pose = p.gait_air(&people, f, pose);
                 }
-                if rain {
+                if rain && st.under < 0.5 {
                     hold_umbrella(&people, f, &mut pose, now);
                     held = true;
                 }

@@ -329,6 +329,8 @@ fn weir(w: &World, t: &TileData, o: V2, r: &mut RoadMesh, lod: u8) {
         }
     }
 }
+/// 잠실철교 가운데
+pub const JAMSIL_RAIL: V2 = [15398.0, -400.0];
 /// 한강 다리의 상판과 교각: 콘크리트 바닥판, 칠한 강철 옆판, 쇠 난간, 어깨가 벌어진 굵은 교각.
 struct Span {
     paint: u32,
@@ -336,14 +338,18 @@ struct Span {
 }
 /// 강바닥 위를 지나는 넓은 다리인지 본다. 칠 색은 가까운 이름난 다리를 따른다.
 fn span(w: &World, o: V2, e: &Edge, rb: &[Rib]) -> Option<Span> {
-    if e.k == 8 || e.k > 9 || e.width < 7.0 || !rb.iter().any(|r| r.vf & 1 != 0 && w.height(o[0] + r.p[0], o[1] + r.p[1]) < 1.0) {
+    let mid = add(o, [e.pts[e.pts.len() / 2][0], e.pts[e.pts.len() / 2][2]]);
+    let jamsil = len(sub(mid, JAMSIL_RAIL)) < 620.0 && e.k < 8;
+    if e.k == 8 || e.k > 9 || e.width < 7.0 && !jamsil || !rb.iter().any(|r| r.vf & 1 != 0 && w.height(o[0] + r.p[0], o[1] + r.p[1]) < 1.0) {
         return None;
     }
     let p = add(o, rb[rb.len() / 2].p);
     let near = |q: V2, d: f32| len(sub(p, q)) < d;
     let banpo = near([6356.9, 1189.6], 640.0);
     // 잠실대교의 연두색 옆판은 사진(insp/g_잠실_28)에서 옮긴 색
-    let paint = if near([14905.0, 320.0], 760.0) {
+    let paint = if jamsil {
+        3
+    } else if near([14905.0, 320.0], 760.0) {
         1
     } else {
         w.bridges.iter().filter(|b| b.pts.iter().any(|q| near([q[0], q[2]], 60.0))).map(|b| if b.color[0] > b.color[2] * 1.6 { 2 } else if b.color[2] > b.color[0] * 1.5 { 3 } else { 0 }).next().unwrap_or(0)

@@ -132,6 +132,11 @@ enum Hud {
     Head,
     HeadName,
     Warn,
+    Rail,
+    Badge,
+    BadgeText,
+    RailBig,
+    RailSmall,
     Prompt,
     PromptKey,
     PromptText,
@@ -309,6 +314,14 @@ fn hud_tree(commands: &mut Commands, s: &Skin) {
                     c.spawn((Node { height: Val::Px(if i == 2 { 3.0 } else { 7.0 }), width: Val::Px(if i == 2 { 14.0 } else { 7.0 }), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.75))));
                 }
                 c.spawn((Hud::Slope, Node { width: Val::Px(13.0), height: Val::Px(13.0), left: Val::Px(0.5), top: Val::Px(48.0), ..abs.clone() }, UiTransform::from_rotation(Rot2::degrees(45.0)), BackgroundColor(AMBER)));
+            });
+        });
+        // 지하철: 노선 표시와 역 이름, 다음 열차
+        c.spawn((Hud::Rail, Node { column_gap: Val::Px(15.0), display: Display::None, ..line(34.0) })).with_children(|c| {
+            c.spawn((Hud::Badge, Node { min_width: Val::Px(50.0), height: Val::Px(50.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(WHITE))).with_child((Hud::BadgeText, txt(s, 2, 29.0, "", WHITE)));
+            c.spawn(Node { align_items: AlignItems::FlexStart, ..col(0.0) }).with_children(|c| {
+                c.spawn((Hud::RailBig, txt(s, 2, 32.0, "", WHITE)));
+                c.spawn((Hud::RailSmall, txt(s, 0, 20.0, "", Color::srgba(1.0, 1.0, 1.0, 0.88))));
             });
         });
         c.spawn((Hud::Prompt, Node { column_gap: Val::Px(12.0), ..line(176.0) })).with_children(|c| {
@@ -938,7 +951,7 @@ pub fn far(m: f32) -> String {
     if m < 1000.0 { format!("{:.0} m", (m / 10.0).round() * 10.0) } else { format!("{:.1} km", m / 1000.0) }
 }
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn hud(time: Res<Time<Real>>, mut ui: ResMut<Ui>, skin: Res<Skin>, save: Res<Save>, p: Res<Player>, nav: Res<Nav>, map: Res<Map>, ctl: Res<Ctl>, mut tx: Query<(&Hud, &mut Text, &mut TextColor, &mut TextShadow)>, mut nd: Query<(&Hud, &mut Node, Option<&mut ImageNode>, Option<&mut Visibility>), Without<Text>>, mut t: Local<f32>) {
+fn hud(time: Res<Time<Real>>, metro: (Res<crate::metro::Rail>, Res<Climate>), mut paint: Query<(&Hud, &mut BackgroundColor)>, mut ui: ResMut<Ui>, skin: Res<Skin>, save: Res<Save>, p: Res<Player>, nav: Res<Nav>, map: Res<Map>, ctl: Res<Ctl>, mut tx: Query<(&Hud, &mut Text, &mut TextColor, &mut TextShadow)>, mut nd: Query<(&Hud, &mut Node, Option<&mut ImageNode>, Option<&mut Visibility>), Without<Text>>, mut t: Local<f32>) {
     let dt = time.delta_secs().min(0.05);
     *t += dt;
     let ui = &mut *ui;
@@ -992,6 +1005,14 @@ fn hud(time: Res<Time<Real>>, mut ui: ResMut<Ui>, skin: Res<Skin>, save: Res<Sav
         });
     } else if nav.busy() {
         turn = Some((skin.ahead.clone(), false, "길 찾는 중".into(), nav.name.clone()));
+    }
+    let rail = if p.mode == Mode::Walk { metro.0.tell(p.walker.pos, metro.1.clock) } else { None };
+    if let Some(r) = &rail {
+        for (h, mut b) in &mut paint {
+            if *h == Hud::Badge {
+                b.set_if_neq(BackgroundColor(Color::srgb_u8(r.color[0], r.color[1], r.color[2])));
+            }
+        }
     }
     let air = p.mode == Mode::Plane;
     let glide = p.plane.guide.as_ref().filter(|_| air && !p.plane.on_ground && p.assist == Assist::Easy).and_then(|r| Glide::of(&p.plane, r).map(|g| (g, r))).filter(|(g, _)| g.dist > -150.0);
@@ -1047,6 +1068,7 @@ fn hud(time: Res<Time<Real>>, mut ui: ResMut<Ui>, skin: Res<Skin>, save: Res<Sav
                 }
             }
             Hud::Prompt => set(*h, &mut n, play && p.near.is_some()),
+            Hud::Rail => set(*h, &mut n, show && play && rail.is_some() && p.veil < 0.5),
             _ => {}
         }
     }
@@ -1070,6 +1092,9 @@ fn hud(time: Res<Time<Real>>, mut ui: ResMut<Ui>, skin: Res<Skin>, save: Res<Sav
                 put(warn.into());
                 alpha = Some(if (*t * 3.0).fract() < 0.7 { 1.0 } else { 0.35 });
             }
+            Hud::BadgeText => put(rail.as_ref().map_or(String::new(), |r| r.badge.clone())),
+            Hud::RailBig => put(rail.as_ref().map_or(String::new(), |r| r.big.clone())),
+            Hud::RailSmall => put(rail.as_ref().map_or(String::new(), |r| r.small.clone())),
             Hud::PromptKey => put(if ctl.pad { "Y".into() } else { "F".into() }),
             Hud::PromptText => put(p.near.unwrap_or("").into()),
             Hud::LandName => put(glide.as_ref().map_or(String::new(), |(g, r)| format!("{} {}", r.airport, far(g.dist.max(0.0))))),

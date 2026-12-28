@@ -151,6 +151,15 @@ SPECIAL = {("8", "산성"): 53, ("7", "숭실대입구"): 44, ("5", "신금호")
  ("BD", "강남구청"): 28, ("7", "강남구청"): 19, ("8", "천호"): 15, ("5", "천호"): 24, ("4", "충무로"): 25, ("3", "충무로"): 16, ("5", "동대문역사문화공원"): 30, ("4", "동대문역사문화공원"): 21, ("2", "동대문역사문화공원"): 12.5, ("5", "김포공항"): 29, ("9", "김포공항"): 20, ("AR", "김포공항"): 20, ("SL", "보라매"): 28, ("BD", "선정릉"): 29, ("9", "선정릉"): 20,
  ("9", "석촌"): 27, ("7", "고속터미널"): 24, ("9", "고속터미널"): 32, ("1", "시청"): 11.5, ("2", "시청"): 19, ("5m", "오금"): 24, ("3", "오금"): 15.5, ("7", "총신대입구"): 23}
 OWN = {"2", "2a", "2b", "3", "4", "5", "5m", "6", "7", "8", "9", "SB", "BD", "AR", "UI", "SL", "GG"}   # 고가와 땅 위 선로까지 스스로 그리는 노선 (나머지는 철도 노선이라 타일의 선로 위를 달린다)
+def sag(D, up):
+    """고가 선로가 짧게 꺼졌다 솟는 자리를 메운다 (240 m보다 좁은 골)"""
+    from scipy.ndimage import grey_closing, gaussian_filter1d
+    i = np.nonzero(up)[0]
+    for r in np.split(i, np.nonzero(np.diff(i) > 1)[0]+1) if len(i) else []:
+        s, y = D["s"][r], D["y"][r]
+        if len(r) < 8 or s[-1]-s[0] < 120: continue
+        q = np.arange(s[0], s[-1], 5.0); v = np.interp(q, s, y); c = grey_closing(np.pad(v, 48, mode="edge"), 48)[48:-48]; e = np.clip(np.minimum(q-q[0], q[-1]-q)/80, 0, 1)
+        D["y"][r] = np.interp(s, q, np.maximum(gaussian_filter1d(c, 5), v)*e+v*(1-e))
 def heights(L):
     ALL = pickle.load(open(OUT+"roads.pkl", "rb"))["E"]; E = [e for e in ALL if e["k"] == 8]; RD = [e for e in ALL if e["k"] <= 7 and not (np.asarray(e["tun"]) > 0).all()]; RG = [shapely.LineString(np.c_[e["x"], e["z"]]) for e in RD]; rtree = shapely.STRtree(RG); G = [shapely.LineString(np.c_[e["x"], e["z"]]) for e in E]; tree = shapely.STRtree(G); es = [np.r_[0, np.cumsum(np.hypot(np.diff(e["x"]), np.diff(e["z"])))] for e in E]
     lvl = collections.defaultdict(list)
@@ -171,6 +180,11 @@ def heights(L):
                     for q, e in zip(A_, B_):
                         m = RG[e].project(shapely.Point(xy[k[q]])); c_ = np.r_[0, np.cumsum(np.hypot(np.diff(RD[e]["x"]), np.diff(RD[e]["z"])))]; yr = np.interp(m, c_, RD[e]["y"])
                         if yr < hg[k[q]]+5.5 and dq[q] > 60: low[k[q]] = max(low[k[q]], yr+6.6)
+                    # 강을 건너는 곳: 지도에 있던 철길이나 나란한 다리의 상판 높이에 맞춘다. 7호선 청담대교와 공항철도 영종대교는 찻길 아래층이다
+                    for q in np.nonzero(hg[k] < 1.0)[0]:
+                        c_ = shapely.Point(xy[k[q]]); near = [np.interp(G[e].project(c_), es[e], E[e]["y"])+.4 for e in tree.query(c_, "dwithin", 8.0)] if l["id"] != "7" else []
+                        if not near and l["id"] not in ("7", "AR"): near = [np.interp(RG[e].project(c_), np.r_[0, np.cumsum(np.hypot(np.diff(RD[e]["x"]), np.diff(RD[e]["z"])))], RD[e]["y"])+.3 for e in rtree.query(c_, "dwithin", 20.0)]
+                        if l["id"] != "7": low[k[q]] = max(low[k[q]], float(np.mean(near)) if near else 17.0)
             for q, e in zip(a, b):
                 if np.isfinite(fix[up[q]]): continue
                 fix[up[q]] = np.interp(G[e].project(pt[q]), es[e], E[e]["y"])
@@ -243,7 +257,7 @@ def heights(L):
             q = bad & (lab[a] == c); ia, ib = a[q], b[q]; pa, pb = who[ia[0]], who[ib[0]]; ya, yb = y[ia].mean(), y[ib].mean(); low_a = ya < yb-2 or (abs(ya-yb) <= 2 and deep[pa] >= deep[pb]); up_, lo_ = (ib, ia) if low_a else (ia, ib)
             for u, w in zip(up_, lo_): extra.append((w, y[u]-7.6, 2.5+it)); extra.append((u, y[u], 1.0))
     for li, ti in X:
-        o = n0[li, ti]; t = L[li]["tr"][ti]; n = len(t[0]); D = t[4]; D["y"] = np.where(np.isfinite(D["fix"]), D["fix"], y[o:o+n]); g_ = np.abs(np.diff(D["y"]))/np.maximum(np.diff(D["s"]), .5)
+        o = n0[li, ti]; t = L[li]["tr"][ti]; n = len(t[0]); D = t[4]; D["y"] = np.where(np.isfinite(D["fix"]), D["fix"], y[o:o+n]); sag(D, t[1] == 1) if L[li]["id"] in OWN else None; g_ = np.abs(np.diff(D["y"]))/np.maximum(np.diff(D["s"]), .5)
         w = np.nonzero((g_ > .045) & ~(np.isfinite(D["fix"][1:]) & np.isfinite(D["fix"][:-1])))[0]
         if len(w): print(L[li]["id"], ti, "가파른 곳", len(w), round(float(g_[w].max()), 3), [tuple(t[0][i].round().astype(int).tolist()) for i in w[:3]])
     return L

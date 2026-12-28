@@ -279,7 +279,7 @@ fn lend_sky(mut commands: Commands, main: Query<&EnvironmentMapLight, With<Atmos
     }
 }
 
-fn advance(time: Res<Time>, ui: Res<crate::ui::Ui>, mut c: ResMut<Climate>, mut st: ResMut<WorldState>) {
+pub fn advance(time: Res<Time>, ui: Res<crate::ui::Ui>, mut c: ResMut<Climate>, mut st: ResMut<WorldState>) {
     let dt = time.delta_secs();
     c.clock += dt as f64;
     // 첫 화면에서는 시계를 세워 둔다
@@ -365,7 +365,7 @@ fn adapt(time: Res<Time>, c: Res<Climate>, map: Res<crate::stream::Map>, col: Re
 }
 
 #[allow(clippy::type_complexity)]
-fn light(c: Res<Climate>, pupil: Res<Pupil>, at: Res<crate::player::CamState>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut media: ResMut<Assets<ScatteringMedium>>, mut sun: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Sun>>, mut cam: Query<(&mut Exposure, &mut AmbientLight, Option<&mut Bloom>, Option<&mut ColorGrading>)>) {
+fn light(rail: Res<crate::metro::Rail>, c: Res<Climate>, pupil: Res<Pupil>, at: Res<crate::player::CamState>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut media: ResMut<Assets<ScatteringMedium>>, mut sun: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Sun>>, mut cam: Query<(&mut Exposure, &mut AmbientLight, Option<&mut Bloom>, Option<&mut ColorGrading>)>, mut haze: Query<(&Atmosphere, &mut GlobalTransform)>) {
     let d = c.sun_dir();
     // 구름층 위로 올라가면 흐린 날에도 해와 푸른 하늘이 나온다
     st.deck = crate::clouds::deck(c.now);
@@ -405,6 +405,18 @@ fn light(c: Res<Climate>, pupil: Res<Pupil>, at: Res<crate::player::CamState>, m
     ev -= cloud * 1.45 * (1.0 - night);
     // 건물 사이 그늘에서는 눈이 조금 더 열린다
     let ev = ev - pupil.now * (1.0 - night) * (1.0 - cloud) + pupil.lamp * night;
+    // 역 안에서는 형광등 밝기에 눈이 맞춰진다
+    st.under = if rail.deep { 1.0 } else { 0.0 };
+    // 땅속에는 하늘의 연무가 없다
+    for (a, mut t) in &mut haze {
+        let k = if rail.deep { 1000.0 } else { 1.0 };
+        let want = GlobalTransform::from(Transform::from_xyz(0.0, -a.inner_radius * k, 0.0).with_scale(Vec3::splat(k)));
+        if *t != want {
+            *t = want;
+        }
+    }
+    let day = ev;
+    let ev = ev + (7.2 - ev) * rail.under;
     // 구름이 받는 빛
     let el = (d.y + 0.03).max(0.0);
     // 먼지가 흩은 빛이 섞여, 지평선에 걸린 해도 끝없이 붉어지지는 않는다
@@ -418,7 +430,7 @@ fn light(c: Res<Climate>, pupil: Res<Pupil>, at: Res<crate::player::CamState>, m
     st.high_sun = Vec3::new((-0.045 * mass).exp(), (-0.10 * mass).exp(), (-0.22 * mass).exp()) * 118_000.0 * smooth(-0.075, -0.01, d.y) + Vec3::new(0.34, 0.5, 1.0) * 1.2 * night;
     // 흐린 날과 비 오는 낮에는 사진기가 하늘이 거의 희게 될 만큼 연다 (젖은 길은 검어서 더)
     let open = 1.0 + cloud * (0.30 * (1.0 - c.now[3].clamp(0.0, 1.0)) + 0.75 * c.now[2].clamp(0.0, 1.0));
-    let sky = ev.exp2() * (0.36 + 0.80 * cloud) * open * (1.0 - night) + 0.10 * night;
+    let sky = day.exp2() * (0.36 + 0.80 * cloud) * open * (1.0 - night) + 0.10 * night;
     st.amb = Vec3::new(0.62, 0.76, 1.0).lerp(Vec3::new(0.90, 0.96, 1.0), cloud) * sky;
     st.cloud = c.now[1];
     st.high = s;

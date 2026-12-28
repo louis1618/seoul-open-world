@@ -148,7 +148,7 @@ fn survey(time: Res<Time>, cam: Res<CamState>, col: Res<Col>, tiles: Res<Tiles>,
 }
 
 #[allow(clippy::too_many_arguments)]
-fn send(time: Res<Time>, mut p: ResMut<Player>, cam: Res<CamState>, ui: Res<Ui>, save: Res<Save>, clim: Res<Climate>, town: Res<Town>, roads: Res<Roads>, map: Res<Map>, win: Query<&Window>, mut s: ResMut<Sound>) {
+fn send(time: Res<Time>, mut p: ResMut<Player>, cam: Res<CamState>, ui: Res<Ui>, save: Res<Save>, clim: Res<Climate>, town: Res<Town>, roads: Res<Roads>, map: Res<Map>, rail: Res<crate::metro::Rail>, win: Query<&Window>, mut s: ResMut<Sound>) {
     let s = &mut *s;
     let play = ui.screen == Screen::Play || ui.screen == Screen::Photo;
     let title = ui.screen == Screen::Title || !ui.started;
@@ -191,7 +191,28 @@ fn send(time: Res<Time>, mut p: ResMut<Player>, cam: Res<CamState>, ui: Res<Ui>,
     a.shop = n.shop.0 * open * low * low * 0.9;
     a.shop_pan = (n.shop.1 - eye.as_vec3()).normalize_or_zero().dot(right) * 0.8;
     a.fan = n.fan * low * low * [0.35, 1.0, 0.35, 0.6][clim.season.min(3)];
-    a.subway = n.station * low * low * (clim.hour > 5.4 || clim.hour < 0.6) as i32 as f32;
+    // 지하철: 타고 있는 열차나 가장 가까이 지나가는 열차
+    if let Some(h) = rail.hear(eye, clim.clock) {
+        let to = (h.pos - eye).as_vec3();
+        a.train = h.gain;
+        a.train_pan = to.normalize_or_zero().dot(right) * smooth(to.length(), 0.0, 6.0);
+        (a.train_v, a.train_a) = (h.v, h.a);
+        a.aboard = h.aboard as u8 as f32;
+    }
+    if rail.deep {
+        // 땅속에서는 거리의 소리가 닿지 않는다
+        for v in [&mut a.rain, &mut a.river, &mut a.wind, &mut a.city, &mut a.cicada, &mut a.birds, &mut a.shop, &mut a.fan] {
+            *v = 0.0;
+        }
+        a.hall = 1.0 - 0.7 * a.aboard;
+        a.tunnel = 0.75 * (1.0 - a.aboard);
+        a.crowd = 0.30 * hustle.min(1.2) * (1.0 - 0.6 * a.aboard);
+    } else if a.aboard > 0.5 {
+        for v in [&mut a.rain, &mut a.river, &mut a.wind, &mut a.city, &mut a.cicada, &mut a.birds, &mut a.shop, &mut a.fan] {
+            *v *= 0.25;
+        }
+    }
+    a.subway = (!rail.deep) as i32 as f32 * n.station * low * low * (clim.hour > 5.4 || clim.hour < 0.6) as i32 as f32;
     // 초록불이 켜진 가장 가까운 횡단보도
     let mut best = 38.0f32;
     if p.mode == Mode::Walk && low > 0.5 {
@@ -331,6 +352,9 @@ fn send(time: Res<Time>, mut p: ResMut<Player>, cam: Res<CamState>, ui: Res<Ui>,
             Cue::Click => Hit::Click,
             Cue::Ok => Hit::Ok,
             Cue::Shutter => Hit::Shutter,
+            Cue::Chime(v) => Hit::Chime(v),
+            Cue::Arrive(v) => Hit::Arrive(v),
+            Cue::Beep => Hit::Beep,
             Cue::Step(v, f) => Hit::Step(v, if snow_on(&clim) && f < 4 { 6 } else { f }),
         });
     }

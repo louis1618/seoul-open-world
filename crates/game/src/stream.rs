@@ -357,7 +357,7 @@ fn grove(mut commands: Commands, eye: Res<Eye>, st: Res<Stream>, kit: Res<Kit>, 
 }
 
 const SNAP: f64 = 2048.0;
-fn rebase(eye: Res<Eye>, mut o: ResMut<Origin>, mut st: ResMut<WorldState>) {
+pub fn rebase(eye: Res<Eye>, mut o: ResMut<Origin>, mut st: ResMut<WorldState>) {
     let d = eye.pos - o.0;
     if d.x.abs() > SNAP * 0.75 || d.z.abs() > SNAP * 0.75 {
         o.0 = DVec3::new((eye.pos.x / SNAP).round() * SNAP, 0.0, (eye.pos.z / SNAP).round() * SNAP);

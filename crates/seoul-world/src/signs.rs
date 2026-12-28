@@ -189,6 +189,29 @@ pub fn letters(m: &mut MeshBuf, g: &Glyphs, f: Face, em: f32, text: &str, k: Ink
     }
 }
 
+/// 역과 열차의 글자 한 줄 (hall.wesl): 색을 그대로 싣는다. 폭 wide를 넘으면 줄인다. lit이면 스스로 빛난다
+pub fn script(m: &mut MeshBuf, g: &Glyphs, at: V3, right: V2, out: V2, em: f32, wide: f32, text: &str, ink: [u8; 3], lit: bool) {
+    let f = Face { at, right, out };
+    let em = em.min(wide / g.width(text, 0).max(0.1));
+    let pad = 2.0 / EM;
+    let c = [0.0, ink[0] as f32 / 255.0, ink[1] as f32 / 255.0, ink[2] as f32 / 255.0];
+    let mut x = -g.width(text, 0) * em * 0.5;
+    for ch in text.chars() {
+        let Some((i, a)) = (if ch == ' ' { None } else { g.get(ch, 0) }) else {
+            x += 0.3 * em;
+            continue;
+        };
+        let q = cell(i, 0);
+        let (w, hh) = (a * 0.5 + pad, 0.5 * (CELL - 4.0) / EM);
+        let (hu, hv) = (w * EM / SIZE[0], hh * EM / SIZE[1]);
+        let cx = x + a * em * 0.5;
+        let (r, uv) = ([cx - w * em, -hh * em, cx + w * em, hh * em], [q[0] - hu, q[1] - hv, q[0] + hu, q[1] + hv]);
+        m.quad([f.p(r[0], r[1], 0.0), f.p(r[2], r[1], 0.0), f.p(r[2], r[3], 0.0), f.p(r[0], r[3], 0.0)], [[uv[0], uv[3]], [uv[2], uv[3]], [uv[2], uv[1]], [uv[0], uv[1]]], c);
+        m.uv1.resize(m.pos.len(), [0.0, if lit { 99.0 } else { 1.0 }]);
+        x += a * em;
+    }
+}
+
 impl Face {
     /// 같은 평면에서 옆으로 u, 위로 v, 앞으로 o 옮긴 자리.
     pub fn shift(&self, u: f32, v: f32, o: f32) -> Face {

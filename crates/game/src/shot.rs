@@ -50,12 +50,16 @@ pub struct Shot {
     pub sight: u8,
     pub sit: bool,
     pub pad: bool,
+    /// 바다에서 잰 높이 (역 안 장면)
+    pub y: Option<f64>,
+    /// "노선:선로:역:닿은 뒤 초": 그 열차가 있는 때로 시계를 맞춘다. 칸 번호를 덧붙이면 그 칸에 탄다
+    pub train: String,
 }
 impl Default for Shot {
     fn default() -> Self {
         Shot {
             name: "shot".into(), x: 0.0, z: 0.0, place: None, mode: "free".into(), kind: 0, who: 7, first: false, agl: 1.7, yaw: 0.0, pitch: 0.0, fov: 60.0, hour: 14.0, weather: Weather::Clear, season: 1, frames: 10,
-            secs: 0.0, stick: [0.0; 2], throttle: 0.0, brake: 0.0, run: false, look: [0.0; 2], to: None, screen: String::new(), sel: 0, hud: true, text: 1.0, sight: 0, sit: false, pad: false,
+            secs: 0.0, stick: [0.0; 2], throttle: 0.0, brake: 0.0, run: false, look: [0.0; 2], to: None, screen: String::new(), sel: 0, hud: true, text: 1.0, sight: 0, sit: false, pad: false, y: None, train: String::new(),
         }
     }
 }
@@ -99,7 +103,7 @@ pub fn setup(mut time: ResMut<TimeUpdateStrategy>) {
 
 /// 장면을 준비하고, 돌리고, 찍는다.
 #[allow(clippy::too_many_arguments)]
-pub fn run(mut commands: Commands, mut s: ResMut<Shots>, map: Res<Map>, mut c: ResMut<Climate>, mut st: ResMut<Stream>, mut script: ResMut<Script>, mut p: ResMut<Player>, mut ui: ResMut<Ui>, mut nav: ResMut<Nav>, mut save: ResMut<Save>, mut layer: Query<(&mut RenderLayers, &mut Camera), With<Cam>>, mut exit: MessageWriter<AppExit>, mut cs: ResMut<CamState>) {
+pub fn run(mut commands: Commands, mut rail: ResMut<crate::metro::Rail>, mut s: ResMut<Shots>, map: Res<Map>, mut c: ResMut<Climate>, mut st: ResMut<Stream>, mut script: ResMut<Script>, mut p: ResMut<Player>, mut ui: ResMut<Ui>, mut nav: ResMut<Nav>, mut save: ResMut<Save>, mut layer: Query<(&mut RenderLayers, &mut Camera), With<Cam>>, mut exit: MessageWriter<AppExit>, mut cs: ResMut<CamState>) {
     if s.i >= s.list.len() {
         s.f += 1;
         if s.f > 4 {
@@ -127,6 +131,7 @@ pub fn run(mut commands: Commands, mut s: ResMut<Shots>, map: Res<Map>, mut c: R
                 let v = map.0.from_latlon(a.2, a.3);
                 (x, z, yaw) = (v[0] as f64, v[1] as f64, a.4);
             }
+            rail.ride = None;
             let go = |mode| Some(Go::Place { x, z, yaw: Some(yaw.to_radians()), mode });
             p.first = q.first;
             if q.mode != "stay" {
@@ -139,6 +144,7 @@ pub fn run(mut commands: Commands, mut s: ResMut<Shots>, map: Res<Map>, mut c: R
                         Some(Go::Air { pos: DVec3::new(x, y, z), yaw: yaw.to_radians() })
                     }
                     "runway" => Some(runway_near(&map.0, x as f32, z as f32)),
+                    _ if q.y.is_some() => Some(Go::Deep { pos: DVec3::new(x, q.y.unwrap(), z), yaw: yaw.to_radians(), pitch: q.pitch.to_radians() }),
                     _ => q.place.map(|i| visit(i, &map.0, Mode::Walk)).or(go(Mode::Walk)),
                 };
                 st.ready = false;
@@ -159,6 +165,9 @@ pub fn run(mut commands: Commands, mut s: ResMut<Shots>, map: Res<Map>, mut c: R
                 println!("{}: 준비 {:.1}초", q.name, s.clock.elapsed().as_secs_f32());
                 s.clock = std::time::Instant::now();
                 (s.stage, s.f) = (2, 0);
+                if !q.train.is_empty() {
+                    crate::metro::stage(&mut rail, &mut c, &mut p, &q.train);
+                }
                 if let Some(to) = q.to {
                     nav.set(to, "목적지".into());
                     nav.auto = p.mode == Mode::Car;
@@ -233,7 +242,7 @@ pub fn aim(s: Res<Shots>, map: Res<Map>, mut cs: ResMut<CamState>, mut eye: ResM
         let v = map.0.from_latlon(PLACES[i].2, PLACES[i].3);
         (x, z) = (v[0] as f64, v[1] as f64);
     }
-    cs.pos = DVec3::new(x, map.0.height(x as f32, z as f32) as f64 + q.agl, z);
+    cs.pos = DVec3::new(x, q.y.unwrap_or_else(|| map.0.height(x as f32, z as f32) as f64 + q.agl), z);
     cs.rot = Quat::from_euler(EulerRot::YXZ, -q.yaw.to_radians(), q.pitch.to_radians(), 0.0);
     cs.fov = q.fov;
     *eye = Eye { pos: cs.pos, vel: Vec3::ZERO };

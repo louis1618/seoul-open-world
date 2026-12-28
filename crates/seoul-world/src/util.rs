@@ -71,6 +71,13 @@ pub fn sub3(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
+pub fn dot3(a: V3, b: V3) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+pub fn mul3(a: V3, s: f32) -> V3 {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
+
 /// 다각형 넓이(부호 있음).
 pub fn area(p: &[V2]) -> f32 {
     let mut s = 0.0;

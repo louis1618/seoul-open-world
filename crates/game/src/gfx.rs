@@ -91,6 +91,7 @@ ext!(Jet, H_JET, "5b1f4c02-6d0a-4a3e-9a51-000000000013", "jet.wesl", false);
 ext!(Spray, H_SPRAY, "5b1f4c02-6d0a-4a3e-9a51-000000000015", "spray.wesl", false);
 ext!(Grass, H_GRASS, "5b1f4c02-6d0a-4a3e-9a51-000000000016", "grass.wesl", true);
 ext!(Shop, H_SHOP, "5b1f4c02-6d0a-4a3e-9a51-000000000014", "shop.wesl", true);
+ext!(Hall, H_HALL, "5b1f4c02-6d0a-4a3e-9a51-000000000018", "hall.wesl", true);
 ext!(FarGround, H_FAR, "5b1f4c02-6d0a-4a3e-9a51-000000000009", "far.wesl", false);
 ext!(Fall, H_FALL, "5b1f4c02-6d0a-4a3e-9a51-00000000000b", "fall.wesl", false);
 ext!(Film, H_FILM, "5b1f4c02-6d0a-4a3e-9a51-000000000017", "film.wesl", false);
@@ -189,12 +190,14 @@ pub struct WorldState {
     pub deck: [f32; 4],
     /// 8 km 위의 새털구름이 받는 햇빛 (해가 진 뒤에도 잠시 남는다)
     pub high_sun: Vec3,
+    /// 땅속에 들어온 정도 (역과 굴 안의 사람과 물건이 등불만 받는다)
+    pub under: f32,
     /// 계기판에 더 쓰는 값: 택시 요금, 옆으로 미끄러지는 정도, 시동
     pub more: [f32; 3],
 }
 impl Default for WorldState {
     fn default() -> Self {
-        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, high: 40.0, drift: Vec4::ZERO, hour: 12.0, town: 0.0, dash: [0.0; 8], rays: 0.0, more: [0.0; 3], haze: 2.7, above: 0.0, deck: [1250.0, 1000.0, 0.3, 0.04], high_sun: Vec3::ZERO }
+        Self { time: 0.0, night: 0.0, wet: 0.0, snow: 0.0, origin: Vec2::ZERO, season: 1.0, signal: 0.0, rain: 0.0, wind: 0.3, lamps: 0.0, sun: Vec3::ZERO, amb: Vec3::ZERO, cloud: 0.0, high: 40.0, drift: Vec4::ZERO, hour: 12.0, town: 0.0, dash: [0.0; 8], rays: 0.0, more: [0.0; 3], haze: 2.7, above: 0.0, deck: [1250.0, 1000.0, 0.3, 0.04], high_sun: Vec3::ZERO, under: 0.0 }
     }
 }
 
@@ -211,7 +214,7 @@ impl Plugin for GfxPlugin {
                 MaterialPlugin::<Mat<Sign>>::default(),
                 MaterialPlugin::<Mat<Glow>>::default(),
                 MaterialPlugin::<Mat<Prop>>::default(),
-                (MaterialPlugin::<Mat<Mono>>::default(), MaterialPlugin::<Mat<Jet>>::default(), MaterialPlugin::<Mat<Shop>>::default(), MaterialPlugin::<Mat<Spray>>::default(), MaterialPlugin::<Mat<Grass>>::default()),
+                (MaterialPlugin::<Mat<Mono>>::default(), MaterialPlugin::<Mat<Jet>>::default(), MaterialPlugin::<Mat<Shop>>::default(), MaterialPlugin::<Mat<Spray>>::default(), MaterialPlugin::<Mat<Grass>>::default(), MaterialPlugin::<Mat<Hall>>::default()),
                 MaterialPlugin::<Mat<FarGround>>::default(),
                 (MaterialPlugin::<Mat<Fall>>::default(), MaterialPlugin::<Mat<Film>>::default()),
                 MaterialPlugin::<Mat<Vehicle>>::default(),
@@ -232,7 +235,7 @@ impl Plugin for GfxPlugin {
         Glow::load(&mut sh);
         Prop::load(&mut sh);
         Shop::load(&mut sh); Mono::load(&mut sh);
-        Jet::load(&mut sh); Spray::load(&mut sh); Grass::load(&mut sh);
+        Jet::load(&mut sh); Spray::load(&mut sh); Grass::load(&mut sh); Hall::load(&mut sh);
         FarGround::load(&mut sh);
         Fall::load(&mut sh);
         Film::load(&mut sh);
@@ -246,7 +249,7 @@ impl Plugin for GfxPlugin {
 
 fn upload(s: Res<WorldState>, shared: Res<Shared>, mut images: ResMut<Assets<Image>>) {
     let Some(mut img) = images.get_mut(&shared.par) else { return };
-    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, s.high, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7], s.town, s.more[0], s.more[1], s.more[2], s.rays, s.haze, s.above, 0.0, s.deck[0], s.deck[1], s.deck[2], s.deck[3], s.high_sun.x, s.high_sun.y, s.high_sun.z, 0.0];
+    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, s.high, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7], s.town, s.more[0], s.more[1], s.more[2], s.rays, s.haze, s.above, 0.0, s.deck[0], s.deck[1], s.deck[2], s.deck[3], s.high_sun.x, s.high_sun.y, s.high_sun.z, s.under];
     img.data = Some(v.iter().flat_map(|f| f.to_le_bytes()).collect());
 }
 
@@ -389,7 +392,8 @@ pub fn mips(mut px: Vec<u8>, mut n: usize, mut h: usize, srgb: bool, mask: bool)
         out.extend_from_slice(&q);
         // 잎처럼 잘라 내는 그림은 멀어져도 숱이 그대로이게, 네 칸마다 남는 넓이를 원본과 맞춘다
         if mask && m >= 8 {
-            for c in 0..8 {
+            // 빈 데가 없는 칸은 그대로 둔다: 사람의 몸 칸에는 옷과 살갗의 표시가 적혀 있다
+            for c in (0..8).filter(|c| full[*c] < 0.995) {
                 // 겨울 가지처럼 성긴 그림은 부풀리면 점으로 뭉친다
                 let (mut lo, mut hi) = (0.5f32, if full[c] < 0.20 { 1.15 } else { 6.0f32 });
                 for _ in 0..12 {

@@ -5,6 +5,7 @@ mod hits;
 mod motor;
 mod music;
 mod place;
+mod rail;
 use dsp::*;
 use std::sync::{Arc, Mutex};
 
@@ -43,6 +44,12 @@ pub enum Hit {
     Air(f32, f32),
     /// 따릉이 종 (크기, 왼쪽·오른쪽)
     Bell(f32, f32),
+    /// 열차 문이 닫힌다는 종 (크기)
+    Chime(f32),
+    /// 열차가 들어온다는 가락 (크기)
+    Arrive(f32),
+    /// 개찰구 단말기
+    Beep,
 }
 /// 지금 들려야 할 것들. 크기는 모두 0..1 언저리다.
 #[derive(Clone, Copy, Debug, Default)]
@@ -85,6 +92,14 @@ pub struct Params {
     pub shop_pan: f32,
     /// 벽에 달린 실외기의 웅웅거림
     pub fan: f32,
+    /// 가까운 지하철 열차: 크기, m/s, 가속 m/s², 왼쪽·오른쪽
+    pub train: f32,
+    pub train_v: f32,
+    pub train_a: f32,
+    pub train_pan: f32,
+    /// 열차 칸 안, 땅속 역 안
+    pub aboard: f32,
+    pub hall: f32,
     pub pass: [Pass; PASS],
     pub jet: Pass,
 }
@@ -125,6 +140,7 @@ pub struct Synth {
     motor: motor::Motor,
     kind: usize,
     place: place::Place,
+    rail: rail::Rail,
     hits: hits::Hits,
     music: music::Music,
     hall: Hall,
@@ -159,6 +175,7 @@ impl Synth {
             motor: motor::Motor::new(0, sr),
             kind: 0,
             place: place::Place::new(sr),
+            rail: rail::Rail::new(sr),
             hits: hits::Hits::new(sr),
             music: music::Music::new(sr),
             hall: Hall::new(sr),
@@ -205,7 +222,10 @@ impl Synth {
             ease!(a, b, (k * 24.0).min(1.0), rpm load);
         }
         ease!(a, b, q, volume game roll rough wet skid horn air stall inside walk walk_pan);
-        ease!(a, b, slow, music tunnel wind river rain city crowd cicada birds subway shop shop_pan fan);
+        ease!(a, b, slow, music tunnel wind river rain city crowd cicada birds subway shop shop_pan fan aboard hall);
+        ease!(a, b, q, train train_a train_pan);
+        // 듣던 열차가 바뀌면 빠르기를 곧바로 옮긴다
+        a.train_v = if (b.train_v - a.train_v).abs() > 3.0 { b.train_v } else { a.train_v + (b.train_v - a.train_v) * q };
         a.walk_kind = b.walk_kind;
         for (l, w) in self.lanes.iter_mut().zip(&b.pass) {
             let to = if l.p.id == w.id { w.gain } else { 0.0 };
@@ -224,6 +244,7 @@ impl Synth {
         let a = self.p;
         self.motor.tune(a.rpm, a.load);
         self.place.tune(&a);
+        self.rail.tune(&a);
         self.road[1].set(520.0 + a.roll * 13.0, 0.8, self.sr);
         self.road[0].set(60.0 + a.roll * 1.6, 0.9, self.sr);
         for r in &mut self.rush {
@@ -349,9 +370,10 @@ impl Synth {
         }
         // --- 둘레 ---
         let (a, b) = self.place.step(&p);
+        let (c, d) = self.rail.step(&p, k);
         for i in 0..2 {
-            out[i] += a[i];
-            near[i] += b[i];
+            out[i] += a[i] + c[i];
+            near[i] += b[i] + d[i];
         }
         // 창 안에서는 바깥 소리가 둔하고 작다
         let shut = 1.0 - 0.72 * p.inside;
@@ -372,7 +394,7 @@ impl Synth {
         }
         // 터널과 골목의 울림
         if p.tunnel > 0.01 {
-            let wet = self.hall.step((out[0] + out[1]) * 0.5 + all * 0.2, 1.1 + 1.2 * p.tunnel);
+            let wet = self.hall.step((out[0] + out[1]) * 0.5 + all * 0.2, 1.1 + 1.2 * p.tunnel + 0.5 * p.hall);
             for i in 0..2 {
                 out[i] += wet[i] * p.tunnel * 0.75;
             }

@@ -493,6 +493,9 @@ pub fn fixed(c: &Ctx, m: &mut PropMesh) {
         if e.hole {
             let y = c.y(local(e.p, e.d, -HOLE[0], 0.0)) + WALK_LIFT;
             m.put(&format!("exit_{kind}{tile}"), [e.p[0], y, e.p[1]], e.d);
+            if !c.w.metro.linked(add(c.t.origin(), e.p), e.d) {
+                m.put("exit_end", [e.p[0], y, e.p[1]], e.d);
+            }
             for x in [-3.5f32, -1.2, 1.2, 3.4, 5.8] {
                 if x < 5.0 || kind == 'G' {
                     c.take(local(e.p, e.d, x, 0.0), 2.3);

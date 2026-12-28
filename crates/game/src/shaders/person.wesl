@@ -30,5 +30,6 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if kind == 0 && fx(5u) { let sk = 1.0 - cl; q.N = normalize(mix(N, normalize(vin.world_normal) * select(-1.0, 1.0, front), sk * 0.25)); glow += base * vec3(0.10, 0.03, 0.015) * sk * dot(w.amb, vec3(0.33)) * 0.5; }
     let sn = w.snow * step(0.55, w.snow) * smoothstep(0.55, 0.9, N.y) * 0.5 * step(1.0, f32(kind)); q.material.base_color = vec4(mix(q.material.base_color.rgb, vec3(0.85), sn), q.material.base_color.a);
     q.material.emissive = vec4(glow, 1.0);
+    if (tag >> 31u) == 1u { return indoor(q, vin, 1.0); }
     return finish(q, vin, w, 1.0);
 }

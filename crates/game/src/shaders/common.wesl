@@ -278,6 +278,14 @@ fn mirrored_cloud(w: World, p: vec3<f32>, R: vec3<f32>, r: f32) -> vec4<f32> {
     let s = textureSampleLevel(gnor, gsam, q / 17000.0, 21, lod).r; let n = textureSampleLevel(gnor, gsam, q / 2900.0 + 0.3, 21, lod + 2.6).r; let c = smoothstep(0.05, 0.55, (s - 1.0 + w.deck.z) / (0.12 + w.deck.z * 0.70) + 0.10 + (n - 0.5) * 0.45);
     return vec4(max(w.sun * 0.17 * mix(1.0, 0.72, smoothstep(0.5, 1.0, c)) * mix(0.4, 1.0, smoothstep(1.0, 16.0, w.high)) - w.amb * 0.30, vec3(0.0)), c * exp(-pow(t / 30000.0, 1.25)));
 }
+// 역과 열차 안: 천장을 덮은 고른 형광등 아래의 물건 (hall.wesl과 같은 밝기)
+fn indoor(q: PbrInput, vin: VertexOutput, occ: f32) -> FragmentOutput {
+    var a = 1.0; @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { a = textureLoad(screen_space_ambient_occlusion_texture, vec2<i32>(vin.position.xy - view.viewport.xy), 0).r; }
+    let N = q.N; let c = q.material.base_color.rgb; let m = q.material.metallic; let r = clamp(q.material.perceptual_roughness, 0.05, 1.0); let up = max(N.y, 0.0); let low = max(-N.y, 0.0); let side = 1.0 - abs(N.y);
+    let E = (0.80 * up + 0.50 * side + 0.30 * low) * occ; let ab = F_AB(r, max(dot(N, q.V), 1e-3)); let f0 = mix(0.16 * q.material.reflectance * q.material.reflectance, c, m); let R = reflect(-q.V, N);
+    let env = mix(vec3(0.30, 0.295, 0.28), vec3(0.98, 1.0, 0.98) * mix(1.5, 1.1, r), smoothstep(-0.2, 0.9, R.y)); let rgb = (c * (1.0 - m) * E * mix(1.0, a, 0.9) + (f0 * ab.x + ab.y) * env * a * 0.8) * 158.0 * view.exposure;
+    var o: FragmentOutput; o.color = main_pass_post_lighting_processing(q, vec4(clamp(rgb, vec3(0.0), vec3(65000.0)), q.material.base_color.a)); return o;
+}
 fn finish(q0: PbrInput, vin: VertexOutput, w: World, occ: f32) -> FragmentOutput { return finish_at(q0, vin, w, occ, 1.2); }
 fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ_: f32, high: f32) -> FragmentOutput {
     var q = q0; var a = 1.0; let occ = select(1.0, occ_, fx(3u));

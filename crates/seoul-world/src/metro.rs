@@ -120,6 +120,8 @@ pub struct Track {
     pub count: u32,
     pub gap: f64,
     lag: f64,
+    /// 64 m 칸마다 지나는 토막들
+    net: std::collections::HashMap<(i32, i32), Vec<u32>>,
 }
 pub struct Line {
     pub id: String,
@@ -172,7 +174,7 @@ fn ride(d: f64, top: f64, t: f64) -> (f64, f64) {
     }
 }
 impl Track {
-    fn new(r: RawTrack, round: bool, gap: f64, lag: f64) -> Track {
+    fn new(r: RawTrack, round: bool, gap: f64, lag: f64, berths: &[(&str, &Site)]) -> Track {
         let (mut a, mut p) = ([0i64; 3], Vec::with_capacity(r.x.len()));
         for i in 0..r.x.len() {
             a = [a[0] + r.x[i], a[1] + r.y[i], a[2] + r.z[i]];
@@ -184,7 +186,20 @@ impl Track {
         }
         let n = p.len();
         let total = s[n - 1] + if round { (p[0][0] - p[n - 1][0]).hypot(p[0][2] - p[n - 1][2]) } else { 0.0 };
-        let mut t = Track { p, s, kind: r.t.bytes().map(|b| b - b'0').collect(), stops: vec![], total, round, legs: vec![], cycle: 0.0, count: 0, gap, lag };
+        let mut t = Track { p, s, kind: r.t.bytes().map(|b| b - b'0').collect(), stops: vec![], total, round, legs: vec![], cycle: 0.0, count: 0, gap, lag, net: Default::default() };
+        let mut stops = r.stops;
+        t.align(&mut stops, berths);
+        let (n, total) = (t.p.len(), t.total);
+        for i in 0..n - if round { 0 } else { 1 } {
+            let (a, b) = (t.p[i], t.p[(i + 1) % n]);
+            let k = |v: f64| (v / 64.0).floor() as i32;
+            for x in k(a[0].min(b[0]) - 10.0)..=k(a[0].max(b[0]) + 10.0) {
+                for z in k(a[2].min(b[2]) - 10.0)..=k(a[2].max(b[2]) + 10.0) {
+                    t.net.entry((x, z)).or_default().push(i as u32);
+                }
+            }
+        }
+        let r = RawTrack { stops, x: vec![], y: vec![], z: vec![], t: String::new() };
         let m = r.stops.len();
         let mut clock = 0.0;
         for (i, (s, name, side)) in r.stops.iter().enumerate() {
@@ -209,6 +224,121 @@ impl Track {
             }
         }
         t
+    }
+    /// 역 안에서는 선로를 승강장 도면에 꼭 맞추고, 그 앞뒤에서 원래 자리로 부드럽게 돌아간다.
+    /// 열차 가운데가 승강장 가운데에 서야 문과 스크린도어가 맞는다.
+    fn align(&mut self, stops: &mut [(f64, String, i32)], berths: &[(&str, &Site)]) {
+        struct Fit<'a> {
+            s: f64,
+            q: &'a Site,
+            v: f32,
+            e: f64,
+            /// 앞뒤로 되돌아가는 길이
+            tail: [f64; 2],
+            end: [[f64; 3]; 2],
+        }
+        let shift = |t: &Track, q: &Site, v: f32, s: f64| -> [f64; 3] {
+            let a = t.at(s);
+            let uv = q.uv([a[0] as f32, a[2] as f32]);
+            let b = q.p(uv[0], v);
+            [b[0] as f64 - a[0], q.rail(uv[0]) as f64 - a[1], b[1] as f64 - a[2]]
+        };
+        let mut fits: Vec<Option<Fit>> = stops.iter().map(|(s, name, _)| {
+            let mut best: Option<(f32, f64, &Site, f32)> = None;
+            for (_, q) in berths.iter().filter(|b| b.0 == name) {
+                let (mut u, mut at) = (f32::MAX, (*s, 0.0));
+                for i in -160..=160 {
+                    let k = *s + i as f64 * 0.25;
+                    let a = self.at(k);
+                    let uv = q.uv([a[0] as f32, a[2] as f32]);
+                    if uv[0].abs() < u && (a[1] as f32 - q.y).abs() < 4.0 {
+                        (u, at) = (uv[0].abs(), (k, uv[1]));
+                    }
+                }
+                let off = (at.1.abs() - q.h).abs();
+                if u < 0.4 && off < 9.0 && best.is_none_or(|b| off < b.0) {
+                    best = Some((off, at.0, q, if at.1 < 0.0 { -q.h } else { q.h }));
+                }
+            }
+            best.map(|(_, s, q, v)| Fit { s, q, v, e: q.lp as f64 * 0.5 + 4.0, tail: [90.0; 2], end: [[0.0; 3]; 2] })
+        }).collect();
+        let n = fits.len();
+        for i in 0..n {
+            for (k, j) in [(0usize, if i > 0 { Some(i - 1) } else if self.round { Some(n - 1) } else { None }), (1, if i + 1 < n { Some(i + 1) } else if self.round { Some(0) } else { None })] {
+                let Some(other) = j.and_then(|j| fits[j].as_ref().map(|f| (f.s, f.e))) else { continue };
+                let Some(f) = &mut fits[i] else { continue };
+                let mut d = (other.0 - f.s).abs();
+                if self.round { d = d.min(self.total - d) }
+                f.tail[k] = ((d - f.e - other.1) * 0.5).clamp(8.0, 90.0);
+            }
+            if let Some(f) = &mut fits[i] {
+                f.end = [shift(self, f.q, f.v, f.s - f.e), shift(self, f.q, f.v, f.s + f.e)];
+            }
+        }
+        // 고칠 구간은 5 m마다 점을 둔다
+        let mut at: Vec<f64> = vec![];
+        let near = |s: f64, f: &Fit| -> f64 { let d = s - f.s; if self.round { d - (d / self.total).round() * self.total } else { d } };
+        let dirty = |s: f64| fits.iter().flatten().any(|f| { let d = near(s, f); d > -f.e - f.tail[0] && d < f.e + f.tail[1] });
+        at.extend(self.s.iter().copied().filter(|s| !dirty(*s)));
+        for f in fits.iter().flatten() {
+            let (a, b) = (-f.e - f.tail[0], f.e + f.tail[1]);
+            let n = ((b - a) / 5.0).ceil() as i32;
+            at.extend((0..=n).map(|i| f.s + a + (b - a) * i as f64 / n as f64).filter(|s| self.round || (0.0..=self.total).contains(s)).map(|s| self.wrap(s)));
+        }
+        if !self.round {
+            at.extend([0.0, self.total]);
+        }
+        at.sort_by(|a, b| a.total_cmp(b));
+        at.dedup_by(|a, b| *a - *b < 0.6);
+        let (mut p, mut kind) = (Vec::with_capacity(at.len()), Vec::with_capacity(at.len()));
+        for s in at {
+            let mut q = self.at(s);
+            for f in fits.iter().flatten() {
+                let d = near(s, f);
+                let k = (d > 0.0) as usize;
+                let over = (d.abs() - f.e).max(0.0) / f.tail[k];
+                if over >= 1.0 {
+                    continue;
+                }
+                let (v, w) = if d.abs() <= f.e { (shift(self, f.q, f.v, s), 1.0) } else { (f.end[k], 1.0 - over * over * (3.0 - 2.0 * over)) };
+                for c in 0..3 {
+                    q[c] += v[c] * w;
+                }
+            }
+            p.push(q);
+            kind.push(self.kind_at(s));
+        }
+        (self.p, self.kind) = (p, kind);
+        self.s = vec![0.0];
+        for w in self.p.windows(2) {
+            self.s.push(self.s[self.s.len() - 1] + (w[1][0] - w[0][0]).hypot(w[1][2] - w[0][2]));
+        }
+        let n = self.p.len();
+        let was = self.total;
+        self.total = self.s[n - 1] + if self.round { (self.p[0][0] - self.p[n - 1][0]).hypot(self.p[0][2] - self.p[n - 1][2]) } else { 0.0 };
+        // 정차 자리를 새 거리로 다시 잰다
+        let mut before = -1.0f64;
+        for ((s, ..), f) in stops.iter_mut().zip(&fits) {
+            let guess = *s * self.total / was;
+            let goal = f.as_ref().map(|f| f.q.p(0.0, f.v));
+            let Some(g) = goal else { *s = guess; continue };
+            let (mut lo, mut best) = (f64::MAX, guess);
+            let mut look = |a: f64, b: f64, step: f64, best: &mut f64| {
+                let mut k = a;
+                while k <= b {
+                    let q = self.at(k);
+                    let d = (q[0] - g[0] as f64).hypot(q[2] - g[1] as f64);
+                    if d < lo { (lo, *best) = (d, k) }
+                    k += step;
+                }
+            };
+            look(guess - 90.0, guess + 90.0, 1.0, &mut best);
+            let c = best;
+            look(c - 1.0, c + 1.0, 0.02, &mut best);
+            *s = self.wrap(best);
+            debug_assert!(*s > before || self.round);
+            before = *s;
+        }
     }
     fn wrap(&self, s: f64) -> f64 {
         if self.round { s.rem_euclid(self.total) } else { s.clamp(0.0, self.total) }
@@ -237,6 +367,40 @@ impl Track {
         let l = (b[0] - a[0]).hypot(b[2] - a[2]).max(1e-6);
         [(b[0] - a[0]) / l, (b[2] - a[2]) / l]
     }
+    /// 이 자리에서 10 m 안에 나란한 선로의 가장 가까운 자리 (높이가 비슷할 때만)
+    pub fn beside(&self, q: V2, y: f32) -> Option<V2> {
+        let c = self.net.get(&((q[0] / 64.0).floor() as i32, (q[1] / 64.0).floor() as i32))?;
+        let n = self.p.len();
+        let mut best = (10.0f32, None);
+        for i in c {
+            let (a, b) = (self.p[*i as usize], self.p[(*i as usize + 1) % n]);
+            let (e, t) = closest([a[0] as f32, a[2] as f32], [b[0] as f32, b[2] as f32], q);
+            let l = len(sub(e, q));
+            if l < best.0 && (lerp(a[1] as f32, b[1] as f32, t) - y).abs() < 1.6 {
+                best = (l, Some(e));
+            }
+        }
+        best.1
+    }
+    /// 이 자리에서 r m 안을 지나는 땅 위 선로의 가장 가까운 자리와 그 높이
+    pub fn above(&self, q: V2, r: f32) -> Option<(V2, f32)> {
+        let c = self.net.get(&((q[0] / 64.0).floor() as i32, (q[1] / 64.0).floor() as i32))?;
+        let n = self.p.len();
+        let mut best = (r, None);
+        for i in c.iter().filter(|i| self.kind[**i as usize] != 2) {
+            let (a, b) = (self.p[*i as usize], self.p[(*i as usize + 1) % n]);
+            let (e, t) = closest([a[0] as f32, a[2] as f32], [b[0] as f32, b[2] as f32], q);
+            let l = len(sub(e, q));
+            if l < best.0 {
+                best = (l, Some((e, lerp(a[1] as f32, b[1] as f32, t))));
+            }
+        }
+        best.1
+    }
+    /// 이 자리 둘레 r 안을 지나는 토막들의 선로 거리 (타일마다 선로를 세울 때 쓴다)
+    pub fn cells(&self) -> impl Iterator<Item = (&(i32, i32), &Vec<u32>)> {
+        self.net.iter()
+    }
     pub fn kind_at(&self, s: f64) -> u8 {
         self.kind[self.seg(s).0]
     }
@@ -258,6 +422,35 @@ impl Track {
         let (d, v) = ride(l.len, l.top, q - l.start);
         let left = span(l.len, l.top) - (q - l.start);
         Some((self.wrap(l.from + d), v as f32, (i + 1) % self.stops.len(), false, 0.0, left as f32))
+    }
+    /// k번째 열차가 이 역에 닿은 지 지난 시간 (아직이면 음수)
+    pub fn since(&self, k: u32, stop: usize, t: f64) -> f64 {
+        let all = self.count as f64 * self.gap;
+        let q = (t + self.lag + k as f64 * self.gap - self.stops[stop].arrive).rem_euclid(all);
+        if q > all * 0.5 { q - all } else { q }
+    }
+    /// 0번 열차가 이 역에 닿은 지 after초가 되는 시각
+    pub fn when(&self, stop: usize, after: f64) -> f64 {
+        self.count as f64 * self.gap * 40.0 + self.stops[stop].arrive + after - self.lag
+    }
+    /// 이 역에 올 열차를 차례로: 남은 시간과 번호
+    pub fn coming(&self, stop: usize, t: f64) -> Vec<(f32, u32)> {
+        let all = self.count as f64 * self.gap;
+        let s = &self.stops[stop];
+        let mut v: Vec<(f32, u32)> = (0..self.count).map(|k| {
+            let q = (t + self.lag + k as f64 * self.gap).rem_euclid(all);
+            (if q >= s.arrive && q < s.leave { 0.0 } else { (s.arrive - q).rem_euclid(all) as f32 }, k)
+        }).collect();
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        v
+    }
+    /// 열차가 가는 곳: 도는 노선은 안쪽과 바깥쪽 순환, 나머지는 끝 역
+    pub fn goes(&self) -> String {
+        if self.round {
+            let a: f64 = self.p.windows(2).map(|w| w[0][0] * w[1][2] - w[1][0] * w[0][2]).sum();
+            return if a > 0.0 { "내선순환".into() } else { "외선순환".into() };
+        }
+        self.stops.last().map_or(String::new(), |s| format!("{}행", s.name))
     }
     /// 이 역에 다음 열차가 닿기까지 남은 시간 (서 있으면 0)과 그 열차 번호
     pub fn next(&self, stop: usize, t: f64) -> Option<(f32, u32)> {
@@ -421,14 +614,8 @@ impl Metro {
         let mut t = String::new();
         flate2::read::ZlibDecoder::new(&b[..]).read_to_string(&mut t).map_err(|e| e.to_string())?;
         let raw: Raw = serde_json::from_str(&t).map_err(|e| e.to_string())?;
-        let lines: Vec<Line> = raw.lines.into_iter().enumerate().map(|(i, l)| {
-            // 배차 간격(초): 낮 시간의 어림값
-            let gap = match l.id.as_str() { "2" => 170.0, "1" | "3" | "4" | "5" | "7" | "9" => 240.0, "1s" | "2a" | "2b" | "5m" => 420.0, "AR" | "GC" | "GX" => 540.0, "GJ" => 480.0, _ => 300.0 };
-            let car = match l.id.as_str() { "UI" => 14.2, "SL" => 9.8, "GG" => 17.6, _ => 20.0 };
-            Line { id: l.id, name: l.name, en: l.en, color: l.color, cars: l.cars, car, own: l.own, tracks: l.tracks.into_iter().enumerate().map(|(k, t)| Track::new(t, l.round, gap, i as f64 * 37.0 + k as f64 * gap * 0.41)).collect() }
-        }).collect();
         let v2 = |a: &[f32]| -> Vec<V2> { a.chunks_exact(2).map(|c| [c[0], c[1]]).collect() };
-        let stations = raw.stations.into_iter().map(|s| {
+        let stations: Vec<Station> = raw.stations.into_iter().map(|s| {
             let mut st = Station {
                 name: s.name, en: s.en, kind: s.kind, at: s.at, y: s.y, h: s.h,
                 rings: s.rings.iter().map(|r| Ring { p: v2(&r.p), open: r.open.iter().map(|o| *o > 0).collect() }).collect(),
@@ -451,7 +638,18 @@ impl Metro {
             st.fence_in();
             st
         }).collect();
+        let lines: Vec<Line> = raw.lines.into_iter().enumerate().map(|(i, l)| {
+            let berths: Vec<(&str, &Site)> = stations.iter().flat_map(|s| s.sites.iter().filter(|q| q.line == i).map(|q| (s.name.as_str(), q))).collect();
+            // 배차 간격(초): 낮 시간의 어림값
+            let gap = match l.id.as_str() { "2" => 170.0, "1" | "3" | "4" | "5" | "7" | "9" => 240.0, "1s" | "2a" | "2b" | "5m" => 420.0, "AR" | "GC" | "GX" => 540.0, "GJ" => 480.0, _ => 300.0 };
+            let car = match l.id.as_str() { "UI" => 14.2, "SL" => 9.8, "GG" => 17.6, _ => 20.0 };
+            Line { id: l.id, name: l.name, en: l.en, color: l.color, cars: l.cars, car, own: l.own, tracks: l.tracks.into_iter().enumerate().map(|(k, t)| Track::new(t, l.round, gap, i as f64 * 37.0 + k as f64 * gap * 0.41, &berths)).collect() }
+        }).collect();
         Ok(Metro { lines, stations })
+    }
+    /// 이 출구 계단(자리와 내려가는 쪽)이 역 안으로 이어지는가
+    pub fn linked(&self, p: V2, d: V2) -> bool {
+        self.stations.iter().filter(|s| s.kind == 2 && s.near(p[0], p[1], 30.0)).flat_map(|s| &s.flights).any(|f| len(sub(f.r.a, add(p, mul(d, 7.2)))) < 0.6)
     }
     /// 시각 t에 다니는 열차들
     pub fn runs(&self, line: usize, track: usize, t: f64) -> impl Iterator<Item = Run> + '_ {
@@ -491,6 +689,13 @@ impl Station {
             for i in 0..=*n {
                 let c = add(*p, mul(right(*d), (i as f32 - *n as f32 * 0.5) * 0.9));
                 w.push(Wall { a: add(c, mul(*d, 0.75)), b: sub(c, mul(*d, 0.75)), ya: self.y, yb: self.y, h: 1.05 });
+            }
+        }
+        for t in crate::fit::spots(self).iter().filter(|t| t.deep > 0.15) {
+            let (a, b) = (sub(t.q, mul(t.d, t.half)), add(t.q, mul(t.d, t.half)));
+            let o = mul(t.n, t.deep);
+            for (a, b) in [(add(a, o), add(b, o)), (a, add(a, o)), (b, add(b, o))] {
+                w.push(Wall { a, b, ya: self.y, yb: self.y, h: if t.kind == 4 { 0.45 } else { 1.8 } });
             }
         }
         for (c, r) in &self.cols {

@@ -105,6 +105,7 @@ pub struct World {
     pub bridges: Vec<crate::landmarks::Bridge>,
     pub monuments: Vec<Monument>,
     pub brook: Option<crate::brook::Brook>,
+    pub metro: std::sync::Arc<crate::metro::Metro>,
     index: Vec<(u32, u32)>,
     blob: Vec<u8>,
 }
@@ -389,7 +390,8 @@ impl World {
             }
         }
         let brook = rd("stream.json")?;
-        let mut w = World { brook: None, places, walls, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, far, cover16, bridges, monuments, index, blob: rd("tiles.bin")? };
+        let metro = std::sync::Arc::new(crate::metro::Metro::load(dir)?);
+        let mut w = World { metro, brook: None, places, walls, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, far, cover16, bridges, monuments, index, blob: rd("tiles.bin")? };
         for i in 0..w.monuments.len() {
             let (x, z) = (w.monuments[i].x, w.monuments[i].z);
             let y = w.height(x, z);
@@ -401,6 +403,48 @@ impl World {
     pub fn has_tile(&self, tx: i32, tz: i32) -> bool {
         let m = &self.meta;
         tx >= m.tx0 && tx < m.tx1 && tz >= m.tz0 && tz < m.tz1
+    }
+    /// 스스로 그리는 노선의 땅 위 선로와 겹치는 것을 치운다: 지도의 철길은 지우고, 선로에 붙은 찻길은 열차가 닿지 않게 옆으로 비킨다.
+    fn beside_rails(&self, o: V2, edges: Vec<Edge>) -> Vec<Edge> {
+        let near = |p: &crate::util::V3, r: f32| {
+            let q = [o[0] + p[0], o[1] + p[2]];
+            self.metro.lines.iter().filter(|l| l.own).flat_map(|l| &l.tracks).filter_map(|t| t.above(q, r)).min_by(|a, b| len(sub(a.0, q)).total_cmp(&len(sub(b.0, q)))).map(|(c, y)| (sub(q, c), y))
+        };
+        let mut out = vec![];
+        for mut e in edges {
+            if e.k == 8 {
+                let on: Vec<bool> = e.pts.iter().map(|p| near(p, 5.0).is_some()).collect();
+                if !on.contains(&true) {
+                    out.push(e);
+                    continue;
+                }
+                // 겹치지 않는 토막만 남긴다
+                let mut i = 0;
+                while i < on.len() {
+                    let j = (i..on.len()).find(|j| on[*j]).unwrap_or(on.len());
+                    if j - i > 2 {
+                        out.push(Edge { pts: e.pts[i..j].to_vec(), vflags: e.vflags[i..j].to_vec(), trim: [if i == 0 { e.trim[0] } else { 0.0 }, if j == on.len() { e.trim[1] } else { 0.0 }], ..e.clone() });
+                    }
+                    i = j + 1;
+                }
+                continue;
+            }
+            let clear = e.width * 0.5 + 2.95;
+            if e.k < 10 {
+                for p in e.pts.iter_mut().filter(|p| !p[1].is_nan()) {
+                    if let Some((v, y)) = near(p, clear) {
+                        let l = len(v);
+                        if (y - p[1]).abs() < 2.0 && l > 0.3 {
+                            let k = (clear - l) / l;
+                            p[0] += v[0] * k;
+                            p[2] += v[1] * k;
+                        }
+                    }
+                }
+            }
+            out.push(e);
+        }
+        out
     }
     pub fn tile(&self, tx: i32, tz: i32) -> Option<TileData> {
         let m = &self.meta;
@@ -428,7 +472,7 @@ impl World {
         self.dress(tx, tz, &mut buildings);
         buildings.retain(|b| b.height > 0.0);
         let ne = r.u32();
-        let edges = (0..ne)
+        let edges: Vec<Edge> = (0..ne)
             .map(|_| {
                 let (k, lanes, flags, w, name, a, b, t0, t1, n) = (r.u8(), r.u8(), r.u8(), r.u16(), r.u16(), r.u32(), r.u32(), r.u8(), r.u8(), r.u16() as usize);
                 let pts = (0..n)
@@ -441,6 +485,7 @@ impl World {
                 Edge { k, lanes, flags, width: w as f32 / 32.0, name, a, b, trim: [t0 as f32 / 4.0, t1 as f32 / 4.0], pts, vflags }
             })
             .collect();
+        let edges = self.beside_rails([tx as f32 * TILE, tz as f32 * TILE], edges);
         let ns = r.u16();
         let sidewalks = (0..ns).map(|_| r.poly()).collect();
         let nw = r.u16();

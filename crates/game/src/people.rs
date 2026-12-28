@@ -441,6 +441,27 @@ pub fn sit_down(p: &People, who: usize, time: f32) -> [Affine3A; N] {
     }
     g
 }
+/// 열차 긴 의자에 앉은 자세. 손은 무릎이나 전화기에
+pub fn bench(p: &People, who: usize, time: f32, seat: f32, phone: bool) -> [Affine3A; N] {
+    let s = [0.0f32, 0.31, 0.57, 0.83][who % 4];
+    let mut g = drive_pose(p, who, 0.02, Vec3::new(0.0, seat + 0.10, 0.04), 0.02 + 0.05 * s, if phone {
+        let up = 0.44 + 0.012 * (time * 0.7).sin();
+        [-1.0f32, 1.0].map(|k| Hold(Vec3::new(0.038 * k, seat + up, -0.27), Vec3::new(-0.15 * k, 1.0, 0.25), Vec3::new(-k, 0.0, 0.35)))
+    } else {
+        [-1.0f32, 1.0].map(|k| Hold(Vec3::new(0.10 * k, seat + 0.215, -0.26), Vec3::new(-k, 0.0, -0.45), Vec3::new(0.0, -1.0, 0.0)))
+    }, [Vec3::new(-0.10 - 0.04 * s, 0.09, -0.50), Vec3::new(0.10 + 0.03 * s, 0.09, -0.48 - 0.05 * s)]);
+    let nod = if phone { 0.42 } else { 0.10 + 0.05 * (time * 0.31).sin() };
+    for b in [bone::NECK, bone::HEAD] {
+        let (_, q, t) = g[b].to_scale_rotation_translation();
+        g[b] = Affine3A::from_rotation_translation(Quat::from_rotation_x(-nod * if b == bone::HEAD { 1.0 } else { 0.5 }) * q, t);
+    }
+    g
+}
+/// 손잡이를 잡은 오른팔
+pub fn strap(p: &People, g: &mut [Affine3A; N], time: f32) {
+    let sway = 0.02 * (time * 1.1).sin();
+    p.reach(g, bone::R_ARM, Vec3::new(0.20 + sway, 1.70, -0.20), Vec3::new(0.7, -0.6, -0.2), None);
+}
 /// 운전석: 골반을 seat에 두고 lean만큼 기댄 뒤 손과 발을 댄다.
 /// 쥘 자리: 테의 한가운데, 엄지가 갈 방향, 손바닥이 볼 방향
 #[derive(Clone, Copy)]
