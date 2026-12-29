@@ -31,8 +31,23 @@ fn room(p: vec2<f32>, size: vec2<f32>, d: vec3<f32>, depth: f32, r: vec2<f32>, o
             let g = fract(vec2(h.x, h.z) / vec2(1.6, 1.8));
             let on = select(0.0, 1.0, abs(g.x - 0.5) < 0.38 && abs(g.y - 0.5) < 0.10);
             o.col = vec3(0.82); o.light += select(0.0, 2.6, office) * on;
-        } else { o.col = vec3(0.34, 0.24, 0.16); }
-    } else { o.col = wallc; }
+        } else {
+            // 방바닥: 마루널이나 카펫 위에 놓인 책상·탁자와 깔개. 위에서 내려다보면 민무늬 판이 아니라 살림이 보인다
+            let p2 = h.xz; let id = vec2(floor(p2.x / 0.13), floor(p2.y / 1.1 + fract(floor(p2.x / 0.13) * 0.37)));
+            var c = select(mix(vec3(0.40, 0.29, 0.18), vec3(0.27, 0.185, 0.12), r.y) * (0.84 + 0.30 * hash1(id)), mix(vec3(0.21, 0.22, 0.24), vec3(0.33, 0.32, 0.29), r.x) * (0.94 + 0.10 * vnoise(p2 * 5.0)), office);
+            let pitch = select(vec2(2.9, 2.6), vec2(1.9, 1.7), office); let g = p2 / pitch + r * 3.0; let k = hash2(floor(g) + r * 57.0); let b = (fract(g) - 0.5) * pitch; let half_ = select(mix(vec2(0.45, 0.35), vec2(0.95, 0.60), k), vec2(0.70, 0.36), office);
+            let e = abs(b - (k - 0.5) * 0.35) - half_; let sd = max(e.x, e.y); let there = step(k.x, 0.74);
+            c *= mix(1.0, mix(0.45, 1.0, smoothstep(0.0, 0.38, sd)), there);
+            let top_ = mix(mix(vec3(0.52, 0.49, 0.43), vec3(0.23, 0.145, 0.09), step(0.45, k.y)), vec3(0.17, 0.20, 0.25), step(0.80, k.y)); let clutter = step(0.72, hash1(floor(b * 5.0) + floor(g) * 3.0));
+            c = mix(c, mix(top_, vec3(0.62, 0.61, 0.58), clutter * 0.6), step(sd, 0.0) * there);
+            c *= mix(0.62, 1.0, smoothstep(0.0, 0.55, min(min(h.x, size.x - h.x), depth - h.z))); o.col = c;
+        }
+    } else {
+        // 옆벽: 옷장이나 책장, 액자. 구석은 어둡다
+        let k = hash2(r * 91.0 + step(0.0, d.x)); let a = 0.7 + k.x * 1.4; let tall = select(0.9, 2.05, k.y > 0.45); o.col = wallc * mix(0.70, 1.0, smoothstep(0.0, 0.5, min(depth - h.z, h.y)));
+        if h.z > a && h.z < a + 1.5 && h.y < tall { o.col = mix(vec3(0.44, 0.38, 0.30), vec3(0.25, 0.17, 0.11), k.x) * mix(1.0, 0.72, step(0.93, fract((h.z - a) / 0.5))) * mix(1.0, 0.78, step(0.94, fract(h.y / 0.42))); }
+        else if abs(h.z - a - 2.4) < 0.36 && abs(h.y - 1.55) < 0.26 { o.col = mix(vec3(0.30, 0.34, 0.36), vec3(0.46, 0.36, 0.24), k.y) * (0.8 + 0.5 * vnoise(h.zy * 6.0 + k * 9.0)); }
+    }
     return o;
 }
 
@@ -263,14 +278,18 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             // 옥상 방수 도장: 새것은 초록, 해가 지날수록 잿빛으로 바랜다. 나머지는 콘크리트, 우레탄, 붉은 기와빛 (항공 사진의 비율)
             let ro = select(select(9.0, s2 * 1.6, kind == 7), s2, kind <= 2); let worn = fract(seed * 17.3);
             var c = vec3(0.30, 0.295, 0.28) * (0.62 + 0.75 * seed);
-            if ro < 0.34 { c = mix(vec3(0.085, 0.215, 0.135), vec3(0.205, 0.245, 0.205), sqrt(worn)) * (0.75 + 0.45 * seed); }
+            if ro < 0.34 { c = mix(vec3(0.085, 0.172, 0.115), vec3(0.195, 0.222, 0.192), sqrt(worn)) * (0.75 + 0.45 * seed); }
             else if ro < 0.44 { c = vec3(0.215, 0.115, 0.085) * (0.7 + 0.6 * worn); } else if ro < 0.50 { c = vec3(0.15, 0.20, 0.27) * (0.7 + 0.6 * worn); } else if ro < 0.62 { c = vec3(0.50, 0.50, 0.485) * (0.75 + 0.35 * worn); } else if ro < 0.74 { c = vec3(0.145, 0.15, 0.15) * (0.8 + 0.6 * worn); }
             if kind == 6 { c = pick(vec3(0.16, 0.28, 0.42), vec3(0.46, 0.47, 0.47), vec3(0.42, 0.20, 0.15), vec3(0.24, 0.36, 0.30), s2); c *= 0.85 + 0.25 * band(gp.x / 0.8, 0.0, 0.5, fwidth(gp.x) / 0.8); }
             if kind == 11 { c = vec3(0.70, 0.74, 0.74); }
             if kind == 12 { c = vec3(0.45, 0.47, 0.48); }
             c *= mix(vec3(1.0), tex(7, gp * 0.16), 0.55) * (0.72 + 0.5 * fbm(gp * 0.17 + seed * 40.0));
+            // 사람이 발라 덧칠한 결, 물이 고였다 마른 테, 벗겨져 드러난 콘크리트
+            let near_ = 1.0 - smoothstep(60.0, 180.0, length(vin.world_position.xyz - view.world_position)); var rr = 0.86;
+            if kind != 6 && kind != 11 && kind != 12 { let pd = fbm(gp * 0.33 + seed * 17.0); let pool = smoothstep(0.52, 0.60, pd); let ringed = smoothstep(0.50, 0.545, pd) * (1.0 - smoothstep(0.545, 0.60, pd)); c *= 0.84 * (1.0 - 0.20 * pool) * (1.0 - 0.22 * ringed * near_);
+                let lap = vnoise(vec2(gp.x * 0.35 + seed * 9.0, floor(gp.y / 0.9 + seed * 5.0) * 7.3)); c *= 1.0 + 0.16 * (lap - 0.5) * near_; let peel = smoothstep(0.70, 0.78, fbm(gp * 1.7 + seed * 61.0) * 0.8 + 0.2 * fbm(gp * 7.0) + 0.05 * worn) * smoothstep(0.45, 0.8, worn); if ro < 0.50 { c = mix(c, vec3(0.235, 0.230, 0.215) * 0.9, peel * 0.55); } rr = mix(0.80, 0.62, pool); }
             let b = bump(7, gp * 0.16);
-            s = surf(c, 0.86, ground_normal(N, b.xy, 0.4));
+            s = surf(c, rr, ground_normal(N, b.xy, 0.4));
         }
         s.glow = s.base * street_glow(w, 9.0) * 0.4;
         return shade(vin, front, weather(s, w, gp, N.y, 0.35, N));
@@ -429,6 +448,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if kind == 11 { wall = vec3(0.62, 0.66, 0.66) * (0.9 + 0.2 * band(u, 0.0, 0.06, fu)); }
     if mode == 1 && v > hi.y && shop { wall = mix(vec3(0.055, 0.056, 0.06), wall * 0.6, step(0.6, hash1(cell + seed))); wrough = 0.5; }
 
+    wall = pale(wall, select(select(0.42, 0.58, plain || id == 0), 0.20, brick));
     s.base = wall; s.n = wn; s.rough = wrough; s.metal = wmetal; s.refl = 0.45; s.occ = 1.0 - 0.32 * exp(-max(v, 0.0) * 1.3);
     // 옆면: 안으로 갈수록 어둡다
     if side * open > 0.0 {
@@ -474,10 +494,16 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if plain && (kind == 0 || (kind == 5 && HH < 45.0)) && mode == 0 {
         let ft = hash2(vec2(cell.y * 7.7 + 3.0, seed * 133.0 + s2 * 17.0)); let qy = clamp((q.y - lo.y) / max(hi.y - lo.y, 0.1), 0.0, 1.0); let hc = fract(ft.y * 5.31); let many = select(1.0, 0.55, kind == 5);
         let hue = select(pick(vec3(0.40, 0.020, 0.025), vec3(0.020, 0.090, 0.380), vec3(0.62, 0.38, 0.020), vec3(0.020, 0.210, 0.090), hc * 2.0), pick(vec3(0.62, 0.170, 0.020), vec3(0.030, 0.270, 0.420), vec3(0.42, 0.030, 0.170), vec3(0.62, 0.62, 0.60), hc * 2.0 - 1.0), hc > 0.5);
-        if ft.x < 0.07 * many { film = mix(step(qy, 0.22 + 0.20 * ft.y), 0.25, far); ftone = faded(hue, 0.82); }
-        else if ft.x < 0.10 * many { film = mix(step(0.45, hash1(cc * 2.7)), 0.55, far); ftone = faded(mix(hue, vec3(0.60), 0.18), 0.78) * (0.75 + 0.35 * step(0.5, fract(qy * 2.0 + 0.24))); }
+        if ft.x < 0.07 * many { // 창 아래쪽에 붙인 색 띠: 바랜 빛깔에 흰 글자가 줄지어 있다
+            let top_ = 0.18 + 0.14 * ft.y; let ink = step(0.42, vnoise(vec2(q.x * 7.0 + cc.x * 13.0, floor(ft.y * 40.0)))) * band(qy / top_, 0.30, 0.72, fv / max((hi.y - lo.y) * top_, 0.05)) * step(abs(fract(q.x / 0.30) - 0.5), 0.40);
+            film = mix(step(qy, top_) * 0.86, 0.16, far); ftone = mix(faded(hue, 0.58) * (0.80 + 0.30 * vnoise(q * vec2(1.1, 3.0) + cc)), vec3(0.58, 0.57, 0.53), ink * 0.85 * (1.0 - far)); }
+        else if ft.x < 0.10 * many { film = mix(step(0.62, hash1(cc * 2.7)) * 0.72, 0.18, far); ftone = faded(mix(hue, vec3(0.42), 0.45), 0.42) * (0.78 + 0.20 * step(0.5, fract(qy * 2.0 + 0.24)) + 0.14 * vnoise(q * 1.7 + cc)); }
         else if ft.x < 0.40 * many { film = mix(step(0.10 + 0.75 * hash1(cc * 5.3), qy), 0.5, far); ftone = mix(vec3(0.66, 0.64, 0.58), vec3(0.52, 0.56, 0.60), step(0.6, hc)) * (0.90 + 0.10 * sin(q.y * 130.0) * (1.0 - far)); }
-        else if ft.x < 0.60 * many { let hp = hash2(cc * 3.9 + 2.0); let bl = step(0.45 + 0.2 * hp.y, qy); film = mix(step(0.70, hp.x), 0.3, far); let c1 = pick(vec3(0.62, 0.44, 0.020), vec3(0.44, 0.022, 0.030), vec3(0.025, 0.120, 0.420), vec3(0.64, 0.63, 0.60), hp.y); let c2 = pick(vec3(0.05), vec3(0.64, 0.62, 0.58), vec3(0.62, 0.150, 0.020), vec3(0.020, 0.200, 0.110), fract(hp.x * 9.1)); ftone = faded(mix(mix(c1, c2, bl), (c1 + c2) * 0.5, far), 0.82); }
+        else if ft.x < 0.60 * many { // 창에 붙인 포스터: 유리 한 장보다 작은 종이가 비뚤게, 바랜 색과 글자 줄이 있다
+            let hp = hash2(cc * 3.9 + 2.0); let wd = max(hi.x - lo.x, 0.2); let ht = max(hi.y - lo.y, 0.2); let sz = vec2(min(0.62 + 0.30 * hp.y, wd * 0.8), min(0.86 + 0.42 * hp.x, ht * 0.86)); var pq = vec2(q.x - lo.x - (wd - sz.x) * hp.x, q.y - lo.y - (ht - sz.y) * (0.25 + 0.5 * hp.y)); pq += vec2(-pq.y, pq.x) * (hp.y - 0.5) * 0.05; let pu = pq / sz;
+            let on_ = step(0.70, hp.x) * stripe(pu.x, 0.0, 1.0, fu / sz.x) * stripe(pu.y, 0.0, 1.0, fv / sz.y); film = mix(on_, 0.06, far);
+            let c1 = pick(vec3(0.46, 0.34, 0.060), vec3(0.32, 0.050, 0.050), vec3(0.060, 0.130, 0.300), vec3(0.56, 0.55, 0.51), hp.y); let c2 = pick(vec3(0.10), vec3(0.56, 0.54, 0.50), vec3(0.44, 0.160, 0.060), vec3(0.060, 0.170, 0.105), fract(hp.x * 9.1));
+            let line_ = step(0.34, vnoise(vec2(pu.x * 17.0, floor(pu.y * 9.0) * 5.1) + cc)) * band(pu.y * 9.0, 0.30, 0.72, fv / sz.y * 9.0) * step(0.12, pu.x) * step(pu.x, 0.88); ftone = faded(mix(mix(c1, c2, smoothstep(0.44, 0.47, pu.y + 0.10 * sin(pu.x * 5.0 + hp.x * 40.0))), vec3(0.60, 0.59, 0.55), line_ * 0.7 * step(pu.y, 0.42)), 0.58) * (0.86 + 0.2 * vnoise(q * 2.1 + cc)); }
         film *= 1.0 - sp;
     }
     // 진짜 방이 놓인 칸: 24 m 안에서는 그린 방 대신 유리 너머가 비친다

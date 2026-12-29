@@ -589,7 +589,7 @@ pub fn fixed(c: &Ctx, m: &mut PropMesh) {
             }
         }
     }
-    for p in c.t.points.iter().filter(|p| p.t == 3) {
+    for p in &c.zebras {
         zebra(c, m, p);
     }
     for (i, e) in c.t.edges.iter().enumerate() {
@@ -597,6 +597,26 @@ pub fn fixed(c: &Ctx, m: &mut PropMesh) {
             boards(c, m, i, e);
         }
     }
+}
+/// 타일 안의 건널목 전부: 지도에 적힌 것과, 신호 교차로로 들어가는 길 끝의 것 (road.wesl이 trim에서 1.8~6.0 m에 그린다)
+pub fn zebras(w: &World, t: &TileData) -> Vec<Point> {
+    let mut v: Vec<Point> = t.points.iter().filter(|p| p.t == 3).cloned().collect();
+    for e in t.edges.iter().filter(|e| (1..=5).contains(&e.k) && !e.tunnel() && !e.bridge()) {
+        for q in 0..2 {
+            if !e.signal(q) || e.oneway() && q == 0 { continue }
+            let rb = crate::roads::ribbon(w, t.origin(), e, 6.0);
+            if rb.len() < 2 { continue }
+            let total = rb[rb.len() - 1].s;
+            let s = if q == 0 { e.trim[0] + 3.9 } else { total - e.trim[1] - 3.9 };
+            if s < 0.5 || s > total - 0.5 { continue }
+            let i = rb.partition_point(|r| r.s < s).clamp(1, rb.len() - 1);
+            let (a, b) = (rb[i - 1], rb[i]);
+            let k = (s - a.s) / (b.s - a.s).max(1e-3);
+            let (p, d) = (add(a.p, mul(sub(b.p, a.p), k)), norm(sub(b.p, a.p)));
+            v.push(Point { t: 3, x: p[0], z: p[1], ang: d[1].atan2(d[0]), par: ((a.half + (b.half - a.half) * k) * 2.0).round() as u8 });
+        }
+    }
+    v
 }
 /// 건널목 양 끝: 볼라드와 노란 점자블록, 큰길에는 그늘막.
 fn zebra(c: &Ctx, m: &mut PropMesh, p: &Point) {
@@ -676,7 +696,7 @@ fn boards(c: &Ctx, m: &mut PropMesh, me: usize, e: &Edge) {
         let s = if end == 1 { total - e.trim[1] - 42.0 } else { e.trim[0] + 42.0 };
         let i = rb.partition_point(|r| r.s < s).clamp(1, rb.len() - 1);
         let (a, b) = (rb[i - 1], rb[i]);
-        if (a.vf | b.vf) & 2 != 0 || !a.on_ground || !b.on_ground {
+        if crate::roads::bored(&a, &b) || !a.on_ground || !b.on_ground {
             continue;
         }
         let u = ((s - a.s) / (b.s - a.s).max(1e-3)).clamp(0.0, 1.0);
@@ -743,7 +763,7 @@ pub fn signal_post(c: &Ctx, m: &mut PropMesh, e: &Edge, end: usize, q: V2, d: V2
             if *i < 4 {
                 disc(&mut m.glow, k, r, 0.135, [0.25 + 0.25 * *i as f32, ph, ax, 1.0]);
             } else {
-                disc(&mut m.solid, k, r, 0.135, [0.012, 0.03, 0.02, 0.5]);
+                disc(&mut m.glow, k, r, 0.135, [0.75, ph, ax, 0.75]);
             }
         }
     }

@@ -50,11 +50,13 @@ H = [
  ("흥화문", (3987, -4887), 145, (3, 2), 1, "woo", "door", 3, 5.6, dict(over=2.6, sign="興化門")),
  # 절
  ("대웅전", (5067, -5374), 180, (7, 4), 1, "pal", "lattice", 3, 7.2, dict(id="조계사 대웅전", over=3.0, rise=8.8, deck=[[21.5, -14, 15.5, 1.3]], sign="大雄殿")),
+ ("보신각", (5228, -4917), 307, (5, 4), 1, "pal", "tower", 2, 4.6, dict(over=2.3, rise=6.2, sign="普信閣")),
  ("봉은사 대웅전", (11741, 1095), 152, (5, 4), 1, "pal", "lattice", 3, 6.6, dict(over=3.0, deck=[[14, -12, 14, 1.6]], sign="大雄殿")),
  ("봉은사 법왕루", (11768, 1143), 152, (13, 5), 1, "pal", "lattice", 2, 6.0, dict(over=2.2, sign="法王樓")),
  ("봉은사 진여문", (11800, 1230), 166, (3, 3), 1, "pal", "door", 2, 5.6, dict(over=2.6, sign="眞如門")),
 ]
-a, g = load("building", "names.primary is not null", KO); nm = np.array([n or "" for n in a["nm"]], object); g = np.array(g, object)
+# 보신각은 지도에 이름이 없어 자리와 넓이로 찾는다
+a, g = load("building", "names.primary is not null or (bbox.xmin > 126.98345 and bbox.xmax < 126.98398 and bbox.ymin > 37.56962 and bbox.ymax < 37.57003)", KO); nm = np.array([n or "" for n in a["nm"]], object); g = np.array(g, object); nm[[n == "" and abs(q.area-492) < 12 for n, q in zip(nm, g)]] = "보신각"
 import zlib
 m = json.load(open("/home/user/seoul-open-world/assets/world/world.json")); T = np.cumsum(np.frombuffer(zlib.decompress(open("/home/user/seoul-open-world/assets/world/terrain.bin", "rb").read()), "<i2").reshape(-1, m["nx"]).astype(float), 1)/32
 def land(x, z):

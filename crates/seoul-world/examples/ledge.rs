@@ -14,10 +14,10 @@ fn main() {
         let m = seoul_world::roads::build(&w, &t, 0).road;
         let mut cell: std::collections::HashMap<(i32, i32), Vec<u32>> = Default::default();
         let at = |i: usize| [0, 1, 2].map(|j| m.pos[m.idx[i * 3 + j] as usize]);
-        // 모퉁이를 메운 면은 급에 100을 더해 적는다
-        let kind = |i: usize| { let c = m.col[m.idx[i * 3] as usize]; (c[0] * 16.0).round() as u8 + if (c[2] * 32.0 - 1.0).abs() < 1e-3 && c[1] == 0.0 { 100 } else { 0 } };
+        // 모퉁이를 메운 면은 급에 100을, 노면 밖으로 내민 갓길 띠는 150을 더해 적는다. 띠는 다른 노면 밑에 깔리는 것이 맞으니 솟았을 때만 센다
+        let kind = |i: usize| { let c = m.col[m.idx[i * 3] as usize]; (c[0] * 16.0).round() as u8 + if (c[2] * 32.0 - 1.0).abs() < 1e-3 && c[1] == 0.0 { 100 } else { 0 } + if m.uv1[m.idx[i * 3] as usize][0] < -8.0 && m.uv[m.idx[i * 3] as usize][1] > 0.0 && c[0] * 16.0 < 7.5 && (0..3).all(|j| m.uv1[m.idx[i * 3 + j] as usize][0] < -8.0) && m.uv[m.idx[i * 3] as usize][1] + m.uv[m.idx[i * 3 + 1] as usize][1] > 0.0 { 150 } else { 0 } };
         for i in 0..m.idx.len() / 3 {
-            if kind(i) % 100 > 7 { continue }
+            if kind(i) % 50 > 7 { continue }
             let q = at(i);
             let n = cross(sub([q[1][0], q[1][2]], [q[0][0], q[0][2]]), sub([q[2][0], q[2][2]], [q[0][0], q[0][2]]));
             if n.abs() < 1e-3 { continue }
@@ -41,7 +41,7 @@ fn main() {
                 if hit.is_empty() { continue }
                 all += 1;
                 // 가장 큰 길의 노면 위로 다른 노면이 얼마나 솟았나 (1.2 m 넘으면 위로 지나는 길이다)
-                let Some(big) = hit.iter().min_by_key(|h| (h.1 % 100, h.1)).copied() else { continue };
+                let Some(big) = hit.iter().filter(|h| h.1 < 150).min_by_key(|h| (h.1 % 100, h.1)).copied() else { continue };
                 let low = hit.iter().filter(|h| h.1 == big.1 && (h.0 - big.0).abs() < 1.2).map(|h| h.0).fold(f32::MAX, f32::min);
                 let Some(top) = hit.iter().filter(|h| h.0 - low < 1.2).max_by(|a, b| a.0.total_cmp(&b.0)) else { continue };
                 let up = top.0 - low;

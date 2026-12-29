@@ -121,7 +121,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if slab > 0.0 && plaza < 0.99 {
         var o = flag; o.c *= vec3(0.86, 0.85, 0.82);
         if kind_ > 0.66 { o = pave(gp, vec2(0.22, 0.11)); o.c *= vec3(0.92, 0.72, 0.61) * 0.84; }
-        else if kind_ < 0.34 { let pc = tex(5, gp * 0.35); let fine_ = vnoise(gp * 55.0) * (1.0 - smoothstep(0.01, 0.05, fwidth(gp.x) + fwidth(gp.y))); o.c = vec3(0.196, 0.189, 0.176) * mix(vec3(1.0), pc, 0.6) * (0.90 + 0.30 * fine_) * (0.78 + 0.42 * fbm(gp * 0.11)); o.n = bump(5, gp * 0.35).xy * 0.5; o.rough = 0.94; }
+        else if kind_ < 0.34 { let pc = tex(5, gp * 0.35); let fine_ = vnoise(gp * 55.0) * (1.0 - smoothstep(0.01, 0.05, fwidth(gp.x) + fwidth(gp.y))); let cut_ = min(abs(fract(gp.x / 1.8) - 0.5), abs(fract(gp.y / 1.8) - 0.5)); let seam_ = (1.0 - smoothstep(0.004, 0.008 + fwidth(gp.x) + fwidth(gp.y), cut_)) * (1.0 - smoothstep(0.05, 0.25, fwidth(gp.x) + fwidth(gp.y))); o.c = vec3(0.172, 0.167, 0.157) * mix(vec3(1.0), pc, 0.28) * (0.92 + 0.20 * fine_) * (0.90 + 0.18 * fbm(gp * 0.11)) * (1.0 - 0.38 * seam_) * (0.95 + 0.10 * hash1(floor(gp / 1.8 + 0.5))); o.n = bump(5, gp * 0.35).xy * 0.5; o.rough = 0.94; }
         o.c = mix(o.c, flag.c, plaza); flag.c = o.c; flag.n = o.n; flag.rough = o.rough;
     }
     let dx = dpdx(gp) * scale; let dy = dpdy(gp) * scale;
@@ -129,7 +129,9 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 풀 사진의 얼룩덜룩한 색은 누르고 결만 쓴다
     t = mix(t, vec3(dot(t, vec3(0.333))), 0.70 * green); t2 = mix(t2, vec3(dot(t2, vec3(0.333))), 0.85 * green);
     c *= mix(vec3(1.0), t, 0.35 + 0.4 * near) * mix(vec3(1.0), t2, 0.5);
-    c *= 0.72 + 0.56 * fbm(gp * 0.021); c = mix(c, c * vec3(1.10, 1.01, 0.80), green * smoothstep(0.45, 0.75, fbm(gp * 0.06 + 9.0)) * 0.7);
+    c *= 0.72 + 0.56 * fbm(gp * 0.021); c = mix(c, c * vec3(1.10, 1.01, 0.80), green * smoothstep(0.45, 0.75, fbm(gp * 0.06 + 9.0)) * mix(0.7, 0.25, clamp(w.season - 2.0, 0.0, 1.0)));
+    // 발밑의 잔디는 잎 하나하나가 드러난다
+    let leafy = clamp(green * 1.5 - 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.010, 0.045, length(fwidth(gp)))); c *= mix(1.0, 0.58 + 0.84 * mix(vnoise(gp * vec2(62.0, 31.0)), vnoise(gp.yx * vec2(97.0, 48.0) + 7.0), 0.5), leafy);
     var yn = vec2(0.0); if yard > 0.02 && w.town > 0.0 && ext.w < 0.5 && dist < 520.0 { let y = lot(gp); let k = yard * y.k * w.town * (1.0 - smoothstep(380.0, 520.0, dist)); c = mix(c, y.c, k); rough = mix(rough, y.rough, k); yn = y.n * k; yard = k; } else { yard = 0.0; }
     c = mix(c, flag.c * mix(1.0, 1.10, plaza), slab); rough = mix(rough, 0.98, slab);
     c = mix(c, vec3(0.31, 0.305, 0.29) * (0.80 + 0.3 * hash1(floor(gp / 1.0))), edge);
@@ -140,6 +142,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let fine = sqrt(length(dpdx(gp)) * length(dpdy(gp))) * 1.3; let q = canopy(gp, w, fine); let e = max(2.5, fine); c = mix(c, q.rgb * select(vec3(1.0), vec3(1.95, 1.90, 1.60), ext.w > 0.5), wood); // 먼 숲은 나무를 세운 가까운 숲과 밝기를 맞춘다
         let g = (vec2(canopy(gp + vec2(e, 0.0), w, fine).w, canopy(gp + vec2(0.0, e), w, fine).w) - q.w) / e; GN = normalize(GN - vec3(g.x, 0.0, g.y) * 9.0 * wood);
     }
+    c = pale(c, 0.55 * slab);
     var s = surf(c, clamp(mix(rough * (0.6 + 0.5 * b.z), flag.rough, slab), 0.3, 1.0), GN);
     s.refl = 0.35;
     let town = (1.0 - clamp(green, 0.0, 1.0)) * (1.0 - smoothstep(0.025, 0.10, 1.0 - N.y));

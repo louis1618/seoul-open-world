@@ -407,6 +407,8 @@ fn ground_mesh(w: &World, t: &seoul_world::data::TileData, tx: i32, tz: i32, n: 
             m.idx.extend([a, a + k, a + 1, a + 1, a + k, a + k + 1]);
         }
     }
+    // 지하차도의 트인 자리는 땅을 도려내고 옹벽을 세운다 (roads.rs의 pit)
+    if n >= 32 { for q in w.pits(t, if n > 32 { 9 } else { 3 }) { m.cut4(q) } }
     let skirt = 3.0 + s * 0.35;
     let mut edge = |ids: Vec<u32>| {
         let b = m.pos.len() as u32;
@@ -500,6 +502,8 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         b.carve(t.origin(), &mut ground);
         seoul_world::brook::soil(w, &t, &mut ground);
     }
+    let mut c = if lod < 3 { city::build(w, &t, lod == 0) } else { default() };
+    if lod == 0 { for q in city::dug(w, t.origin(), &c.shops) { ground.cut4(q) } }
     let ground = to_mesh(ground);
     let mut b = Built { shops: None, items: vec![], cars: vec![], ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, mono: None, leaf: None, wire: None, glow: None, beacon: None, beams: None, cover: None, inst: vec![], wild: vec![], lamps: vec![], shine: None, slab: None, tile: None, collider: None, edges: vec![] };
     if lod == 3 {
@@ -509,7 +513,6 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         b.beacon = to_mesh(crate::beacon::tile(w, &t, lod, &[]));
         return b;
     }
-    let mut c = city::build(w, &t, lod == 0);
     let r = roads::build(w, &t, lod);
     let p = if lod < 2 { props::build(w, &t, lod == 0) } else { default() };
     if lod == 0 {
@@ -521,7 +524,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
     b.items = c.items;
     b.shops = (!c.shops.is_empty()).then_some((c.bays, c.shops));
     b.walls = to_mesh(c.walls);
-    b.road = to_mesh(r.road);
+    b.road = road_mesh(r.road);
     b.water = to_mesh(r.water);
     if lod < 2 {
         b.solid = to_mesh(p.solid);
@@ -929,6 +932,14 @@ fn far_ground(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, mut meshes
 fn footing(c: &[u8]) -> Vec<u8> {
     let n = 256usize;
     let mut out = c.to_vec();
+    // 나란한 두 길 사이의 한 칸짜리 틈은 길과 같은 포장으로 잇는다. 두면 칸이 걸리는 데만 동그란 얼룩이 줄지어 남는다
+    for j in 1..n - 1 {
+        for i in 1..n - 1 {
+            let k = j * n + i;
+            let on = |d: usize| c[k - d] & c[k + d] & 32 != 0;
+            if c[k] & (128 | 32) == 0 && c[k] & 31 != 16 && (on(1) || on(n) || on(n + 1) || on(n - 1)) { out[k] = c[k] & 96 | 32 }
+        }
+    }
     for _ in 0..2 {
         let old = out.clone();
         for (k, v) in out.iter_mut().enumerate().filter(|(_, v)| **v & 128 != 0) {

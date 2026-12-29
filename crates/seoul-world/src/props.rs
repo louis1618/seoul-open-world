@@ -82,15 +82,29 @@ thread_local! {
 const GREY: [f32; 4] = [0.42, 0.44, 0.45, 0.6];
 
 /// 신호 주기(초)와 교차로별 시작 시각. 교통 계산과 화면이 함께 쓴다.
-pub const CYCLE: f32 = 64.0;
+/// 한 방향의 차례 52초: 직진 30, 노랑 3, 모두 빨강 2, 좌회전 화살표 12, 노랑 2, 모두 빨강 3. 이어서 다른 방향.
+/// glow.wesl의 신호등 불빛도 같은 숫자를 쓴다.
+pub const CYCLE: f32 = 104.0;
 pub fn signal_phase(node: u32) -> f32 {
     // 위쪽 자리가 교차로 묶음 번호다: 한 교차로의 여러 점은 같은 신호로 움직인다
     ((node >> 6).wrapping_mul(2_654_435_761) >> 24) as f32 / 256.0
 }
 /// 0 빨강 1 노랑 2 초록
 pub fn signal_state(node: u32, axis: u32, time: f64) -> u8 {
-    let t = (time as f32 / CYCLE + signal_phase(node) + 0.5 * axis as f32).rem_euclid(1.0) * CYCLE;
-    if t < 26.0 { 2 } else if t < 29.5 { 1 } else { 0 }
+    let t = signal_time(node, axis, time);
+    if t < 30.0 { 2 } else if t < 33.0 { 1 } else { 0 }
+}
+/// 이 방향의 차례가 시작된 뒤 흐른 시간 (초)
+pub fn signal_time(node: u32, axis: u32, time: f64) -> f32 {
+    ((time / CYCLE as f64) as f32 + signal_phase(node) + 0.5 * axis as f32).rem_euclid(1.0) * CYCLE
+}
+/// 좌회전 화살표가 켜졌는지
+pub fn signal_left(node: u32, axis: u32, time: f64) -> bool {
+    (35.0..47.0).contains(&signal_time(node, axis, time))
+}
+/// 첫 차로가 좌회전만 하는 길인지: 이런 길은 화살표가 켜질 때만 좌회전한다 (road.wesl의 노면 화살표와 같은 차로)
+pub fn left_only(k: u8, lanes_dir: u32, bus: bool) -> bool {
+    k <= 4 && lanes_dir >= 3 + bus as u32
 }
 
 pub struct Ctx<'a> {
@@ -101,6 +115,8 @@ pub struct Ctx<'a> {
     busy: std::cell::RefCell<std::collections::HashMap<(i32, i32), Vec<(V2, f32)>>>,
     /// 땅 위 차도의 토막 (16 m 칸마다 시작, 끝, 반폭)
     pub lanes: Lanes,
+    /// 타일 안의 건널목 (street::zebras)
+    pub zebras: Vec<Point>,
 }
 /// 차도가 차지한 자리. 물건이 차도로 나오지 않게 재는 데 쓴다.
 #[derive(Default)]
@@ -122,14 +138,15 @@ impl Lanes {
         for e in t.edges.iter().filter(|e| e.k <= 7 && !e.low()) {
             for i in 1..e.pts.len() {
                 let (p, q) = (e.pts[i - 1], e.pts[i]);
-                let deep = e.vflags[i - 1] & e.vflags[i] & 2 != 0;
+                let pit = e.vflags[i - 1] & crate::roads::OPEN != 0;
+                let deep = e.vflags[i - 1] & e.vflags[i] & 2 != 0 && !pit;
                 let h = e.wide[i - 1].max(e.wide[i]) * 0.5;
                 // 긴 구간은 나누어 본다: 굴 어귀에서는 덮인 땅이 얇아 노면이 곧 땅이다
                 let n = (len([q[0] - p[0], q[2] - p[2]]) / 12.0).ceil().max(1.0) as i32;
                 for k in 0..n {
                     let at = |t: f32| [lerp(p[0], q[0], t), lerp(p[2], q[2], t)];
                     let (a, b, y) = (at(k as f32 / n as f32), at((k + 1) as f32 / n as f32), lerp(p[1], q[1], (k as f32 + 0.5) / n as f32));
-                    if (!deep || y > w.height(o[0] + (a[0] + b[0]) * 0.5, o[1] + (a[1] + b[1]) * 0.5) - 2.6) && low(a, b, y) { put(a, b, h) }
+                    if (!deep || y > w.height(o[0] + (a[0] + b[0]) * 0.5, o[1] + (a[1] + b[1]) * 0.5) - 2.6) && (pit || low(a, b, y)) { put(a, b, if pit { h + 0.5 } else { h }) }
                 }
             }
         }
@@ -183,7 +200,7 @@ impl Lanes {
 
 impl<'a> Ctx<'a> {
     pub fn new(w: &'a World, t: &'a TileData, roads: bool) -> Self {
-        Self { w, t, o: t.origin(), busy: Default::default(), lanes: if roads { Lanes::new(w, t) } else { Lanes::default() } }
+        Self { w, t, o: t.origin(), busy: Default::default(), lanes: if roads { Lanes::new(w, t) } else { Lanes::default() }, zebras: if roads { crate::street::zebras(w, t) } else { vec![] } }
     }
     /// 이 점이 어떤 차도 가장자리에서 얼마나 바깥인지(m). 차도 안이면 음수, 2 m 넘게 떨어지면 2.
     pub fn kerb(&self, p: V2) -> f32 {
@@ -234,6 +251,13 @@ impl<'a> Ctx<'a> {
     }
     pub fn cover(&self, p: V2) -> u8 {
         if self.inside(p) { self.t.cover_at(p[0], p[1]) } else { 255 }
+    }
+    /// 건널목의 줄이 보도와 만나는 자리인지: 나무나 가로등이 사람 길을 막지 않게 비워 둔다
+    pub fn on_zebra(&self, p: V2) -> bool {
+        self.zebras.iter().any(|z| {
+            let (v, d) = (sub(p, [z.x, z.z]), [z.ang.cos(), z.ang.sin()]);
+            dot(v, d).abs() < 3.1 && dot(v, right(d)).abs() < z.par as f32 * 0.5 + 4.5
+        })
     }
     pub fn free(&self, p: V2, r: f32) -> bool {
         let b = self.busy.borrow();
@@ -306,7 +330,7 @@ pub fn build(w: &World, t: &TileData, detail: bool) -> PropMesh {
             if name == "walksig" { return true }
             if (i.at[1] - c.y(p)).abs() > 0.8 && c.on_deck(p, i.at[1], 0.0) { return false }
             if (i.at[1] - c.y(p)).abs() > 2.0 { return true }
-            c.kerb(p) > if name.starts_with("moto") { -0.35 } else { 0.0 }
+            c.kerb(p) > if name.starts_with("moto") { -0.35 } else if name.starts_with("lamp") { 0.28 } else { 0.0 }
         });
     }
     m
@@ -432,6 +456,7 @@ pub fn tree(c: &Ctx, m: &mut PropMesh, p: V2, h: f32, kind: u8, rng: &mut Rng, d
 }
 
 fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
+    let mut lit: Vec<V2> = vec![];
     for e in c.t.edges.iter().filter(|e| !e.low()) {
         if e.k > 7 || e.k == 0 {
             continue;
@@ -445,7 +470,7 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
             let i = rb.partition_point(|r| r.s < s).clamp(1, rb.len() - 1);
             let (a, b) = (rb[i - 1], rb[i]);
             let t = ((s - a.s) / (b.s - a.s).max(1e-3)).clamp(0.0, 1.0);
-            (add(a.p, mul(sub(b.p, a.p), t)), norm(sub(b.p, a.p)), lerp(a.y, b.y, t), a.on_ground && b.on_ground, a.vf | b.vf)
+            (add(a.p, mul(sub(b.p, a.p), t)), norm(sub(b.p, a.p)), lerp(a.y, b.y, t), a.on_ground && b.on_ground, (a.vf | b.vf) & !2 | (crate::roads::bored(&a, &b) as u8) << 1)
         };
         let half = e.width * 0.5;
         let kind = crate::trees::street_kind(c.w.name(e.name));
@@ -466,11 +491,11 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
                         let walk = |q: V2| c.inside(q) && c.cover(q) & 160 == 0 && matches!(c.cover(q) & 31, 6 | 9 | 12);
                         // 넓은 보도와 광장 가에는 안쪽에 한 줄 더 선다
                         let back = at(7.0 + 1.6 * rng.f());
-                        if e.k <= 3 && walk(back) && walk(at(9.6)) && walk(at(5.4)) && rng.chance(0.55) {
+                        if e.k <= 3 && !c.on_zebra(back) && walk(back) && walk(at(9.6)) && walk(at(5.4)) && rng.chance(0.55) {
                             tree(c, m, back, rng.range(7.0, 10.5), 0, rng, detail);
                         }
                         let q = at(1.55);
-                        if c.inside(q) && c.cover(q) & 128 == 0 && walk(at(2.3)) {
+                        if c.inside(q) && c.cover(q) & 128 == 0 && walk(at(2.3)) && !c.on_zebra(q) {
                             tree(c, m, q, match (kind, e.k <= 3) { (2, true) => rng.range(10.5, 14.5), (2, _) => rng.range(8.5, 12.0), (_, true) => rng.range(9.0, 12.5), _ => rng.range(7.0, 10.0) }, kind, rng, detail);
                         }
                     }
@@ -492,7 +517,7 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
                 let mut q = add(p, mul(right(d), side * (half + if ground { 0.7 } else { 0.05 })));
                 // 곁길이나 넓어진 차로 안에는 세우지 않는다
                 if ground {
-                    match c.off_road(q, mul(right(d), side), 0.35) {
+                    match c.off_road(q, mul(right(d), side), 0.6) {
                         Some(k) => q = k,
                         None => {
                             alt = -alt;
@@ -507,8 +532,19 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
                     continue;
                 }
                 let v = c.cover(q);
+                if ground && c.on_zebra(q) {
+                    s += 4.0;
+                    continue;
+                }
+                // 만나는 두 길의 가로등이 한 모퉁이에 나란히 서지 않게 한다
+                if lit.iter().any(|l| len(sub(*l, q)) < 8.0) {
+                    alt = -alt;
+                    s += step * 0.5;
+                    continue;
+                }
                 if c.inside(q) && vf & 2 == 0 && !c.pokes(q, if ground { c.y(q) } else { y }, if e.k <= 3 { 9.7 } else { 7.2 }) && (!ground || (v & (128 | 32) == 0) || half > 5.0 && v & 128 == 0) {
                     c.take(q, 0.8);
+                    lit.push(q);
                     lamp(m, [q[0], if ground { c.y(q) + 0.05 } else { y }, q[1]], mul(right(d), -side), if e.k <= 3 { 9.5 } else { 7.0 });
                     let street = crate::signs::hash(c.w.name(e.name));
                     if ground && (2..=3).contains(&e.k) && e.name != 0 && (street >> 9) % 10 < 7 && c.t.buildings.iter().any(|b| !b.shops.is_empty() && len(sub(b.pts[0], q)) < 60.0) {
@@ -561,7 +597,7 @@ fn along(w: &World, t: &TileData, step: f32, first: f32, pick: impl Fn(&Edge) ->
             let u = ((s - a.s) / (b.s - a.s).max(1e-3)).clamp(0.0, 1.0);
             let (off, up) = side(e, k, lerp(a.half, b.half, u));
             let q = add(add(a.p, mul(sub(b.p, a.p), u)), mul(right(norm(sub(b.p, a.p))), off));
-            if c.inside(q) && (a.vf | b.vf) & 2 == 0 {
+            if c.inside(q) && !crate::roads::bored(&a, &b) {
                 out.push([q[0], lerp(a.y, b.y, u) + up, q[1]]);
             }
             s += step;
@@ -618,7 +654,9 @@ fn signal_post(c: &Ctx, m: &mut PropMesh, e: &Edge, end: usize, at: &At, total: 
         q = k;
     } else {
         // 땅에서 뜬 교차로: 넓어진 모퉁이와 곁길의 노면 밖으로 물러선다
-        let Some(k) = [0.0f32, 2.0, 4.0, 6.0].into_iter().find_map(|b| (0..14).map(|o| add(sub(q, mul(d, b)), mul(right(d), o as f32 * 0.5))).find(|v| !c.on_deck(*v, y, -0.35))) else { return };
+        // (다리로 적혔어도 땅에 붙어 있으면 난간이 없으니 차도 밖에 세운다)
+        let gap = -0.35;
+        let Some(k) = [0.0f32, 2.0, 4.0, 6.0].into_iter().find_map(|b| (0..14).map(|o| add(sub(q, mul(d, b)), mul(right(d), o as f32 * 0.5))).find(|v| !c.on_deck(*v, y, gap) && ((c.y(*v) - y).abs() > 1.2 || c.kerb(*v) > 0.35))) else { return };
         q = k;
     }
     if !c.inside(q) || c.cover(q) & 128 != 0 {

@@ -4,7 +4,7 @@ use glam::{Vec2, Vec3};
 use seoul_world::{
     collide::{Colliders, Surface},
     net::*,
-    props::{CYCLE, signal_phase},
+    props::signal_time,
     util::Rng,
 };
 use std::collections::HashMap;
@@ -70,8 +70,9 @@ pub struct Way {
 }
 /// 차가 멈춘 뒤 건널 수 있는 시간이 남았는지.
 pub fn walk_ok(node: u32, axis: u32, time: f64, need: f32) -> bool {
-    let t = (time as f32 / CYCLE + signal_phase(node) + 0.5 * axis as f32).rem_euclid(1.0) * CYCLE;
-    t > 31.0 && t + need < 62.5
+    // 다른 방향의 좌회전 화살표가 켜지기 전에 다 건넌다
+    let t = signal_time(node, axis, time);
+    t > 53.0 && t + need < 86.0
 }
 
 /// 움직이는 차 (피할 대상).
@@ -123,26 +124,28 @@ fn place(e: &NetEdge, fwd: bool, s: f32, lat: f32) -> Vec3 {
 }
 
 /// 둘레의 횡단보도를 찾는다.
-fn ways(net: &Net, col: &Colliders, eye: Vec2) -> Vec<Way> {
+pub fn ways(net: &Net, col: &Colliders, eye: Vec2) -> Vec<Way> {
     // 길 끝마다 신호등 앞의 줄: (길, 끝, 보도 쪽 점, 다른 쪽 점, 보도 쪽 옆거리)
     let mut half: Vec<(EdgeId, &NetEdge, usize, Vec3, Vec3, f32)> = vec![];
     let mut out = vec![];
     let mut ids: Vec<_> = net.edges.iter().filter(|(_, e)| (2..=5).contains(&e.k) && !e.tunnel && !e.bridge && !e.link && (e.sig[0] || e.sig[1])).collect();
     ids.sort_by_key(|q| *q.0);
-    let clear = |mut p: Vec3, to: Vec2| {
-        for _ in 0..8 {
-            if col.cover(p.x, p.z) & 32 == 0 {
-                let g = col.ground(p.x, p.z, p.y + 0.8);
-                return col.push_out(p.x, p.z, g.y, 1.7, 0.3).is_none().then_some(Vec3::new(p.x, g.y, p.z));
+    // 보도에 올라선 자리. 기둥이나 나무에 걸리면 줄의 폭 안에서 옆으로 비켜서 찾는다
+    let clear = |p: Vec3, to: Vec2| {
+        for k in 0..8 {
+            for side in [0.0, 1.0, -1.0, 1.7, -1.7] {
+                let q = p + Vec3::new(to.x, 0.0, to.y) * (k as f32 * 0.5) + Vec3::new(-to.y, 0.0, to.x) * side;
+                if col.cover(q.x, q.z) & 32 != 0 { continue }
+                let g = col.ground(q.x, q.z, q.y + 0.8);
+                if col.push_out(q.x, q.z, g.y, 1.7, 0.3).is_none() { return Some(Vec3::new(q.x, g.y, q.z)) }
             }
-            p += Vec3::new(to.x, 0.0, to.y) * 0.5;
         }
         None
     };
     for (id, e) in ids {
         for q in 0..2 {
-            // 일방통행 길은 차가 들어오는 끝에만 신호가 서지만 횡단보도는 양쪽에 있다
-            if !e.sig[q] || e.len < e.trim[0] + e.trim[1] + 6.0 {
+            // 일방통행 길의 횡단보도는 차가 들어오는 끝에만 그려진다. 나가는 쪽은 맞은편 길의 줄이 이어진다 (tools/zebra.py)
+            if !e.sig[q] || e.oneway && q == 0 || e.len < e.trim[0] + e.trim[1] + 6.0 {
                 continue;
             }
             let gf = q == 0;
@@ -220,6 +223,12 @@ impl Crowd {
                 let a = &self.list[i];
                 let k = key(a.pos);
                 let mut f = Vec2::ZERO;
+                // 사람 눈높이에 서 있는 이(걷는 플레이어)의 코앞을 지나지 않고 돌아간다
+                let d = flat(a.pos - sc.eye);
+                let l = d.length().max(0.05);
+                if l < 2.6 && (0.8..2.4).contains(&(sc.eye.y - a.pos.y)) {
+                    f += d / l * (2.6 - l) * 0.55 + Vec2::new(a.yaw.cos(), a.yaw.sin()) * 0.10;
+                }
                 for q in -1..=1 {
                     for p in -1..=1 {
                         for &j in grid.get(&(k.0 + p, k.1 + q)).map_or(&[][..], |v| v) {
@@ -324,7 +333,7 @@ impl Crowd {
             let d = p - sc.eye;
             let l = Vec2::new(d.x, d.z).length();
             let seen = d.normalize_or_zero().dot(sc.look) > 0.4;
-            if l > FAR || l < if fresh { 3.0 } else if seen { 95.0 } else { 28.0 } {
+            if l > FAR || l < if fresh { 5.0 } else if seen { 95.0 } else { 28.0 } {
                 continue;
             }
             let g = col.ground(p.x, p.z, p.y + 0.6);
@@ -354,12 +363,12 @@ impl Way {
         let shift = Vec3::new(self.wide.x, 0.0, self.wide.y) * rng.range(-1.8, 1.8);
         let dir = (b - a).normalize_or_zero();
         let need = self.gate.len / 1.5;
-        let t = (sc.time as f32 / CYCLE + signal_phase(self.gate.node) + 0.5 * self.gate.axis as f32).rem_euclid(1.0) * CYCLE;
+        let t = signal_time(self.gate.node, self.gate.axis, sc.time);
         // 이미 건너고 있을 만큼 지났으면 길 위 어딘가에, 아니면 보도 끝에 모여 선다
-        let going = (t - 31.0) * 1.35;
-        let (pos, doing) = if going > 1.0 && t < 60.0 && rng.chance(0.9) {
+        let going = (t - 53.0) * 1.35;
+        let (pos, doing) = if going > 1.0 && t < 84.0 && rng.chance(0.9) {
             let u = (going - rng.range(0.0, 9.0)).clamp(0.4, self.gate.len - 0.5);
-            if (self.gate.len - u) / 1.5 > 63.0 - t {
+            if (self.gate.len - u) / 1.5 > 87.0 - t {
                 return None;
             }
             (a + dir * u, Doing::Cross)
@@ -370,7 +379,7 @@ impl Way {
         let d = pos - sc.eye;
         let l = Vec2::new(d.x, d.z).length();
         let seen = d.normalize_or_zero().dot(sc.look) > 0.4;
-        if l > FAR || l < if fresh { 2.5 } else if seen { 95.0 } else { 28.0 } || (!fresh && t + need > 62.0 && doing == Doing::Cross) {
+        if l > FAR || l < if fresh { 5.0 } else if seen { 95.0 } else { 28.0 } || (!fresh && t + need > 62.0 && doing == Doing::Cross) {
             return None;
         }
         let g = col.ground(pos.x, pos.z, pos.y + 0.8);

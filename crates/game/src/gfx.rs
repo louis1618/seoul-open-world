@@ -2,7 +2,7 @@
 use bevy::{
     asset::{RenderAssetUsages, uuid_handle},
     image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
-    mesh::{Indices, MeshAttributeCompressionFlags, MeshCompressionArgs, PrimitiveTopology},
+    mesh::{AttributeQuantization, Indices, MeshAttributeCompressionFlags, MeshCompressionArgs, PrimitiveTopology},
     pbr::{ExtendedMaterial, MaterialExtension},
     prelude::*,
     render::render_resource::*,
@@ -492,6 +492,13 @@ fn looks(l: &seoul_world::data::Looks) -> Image {
 
 /// 월드 메시를 엔진 메시로. 위치·법선·좌표를 16비트로 줄여 그래픽 메모리를 아낀다.
 pub fn to_mesh(m: MeshBuf) -> Option<Mesh> {
+    squeeze(m, false)
+}
+/// 노면 메시: 꼭짓점 색에 길의 반 폭과 겹친 정도가 실려 있어 8비트로 줄이면 선이 12 cm씩 떨린다. 16비트로 보낸다.
+pub fn road_mesh(m: MeshBuf) -> Option<Mesh> {
+    squeeze(m, true)
+}
+fn squeeze(m: MeshBuf, deep: bool) -> Option<Mesh> {
     if m.idx.is_empty() {
         return None;
     }
@@ -508,7 +515,8 @@ pub fn to_mesh(m: MeshBuf) -> Option<Mesh> {
     out.insert_indices(Indices::U32(m.idx));
     // 위치는 압축하지 않는다: 엔진이 렌더 쪽으로 메시를 넘기면서 압축 기준 상자를 잃어버린다 (Mesh::take_gpu_data)
     let f = MeshAttributeCompressionFlags::COMPRESS_NORMAL | MeshAttributeCompressionFlags::COMPRESS_UV0 | if exact { MeshAttributeCompressionFlags::empty() } else { MeshAttributeCompressionFlags::COMPRESS_UV1 };
-    let args = MeshCompressionArgs { compress_attributes: f, ..MeshCompressionArgs::regular() };
+    let mut args = MeshCompressionArgs { compress_attributes: f, ..MeshCompressionArgs::regular() };
+    if deep { args.quantize_attributes = vec![(Mesh::ATTRIBUTE_COLOR.id, AttributeQuantization::Unorm16)].into() }
     Some(out.compressed_mesh(&args).unwrap_or_else(|(m, e)| {
         warn!("메시 압축 실패: {e:?}");
         m

@@ -108,8 +108,8 @@ fn main() {
                                 let (la, lb) = if ang > 0.5 { (na - 1, nb - 1) } else if ang < -0.5 { (0, 0) } else { ((na - 1) / 2, (nb - 1) / 2) };
                                 let (p0, _, y) = spot(e, fwd, s0, la);
                                 let (p3, _, _) = spot(f, go, s1, lb);
-                                let l = len(sub(p3, p0)) * 0.42;
-                                let (p1, p2) = (add(p0, mul(d0, l)), sub(p3, mul(d1, l)));
+                                let l = seoul_world::net::swing(p0, d0, p3, d1);
+                                let (p1, p2) = (add(p0, mul(d0, l[0])), sub(p3, mul(d1, l[1])));
                                 let n = (len(sub(p3, p0)) / 1.0).ceil().max(4.0) as i32;
                                 let pts: Vec<V2> = (0..=n).map(|i| { let t = i as f32 / n as f32; let u = 1.0 - t; add(add(mul(p0, u * u * u), mul(p1, 3.0 * u * u * t)), add(mul(p2, 3.0 * u * t * t), mul(p3, t * t * t))) }).collect();
                                 let y = y + e.tilt(fwd, s0, e.shift(fwd, s0, e.lane_x(la))).0;

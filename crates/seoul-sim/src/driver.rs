@@ -1,7 +1,7 @@
 //! 자동 운전: 길 안내를 따라 신호와 앞차를 보며 몬다. 플레이어 차의 물리를 그대로 쓴다.
 use crate::{car::*, traffic::Blocker, wrap};
 use glam::{Vec2, Vec3};
-use seoul_world::{net::Route, props::signal_state};
+use seoul_world::{net::Route, props::{signal_left, signal_state}};
 
 #[derive(Clone, Default, Debug)]
 pub struct Driver {
@@ -166,10 +166,10 @@ impl Driver {
             }
         }
         let here = l[near][3];
-        for (at, node, axis) in &route.stops {
-            let line = at - 9.8 - half - here;
+        for q in &route.stops {
+            let line = q.s - 9.8 - half - here;
             if line > -2.0 && line < reach {
-                let st = signal_state(*node, *axis, time);
+                let st = if q.left { 2 * signal_left(q.node, q.axis, time) as u8 } else { signal_state(q.node, q.axis, time) };
                 if st == 0 || (st == 1 && line > v * v / (2.0 * 3.6 * slow)) {
                     stop = stop.min(line.max(0.0));
                 }

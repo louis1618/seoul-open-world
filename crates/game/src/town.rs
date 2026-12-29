@@ -435,16 +435,16 @@ fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
 }
 
 /// 누구를 세울지: 회사 많은 동네의 낮에는 정장이 늘고, 옷 색은 사람마다 다르다.
-fn dress(p: &Ped, office: f32) -> (usize, u32) {
-    let r = Rng::new(p.look as u64 * 7 + 3).f();
+fn dress(look: u32, office: f32) -> (usize, u32) {
+    let r = Rng::new(look as u64 * 7 + 3).f();
     let suits = [5usize, 6, 12, 13];
     let plain = [0usize, 1, 2, 3, 4, 7, 8, 9, 10, 11];
-    let who = if r < 0.10 + office * 0.55 { suits[(p.look >> 4) as usize % 4] } else { plain[(p.look >> 4) as usize % 10] };
+    let who = if r < 0.10 + office * 0.55 { suits[(look >> 4) as usize % 4] } else { plain[(look >> 4) as usize % 10] };
     let suit = suits.contains(&who);
-    let top = if suit { [0, 1, 0, 3][(p.look >> 9) as usize & 3] } else { p.look >> 9 & 7 };
-    let low = if suit { 0 } else { p.look >> 12 & 3 };
-    let coat = if (p.look >> 16) % 10 < 6 { 0 } else { 2 + (p.look >> 18) % 6 };
-    (who, top | low << 3 | coat << 5 | (p.look >> 21 & 1) << 8)
+    let top = if suit { [0, 1, 0, 3][(look >> 9) as usize & 3] } else { look >> 9 & 7 };
+    let low = if suit { 0 } else { look >> 12 & 3 };
+    let coat = if (look >> 16) % 10 < 6 { 0 } else { 2 + (look >> 18) % 6 };
+    (who, top | low << 3 | coat << 5 | (look >> 21 & 1) << 8)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -479,9 +479,24 @@ fn show_folk(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
     order.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (rank, (d, i)) in order.into_iter().enumerate() {
         let c = &crowd.list[i];
+        // 같은 얼굴이나 같은 옷차림이 나란히 걷지 않게, 새로 나타나는 사람은 둘레와 겹치지 않는 모습을 고른다
+        let look = if folk.contains_key(&c.id) { (0, 0) } else {
+            let mut best = (f32::MAX, dress(c.look, office));
+            for t in 0..12u32 {
+                let q = dress(c.look.wrapping_add(t.wrapping_mul(0x9E3779)) & 0xFF_FFFF, office);
+                let bad: f32 = crowd.list.iter().filter(|v| v.id != c.id).filter_map(|v| {
+                    let f = folk.get(&v.id)?;
+                    let d = (v.pos - c.pos).length();
+                    (f.who == q.0 && d < 40.0).then(|| (40.0 - d) * if f.look & 7 == q.1 & 7 { 3.0 } else { 1.0 })
+                }).sum();
+                if bad < best.0 { best = (bad, q) }
+                if bad == 0.0 { break }
+            }
+            best.1
+        };
         let f = folk.entry(c.id).or_insert_with(|| {
-            let (who, _) = dress(c, office);
-            Folk { e: people::spawn(&mut commands, who, Wear { lod: 2, ..default() }), who, gait: Gait { phase: (c.look & 255) as f32 / 255.0, v: c.v, walk: ["walk", "walk2", "brisk", "stroll"][(c.look >> 5) as usize % 4] }, was: c.travel, look: dress(c, office).1, umbrella: None, phone: None, turn: c.yaw }
+            let (who, look) = look;
+            Folk { e: people::spawn(&mut commands, who, Wear { lod: 2, ..default() }), who, gait: Gait { phase: (c.look & 255) as f32 / 255.0, v: c.v, walk: ["walk", "walk2", "brisk", "stroll"][(c.look >> 5) as usize % 4] }, was: c.travel, look, umbrella: None, phone: None, turn: c.yaw }
         });
         let Ok(mut b) = body.get_mut(f.e) else { continue };
         let female = all.who[f.who].female;

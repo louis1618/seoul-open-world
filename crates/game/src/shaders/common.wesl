@@ -88,6 +88,11 @@ fn faded(c: vec3<f32>, lim: f32) -> vec3<f32> {
     // 섞은 뒤의 채도가 꼭 lim이 되는 몫. 파랑은 휘도가 낮아 그냥 비율로 섞으면 거의 줄지 않는다
     return mix(vec3(l), c, clamp(lim * l / max(hi - lo - lim * (hi - l), 1e-5), 0.0, 1.0));
 }
+// 사진 속 서울의 벽과 돌바닥은 거의 무채색이다(빨강/파랑 0.9~1.1): 누런 기운이 도는 색만 k만큼 회색 쪽으로 돌린다
+fn pale(c: vec3<f32>, k: f32) -> vec3<f32> {
+    let hi = max(c.r, max(c.g, c.b)); let warm = smoothstep(0.0, 0.16, (c.r - c.b) / max(hi, 0.001)); let l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    return mix(c, l * vec3(1.012, 1.0, 0.985), k * warm);
+}
 fn tex(layer: i32, uv: vec2<f32>) -> vec3<f32> { return textureSample(gcol, gsam, uv, layer).rgb * 4.545; }
 fn texg(layer: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> { return textureSampleGrad(gcol, gsam, uv, layer, dx, dy).rgb * 4.545; }
 // 바닥(위를 보는 면)의 법선 지도: xy 기울기와 거칠기
@@ -329,8 +334,8 @@ fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ_: f32, high: f32) ->
         q.material.emissive = vec4(q.material.emissive.rgb + c * (1.0 - m) * w.sun * vec3(1.0, 0.97, 0.93) * 0.019 * w.town * (1.0 - k) * (1.0 - glow_.k) * min(vec3(occ), q.diffuse_occlusion) * q.material.base_color.a, 1.0); }
     // 건물에 가린 만큼 하늘빛이 줄고, 그 자리는 볕 든 벽과 바닥에서 튕겨 온 빛이 채운다
     let hug = q.diffuse_occlusion;
-    q.diffuse_occlusion *= mix(1.0, clamp(pow(max(glow_.open, 0.0) / max(0.5 + 0.5 * q.N.y, 0.2), 0.62), 0.16, 1.1), glow_.k);
-    q.diffuse_occlusion *= (1.0 + w.fill * (1.0 - k)) * mix(vec3(1.0), vec3(1.15, 1.0, 0.80), 1.0 - k); // 볕 든 벽과 땅에서 튄 빛이 푸른 그늘을 데운다
+    q.diffuse_occlusion *= mix(1.0, clamp(pow(max(glow_.open, 0.0) / max(0.5 + 0.5 * q.N.y, 0.2), 0.62), 0.25, 1.1), glow_.k);
+    q.diffuse_occlusion *= (1.0 + w.fill * (1.0 - k)) * mix(vec3(1.0), vec3(1.07, 1.0, 0.91), 1.0 - k); // 볕 든 벽과 땅에서 튄 빛이 푸른 그늘을 데운다
     let shiny = w.town * (1.0 - k) * max(1.0 - smoothstep(0.24, 0.42, q.material.perceptual_roughness), step(0.01, q.material.clearcoat));
     let mirror = select(0.0, 1.0, fx(6u)); let room = high < -50.0; // 실내에는 거리가 비치지 않는다
     let lake = high < -5.0; var hidden = 0.0; // 강물에는 맞은편 거리를 비추지 않는다
@@ -408,7 +413,7 @@ fn far_pool(p: vec2<f32>, w: World, dist: f32) -> f32 {
 // 동네마다 다른 가로등 빛깔: 오래된 골목은 주황, 큰길과 새 동네는 흰빛
 fn lamp_hue(p: vec2<f32>) -> vec3<f32> { return mix(vec3(1.0, 0.60, 0.28), vec3(1.0, 0.90, 0.76), smoothstep(0.42, 0.58, vnoise(p / 340.0))); }
 // 잔디 빛깔. 계절: 0 봄 1 여름 2 가을 3 겨울
-fn turf(season: f32) -> vec3<f32> { return mix(mix(vec3(0.106, 0.134, 0.054), vec3(0.082, 0.107, 0.044), clamp(season, 0.0, 1.0)), mix(vec3(0.142, 0.134, 0.062), vec3(0.225, 0.182, 0.110), clamp(season - 2.0, 0.0, 1.0)), clamp(season - 1.0, 0.0, 1.0)); }
+fn turf(season: f32) -> vec3<f32> { return mix(mix(vec3(0.102, 0.138, 0.052), vec3(0.080, 0.116, 0.042), clamp(season, 0.0, 1.0)), mix(vec3(0.142, 0.134, 0.062), vec3(0.232, 0.204, 0.146), clamp(season - 2.0, 0.0, 1.0)), clamp(season - 1.0, 0.0, 1.0)); }
 fn street_glow(w: World, h: f32) -> vec3<f32> { return SODIUM * w.lamps * mix(3.1, 1.25, w.town) * exp(-max(h, 0.0) / 8.0); }
 // 시각에 따라 불이 켜져 있는 비율: 집, 사무실, 가게
 fn awake(h: f32, kind: i32) -> f32 {

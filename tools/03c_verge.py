@@ -19,6 +19,8 @@ def close():
         for a in ("x", "z", "y", "wv"):
             v = np.asarray(e[a], float); w = np.where(keep, v[j], v[j]+(v[j+1]-v[j])*f); e[a] = np.r_[w, v[L]].astype("f4")
         for a in ("tun", "br"): v = np.asarray(e[a]).astype(bool); e[a] = np.r_[np.where(keep, v[j], v[j] & v[j+1]), v[L]]
+        for a in ("open", "jl", "jr", "wl", "wr", "slab"):   # 지하차도의 표시는 토막에 딸린다
+            if a in e: v = np.asarray(e[a]).astype(bool); e[a] = np.r_[v[j], v[L]]
     n = np.array([len(e["x"]) for e in J]); of = np.r_[0, np.cumsum(n)]; cat = lambda k: np.concatenate([np.asarray(e[k], float) for e in J]); P = np.c_[cat("x"), cat("z")]; h = cat("wv")/2; id_ = np.repeat(np.arange(len(J)), n); off = (cat("tun")+cat("br")) > 0
     nm = np.repeat([hash(e["nm"]) if e["nm"] else -e["k"]-1 for e in J], n); q = np.nonzero(id_[1:] == id_[:-1])[0]; u = P[q+1]-P[q]; l = np.maximum(np.hypot(*u.T), 1e-6); u /= l[:, None]; T_ = np.zeros_like(P); np.add.at(T_, q, u); np.add.at(T_, q+1, u); T_ /= np.maximum(np.hypot(*T_.T), 1e-6)[:, None]
     a, b = shapely.STRtree(shapely.linestrings(np.stack([P[q], P[q+1]], 1))).query(shapely.points(P), "dwithin", distance=h+13.); j = q[b]; m = (id_[a] != id_[j]) & (nm[a] == nm[j]) & ((T_[a]*u[b]).sum(1) < -.94) & ~off[a] & ~off[j] & ~off[j+1]; a, b, j = a[m], b[m], j[m]
@@ -58,7 +60,7 @@ def settle():
 def roads():
     E = [e for e in pickle.load(open(OUT+"roads2.pkl", "rb"))["E"] if (e["k"] <= 8) and len(e["x"]) > 1]; n = np.array([len(e["x"]) for e in E]); cat = lambda k: np.concatenate([np.asarray(e[k]) for e in E]); id_ = np.repeat(np.arange(len(E)), n)
     P = np.c_[cat("x"), cat("z")].astype(float); y = cat("y").astype(float); h = cat("wv")/2.; tn, br = cat("tun").astype(bool), cat("br").astype(bool); K = np.repeat([e["k"] for e in E], n); g = land(P[:, 0], P[:, 1])+.05
-    j = np.nonzero((id_[1:] == id_[:-1]) & tn[1:] & tn[:-1])[0]; l = np.hypot(*(P[j+1]-P[j]).T); m = np.maximum((l/6).astype(int), 1)+1; q = np.repeat(j, m); f = (np.arange(len(q))-np.repeat(np.r_[0, np.cumsum(m)[:-1]], m))/np.repeat(m-1, m); TN = P[q]*(1-f[:, None])+P[q+1]*f[:, None]
+    uq = np.repeat([bool(e.get("ug")) for e in E], n); j = np.nonzero((id_[1:] == id_[:-1]) & tn[1:] & tn[:-1] & ~uq[1:])[0]; l = np.hypot(*(P[j+1]-P[j]).T); m = np.maximum((l/6).astype(int), 1)+1; q = np.repeat(j, m); f = (np.arange(len(q))-np.repeat(np.r_[0, np.cumsum(m)[:-1]], m))/np.repeat(m-1, m); TN = P[q]*(1-f[:, None])+P[q+1]*f[:, None]
     ty = np.where(np.isfinite(y), y, g); TN = TN[ty[q]*(1-f)+ty[q+1]*f > g[q]*(1-f)+g[q+1]*f-13.]   # 깊은 굴 위의 길가는 여느 땅과 같이 맞춘다. 얕은 어귀만 가만히 둔다
     s = np.nonzero(id_[1:] == id_[:-1])[0]; up = np.isfinite(y); s = s[~(tn[s] & tn[s+1])]; s = s[(K[s] < 8) | ~(up[s] | up[s+1])]; Y = np.where(up, y, g); D = Y-g
     # 다리와 높이 뜬 길 밑의 땅은 그대로 둔다

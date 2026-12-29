@@ -43,9 +43,13 @@ def smooth(tr, loop, need=0.0):
             if e == 0: g = np.r_[o[::-1], g]; t = np.r_[np.full(k, t[0]), t]; S = [s_+k*STEP for s_ in S]; q = np.r_[q, q[-1]+k*STEP]
             else: g = np.r_[g, o]; t = np.r_[t, np.full(k, t[-1])]
     return g, t, [(float(a), n) for a, (_, n) in zip(S, tr[3])]
+UG = np.load(OUT+"ug.npy").astype(float) if os.path.exists(OUT+"ug.npy") else np.zeros((0, 4))   # 지하차도 (29_metro.py)
+def beneath(c, r=70.):
+    """이 둘레에 지하차도가 지나면 대합실 바닥이 있을 수 있는 가장 높은 자리"""
+    m = np.hypot(UG[:, 0]-c[0], UG[:, 1]-c[1]) < r+UG[:, 3]; return [float(UG[m, 2].min())-3.9] if m.any() else []
 def roof(c, ex):
     """땅속 역의 선로가 이보다 높으면 대합실이 땅이나 출구 계단 위로 솟는다"""
-    lid = float(ground(np.array([c[0]]), np.array([c[1]]))[0]); near = [float(ground(e[1], e[2])) for e in ex if e[5] and np.hypot(e[1]-c[0], e[2]-c[1]) < 450]; return min([lid-4.4]+[g-3.135 for g in near if g > lid-7])-PLAT-3.75
+    lid = float(ground(np.array([c[0]]), np.array([c[1]]))[0]); near = [float(ground(e[1], e[2])) for e in ex if e[5] and np.hypot(e[1]-c[0], e[2]-c[1]) < 450]; return min([lid-4.4]+beneath(c)+[g-3.135 for g in near if g > lid-7])-PLAT-3.75
 def tangent(p, loop=False):
     d = np.roll(p, -1, 0)-np.roll(p, 1, 0) if loop else np.gradient(p, axis=0); return d/np.maximum(np.hypot(*d.T), 1e-6)[:, None]
 right = lambda d: np.stack([-d[..., 1], d[..., 0]], -1)   # z가 남쪽: 앞이 북이면 오른쪽은 동
@@ -150,7 +154,7 @@ def plan(lines, group, exits, name, uf=1.0, ab=4.2):
         S_.append(dict(s=s, l=l, axis=axis, u=u, m=m, dr=dr, r=r, h=h, Lp=Lp, yr=yr, yp=yr+PLAT, gy=gy, fl=fl))
     kind = S_[0]["s"]["type"]; ex = [e for e in exits if any(np.hypot(e[1]-q["m"][len(q["u"])//2, 0], e[2]-q["m"][len(q["u"])//2, 1]) < 620 for q in S_)]
     if kind == 2:
-        lid = min(float(q["gy"].min()) for q in S_); S_ = [q for q in S_ if q["s"]["type"] == 2]; need = max(q["yp"]+3.62 for q in S_); ye = [float(ground(e[1], e[2]))-3.135 for e in ex if e[5]]; y = max(need, min([lid-4.4]+ye)-.05); H = 3.0
+        lid = min(float(q["gy"].min()) for q in S_); S_ = [q for q in S_ if q["s"]["type"] == 2]; need = max(q["yp"]+3.62 for q in S_); ye = [float(ground(e[1], e[2]))-3.135 for e in ex if e[5]]; y = max(need, min([lid-4.4]+ye+[v for q in S_ for v in beneath(q["m"][len(q["u"])//2])])-.05); H = 3.0
     elif kind == 1: S_ = [q for q in S_ if q["s"]["type"] == 1]; y = min(q["yr"] for q in S_)-5.7; H = 3.3
     else: S_ = [q for q in S_ if q["s"]["type"] == 0]; y = max(q["yr"] for q in S_)+6.4; H = 3.3
     halls, paid, holes, stairs, sites, gates, cols, busy, doors = [], [], [], [], [], [], [], [], []

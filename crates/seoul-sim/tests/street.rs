@@ -1,7 +1,7 @@
 //! 교통과 시민: 몇 분 동안 돌려 보며 신호를 지키는지, 겹치거나 멈춰 서지 않는지 본다.
 use glam::{Vec2, Vec3};
 use seoul_sim::{crowd::*, traffic::*};
-use seoul_world::{World, collide::Colliders, data::TILE, net::*, props::signal_state};
+use seoul_world::{World, collide::Colliders, data::TILE, net::*, props::{signal_left, signal_state}};
 use std::{collections::HashMap, path::Path, sync::Arc};
 
 fn world() -> Arc<World> {
@@ -56,7 +56,7 @@ fn run(name: &str, lat: f64, lon: f64) {
                     let q = if d(0) < d(o.pts.len() - 1) { 0 } else { 1 };
                     if o.sig[q] && o.len > 40.0 {
                         crossed += 1;
-                        if c.ran && (0..4).all(|k| signal_state(o.node[q], o.axis[q], time - k as f64) == 0) {
+                        if c.ran && (0..4).all(|k| signal_state(o.node[q], o.axis[q], time - k as f64) == 0 && !signal_left(o.node[q], o.axis[q], time - k as f64)) {
                             red += 1;
                         }
                     }

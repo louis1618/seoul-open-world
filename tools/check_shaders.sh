@@ -27,6 +27,27 @@ for f in sorted(glob.glob("*.wesl")):
             elif t[0] == "}": st.pop() if len(st) > 1 else None
             elif t[1] in st[-1]: print(f"{f}:{n}: {t[1]} 를 두 번 만들었다"); bad = 1
             else: st[-1].add(t[1])
+# "a < 1.0, b >= 2.0" 은 자료형 목록(<…>)으로 읽혀 그 재질이 통째로 안 그려진다: 견줌을 괄호로 묶는다
+TYPES = set("vec2 vec3 vec4 mat2x2 mat3x3 mat4x4 mat2x3 mat3x2 mat3x4 mat4x3 array ptr atomic var bitcast texture_2d texture_2d_array texture_3d texture_cube texture_cube_array texture_storage_2d texture_storage_2d_array texture_storage_3d texture_multisampled_2d".split())
+for f in sorted(glob.glob("*.wesl")):
+    for n, l in enumerate(open(f), 1):
+        l = re.sub(r"//.*", "", l)
+        for t in re.finditer(r"\b([A-Za-z_]\w*)\s*<(?![<=])", l):
+            if t[1] in TYPES: continue
+            d = 0; comma = False; i = t.end()
+            while i < len(l):
+                c = l[i]
+                if c in "([": d += 1
+                elif c in ")]":
+                    d -= 1
+                    if d < 0: break
+                elif d == 0:
+                    if c in ";{}:" or l[i:i+2] in ("&&", "||"): break
+                    if c == ",": comma = True
+                    if c == ">" and l[i-1] != "-":
+                        if comma: print(f"{f}:{n}: < 와 > 가 자료형 목록으로 읽힌다: {l[t.start():i+3].strip()[:100]}"); bad = 1
+                        break
+                i += 1
 # 인자 수가 틀린 부르기도 실행할 때에야 드러난다
 ARITY = dict(select=3, mix=3, clamp=3, smoothstep=3, step=2, pow=2, max=2, min=2, dot=2, cross=2, distance=2, length=1, normalize=1, fract=1, floor=1, abs=1, exp=1, sqrt=1, sin=1, cos=1, fwidth=1, reflect=2, textureSample=4)
 src = {f: re.sub(r"//.*", "", open(f).read()) for f in glob.glob("*.wesl")}

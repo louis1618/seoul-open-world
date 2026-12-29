@@ -34,7 +34,9 @@ TOWER 8, citibank, kt, 광화문우체국, 교보문고, 교보생명, 대한민
 LOTTE WORLD, LOTTE WORLD MALL, LOTTE, 롯데백화점, 롯데마트, 롯데아울렛, LOTTE HOTEL, SHINSEGAE, THE HYUNDAI SEOUL, 
 GALLERIA, CENTRAL CITY, JW MARRIOTT, TECHNO MART, 테크노마트, GT TOWER, 교보타워, 서울스퀘어, Hanwha, coex, 
 GOCHEOK SKY DOME, KSPO DOME, 장충체육관, 서울고속버스터미널, 예술의전당, 국립중앙박물관, 전쟁기념관, 
-여의도순복음교회, 서울역, 독립문, SEOUL MY SOUL
+여의도순복음교회, 서울역, 독립문, SEOUL MY SOUL, I'PARK MALL, 신라면세점, 용산역, 
+NOVOTEL, NOVOTEL SUITES, ibis Styles, MBC, 서울역사박물관, 노들섬,
+LG, SAMSUNG, 서울중앙우체국, 국립민속박물관, FKI TOWER, GRAND HYATT, 현대백화점, SK telecom, 잠실야구장, 잠실실내체육관
 
 
 3. 그 밖의 가게 이름

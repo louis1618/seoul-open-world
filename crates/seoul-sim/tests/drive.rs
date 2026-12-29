@@ -103,7 +103,7 @@ fn trip(name: &str, a: (f64, f64), b: (f64, f64), spec: CarSpec, grip: f32, cars
             println!("  {name} {t:.0}초 {:.0} m 속도 {:.1} {:?} 입력 {:.2}/{:.2} ({:.0}, {:.0}, {:.0}) 주변 {}", d.progress(&r), car.speed(), d.why, inp.throttle, inp.brake, pos.x, pos.y, pos.z, obs.len());
         }
         if let Ok(v) = std::env::var("DBG") && let Some((a, b)) = v.split_once(',') && t > a.parse().unwrap() && t < b.parse().unwrap() && n % 300 == 0 {
-            println!("== {t:.0}초 ({:.1}, {:.1}) 방향 {:.0} 속도 {:.1} {:?} 남은 신호 {:?}", pos.x, pos.z, car.yaw().to_degrees(), car.speed(), d.why, r.stops.iter().filter(|q| (q.0 - d.progress(&r)).abs() < 60.0).map(|q| (q.0 - d.progress(&r), seoul_world::props::signal_state(q.1, q.2, t as f64))).collect::<Vec<_>>());
+            println!("== {t:.0}초 ({:.1}, {:.1}) 방향 {:.0} 속도 {:.1} {:?} 남은 신호 {:?}", pos.x, pos.z, car.yaw().to_degrees(), car.speed(), d.why, r.stops.iter().filter(|q| (q.s - d.progress(&r)).abs() < 60.0).map(|q| (q.s - d.progress(&r), seoul_world::props::signal_state(q.node, q.axis, t as f64))).collect::<Vec<_>>());
             for c in tr.list.iter().filter(|c| (c.pos - pos).length() < 32.0) {
                 let q = c.pos - pos;
                 println!("   {} {:?} 앞 {:.1} 옆 {:.1} 방향차 {:.0} 속도 {:.1} {}", c.id, c.kind, q.dot(car.forward()), q.dot(car.right()), seoul_sim::wrap(c.yaw - car.yaw()).to_degrees(), c.v, c.tell());

@@ -143,7 +143,7 @@ fn survey(time: Res<Time>, cam: Res<CamState>, col: Res<Col>, tiles: Res<Tiles>,
     }
     n.walls = hit as f32 / 8.0;
     let g = col.0.ground(e.x, e.z, e.y);
-    n.road = (g.surface == Surface::Road && g.deck && col.0.world.height(e.x, e.z) > e.y + 1.0) as i32 as f32;
+    n.road = (g.surface == Surface::Road && g.deck && col.0.world.height(e.x, e.z) > e.y + 1.0 && col.0.trench(e.x, e.z).is_none()) as i32 as f32;
     s.near = n;
 }
 

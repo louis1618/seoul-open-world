@@ -436,6 +436,27 @@ impl TileData {
     }
 }
 
+/// 큰길을 가장 넓게 마주 본 벽 앞의 땅 높이
+fn front(pts: &[V2], cover: &[u8], ground: impl Fn(V2) -> f32) -> Option<f32> {
+    let at = |p: V2| if (0.0..TILE).contains(&p[0]) && (0.0..TILE).contains(&p[1]) { cover[(p[1] * 0.5) as usize * COVER + (p[0] * 0.5) as usize] } else { 128 };
+    let mut best = (0.0, None);
+    for i in 0..pts.len() {
+        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+        let l = len(sub(b, a));
+        if l < 4.0 { continue }
+        let mid = mul(add(a, b), 0.5);
+        let n = right(mul(sub(b, a), 1.0 / l));
+        let n = if crate::util::inside(pts, add(mid, mul(n, 0.3))) { mul(n, -1.0) } else { n };
+        let see = [2.0f32, 4.0, 7.0].map(|k| at(add(mid, mul(n, k))));
+        if see[0] & 128 != 0 || !see.iter().any(|v| v & 128 == 0 && (v & 32 != 0 || v & 31 == 9)) { continue }
+        let score = l.min(40.0) * if see.iter().any(|v| v & 160 == 0 && v & 31 == 9) { 2.5 } else { 1.0 };
+        if score > best.0 {
+            let y = [0.15f32, 0.5, 0.85].iter().map(|f| ground(add(add(a, mul(sub(b, a), *f)), mul(n, 0.8)))).fold(f32::MIN, f32::max);
+            best = (score, Some(y));
+        }
+    }
+    best.1
+}
 impl Looks {
     /// 이름 없는 건물은 종류 안에서 난수로 고른다.
     fn pick(&self, kind: u8, seed: u8) -> u8 {
@@ -684,6 +705,8 @@ impl World {
                 // 전각 둘레에서 땅을 고른 자리는 적어 둔 바닥보다 낮을 수 있다
                 let low = if g.first().is_some_and(|v| *v < low - 0.3) { g[0] - 0.3 } else { low };
                 let base = g.get(g.len() * 7 / 10).copied().unwrap_or(low).clamp(low, low + 4.0) + 0.12;
+                // 길에 면한 가게와 사무실은 큰길 쪽 앞땅이 1층 바닥이다. 뒤쪽 언덕을 따라 올라앉으면 길에서는 민짜 기단만 보인다
+                let base = if matches!(kind, 0 | 4 | 5 | 10) && lift == 0 { front(&pts, &cover, |p| self.height(o[0] + p[0], o[1] + p[1])).map_or(base, |y| base.min(y + 0.14).max(low)) } else { base };
                 Building { kind, floors, height: h as f32 / 16.0, base, low: low.min(base), lift: lift as f32 / 16.0, open: 0.0, label, seed, pts, style: self.looks.pick(kind, seed), hero: false, shops: vec![], marks: vec![] }
             })
             .collect();

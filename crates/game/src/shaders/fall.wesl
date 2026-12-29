@@ -19,6 +19,6 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     }
     let edge = smoothstep(1.0, 0.45, abs(vin.uv.y) / (rad * 1.6));
     let c = (w.amb * select(0.95, 1.5, snow) + SODIUM * w.lamps * 3.4) * view.exposure;
-    o.color = vec4(c, clamp(a, 0.0, 1.0) * amount * edge * select(0.55, 0.95, snow));
+    o.color = vec4(c, clamp(a, 0.0, 1.0) * amount * edge * select(mix(0.22, 0.50, smoothstep(1.5, 9.0, rad)), 0.95, snow));
     return o;
 }

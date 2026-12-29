@@ -32,6 +32,7 @@ def node(cid, x, z):
 def ranges(rules, key):
     return [((r.get("between") or [0., 1.]), r[key]) for r in rules or []]
 skip = 0; dang = 0
+CUT = [(3425., -4088., 170.)]   # 실제로는 깊이 파인 자리로 지나는 철길: 성긴 땅 높이로는 찻길이 언덕처럼 솟으므로 굴로 본다 (충정로)
 for i in range(len(g)):
     c = a["class"][i]; k = CLS.get(c, RAIL.get(c) if a["subtype"][i] == "rail" else None)
     if k is None: continue
@@ -82,7 +83,15 @@ for i in range(len(g)):
             if "is_bridge" in vs: typ[q] = 1
             if "is_tunnel" in vs: typ[q] = 2
         typ[(lev > 0) & (typ == 0) & (k != 9)] = 1; typ[(lev < 0) & (typ == 0)] = 2
-        if k == 8 and (typ == 2).any(): continue
+        if k == 8 and (typ == 2).any():   # 일부만 굴인 철길: 굴만 빼고 땅 위의 토막은 남긴다. 통째로 버리면 역 앞에서 선로가 몇백 m씩 끊긴다
+            nm_ = a["nm"][i] or ""   # 지하철은 29_metro.py가 스스로 그리므로 일반 철도만
+            if (c != "standard_gauge" and nm_ != "서울 지하철 1호선") or any(q in nm_ for q in ("호선", "인천국제공항선", "공항철도", "일산선", "진접선", "과천선", "하남선", "분당선")) and nm_ != "서울 지하철 1호선": continue
+            x, z = at(full); up = np.nonzero((typ != 2) & ~np.any([np.hypot(x-u, z-v) < r for u, v, r in CUT], axis=0))[0]
+            for q in np.split(up, np.nonzero(np.diff(up) > 1)[0]+1):
+                if len(q) < 2 or np.hypot(np.diff(x[q]), np.diff(z[q])).sum() < 25: continue
+                v = q[::-1] if ow_flip else q; n1, n2 = (node((c1 if u == 0 else c2 if u == len(full)-1 else f"s{i}r{t1:.6f}_{u}"), x[u], z[u]) for u in (v[0], v[-1]))
+                if n1 != n2: E.append(dict(k=k, a=n1, b=n2, x=x[v], z=z[v], lev=lev[v], typ=typ[v], ow=int(ow != 0), nl=nl, link=link, nm=a["nm"][i], sub=c))
+            continue
         x, z = at(full); n1, n2 = node(c1, x[0], z[0]), node(c2, x[-1], z[-1])
         if n1 == n2: continue
         if ow_flip: x, z, lev, typ, n1, n2 = x[::-1], z[::-1], lev[::-1], typ[::-1], n2, n1

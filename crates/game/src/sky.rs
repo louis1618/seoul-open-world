@@ -107,7 +107,7 @@ fn white_balance(sun: f32, much: f32, open: f32) -> (f32, f32) {
     let f = |tau: f32, sky: f32| (-tau * m).exp() * 0.82 + sky * 0.18;
     let (r, g, b) = (f(0.055, 0.60), f(0.130, 0.80), f(0.275, 1.18));
     let (x, y, z) = (0.4124 * r + 0.3576 * g + 0.1805 * b, 0.2126 * r + 0.7152 * g + 0.0722 * b, 0.0193 * r + 0.1192 * g + 0.9505 * b);
-    let k = much * (0.10 * smooth(-0.02, 0.05, sun) + 0.80 * smooth(0.06, 0.42, sun)) / (x + y + z);
+    let k = much * (0.10 * smooth(-0.02, 0.05, sun) + 0.98 * smooth(0.06, 0.42, sun)) / (x + y + z);
     let k0 = k * (x + y + z);
     // 해가 막 진 뒤의 하늘은 보랏빛이 지나치다. 사진기처럼 자주색을 덜어 낸다
     let after = open * smooth(-0.20, -0.09, sun) * smooth(0.05, -0.02, sun);
@@ -195,7 +195,7 @@ fn medium(haze: f32, shut: f32) -> ScatteringMedium {
     let warm = ((haze - 4.0) / 30.0).clamp(0.0, 1.0);
     ScatteringMedium::new(256, 256, [
         ScatteringTerm { absorption: Vec3::ZERO, scattering: Vec3::new(5.802e-6, 13.558e-6, 33.1e-6) * (1.0 - 0.88 * shut), falloff: Falloff::Exponential { scale: 8.0 / 60.0 }, phase: PhaseFunction::Rayleigh },
-        ScatteringTerm { absorption: Vec3::new(0.5e-6, 0.55e-6, 0.55e-6 + 0.35e-6 * warm) * k, scattering: Vec3::new(4.0e-6, 3.95e-6, 3.8e-6 - 0.5e-6 * warm) * k, falloff: Falloff::Exponential { scale: 1.5 / 60.0 }, phase: PhaseFunction::Mie { asymmetry: 0.76 } },
+        ScatteringTerm { absorption: Vec3::new(0.40e-6, 0.44e-6, 0.44e-6 + 0.45e-6 * warm) * k, scattering: Vec3::new(5.1e-6, 5.05e-6, 4.9e-6 - 1.6e-6 * warm) * k, falloff: Falloff::Exponential { scale: 1.5 / 60.0 }, phase: PhaseFunction::Mie { asymmetry: 0.76 } },
         ScatteringTerm { absorption: Vec3::new(0.65e-6, 1.881e-6, 0.085e-6), scattering: Vec3::ZERO, falloff: Falloff::Tent { center: 0.75, width: 0.3 }, phase: PhaseFunction::Isotropic },
     ])
 }
@@ -463,7 +463,7 @@ fn light(rail: Res<crate::metro::Rail>, c: Res<Climate>, pupil: Res<Pupil>, at: 
         // 하늘빛만으로는 그늘이 새파래서, 햇빛이 땅과 벽에 되비친 빛을 더한다
         let clear = (d.y.max(0.0) + 0.05 * smooth(-0.07, 0.04, d.y)) * 7400.0;
         a.brightness = night * 2.6 + (1.0 - night) * (clear + (ev.exp2() * 1.65 * open - clear) * cloud);
-        a.color = if night > 0.5 { Color::srgb(0.90, 0.90, 1.0) } else { Color::srgb(1.0, 0.92 + 0.06 * cloud, 0.80 + 0.18 * cloud) };
+        a.color = if night > 0.5 { Color::srgb(0.90, 0.90, 1.0) } else { Color::srgb(1.0, 0.94 + 0.04 * cloud, 0.87 + 0.11 * cloud) };
     }
 }
 

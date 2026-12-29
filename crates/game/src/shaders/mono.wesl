@@ -142,5 +142,6 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if k != 14 && k != 13 && k != 15 { s.glow += s.base * street_glow(w, min(max(q.y, 0.0), 30.0)) * 0.7 * occ; }
     // 돌로 지은 관청은 밤에 아래에서 비춘다
     if (k == 1 || k == 2 || k == 3 || k == 17) && a > 0.0 { s.glow += s.base * vec3(1.0, 0.82, 0.58) * w.lamps * a * 22.0 * (0.35 + 0.65 * exp(-max(q.y, 0.0) / 16.0)) * occ; }
+    if k == 1 || k == 2 || k == 3 || k == 9 || k == 17 || k == 61 { s.base = pale(s.base, 0.45); }
     return shade(vin, front, weather(s, w, select(q, gp, up), N.y, puddle, N));
 }

@@ -5,6 +5,7 @@ import cabin, cockpit
 MIRROR = 26; LIVERY = 27
 OUT = "/home/user/seoul-open-world/assets/models/vehicles.bin"
 Q_ = 1.0   # 세밀도: 멀리서 쓰는 모델은 낮춘다
+ROOM = dict(t_sedan=(.95, 1.38, .02), t_taxi=(.95, 1.38, .02), t_sport=(.83, 1.16, .10), t_suv=(1.05, 1.58, -.05), t_mini=(.97, 1.47, -.02), t_van=(1.12, 1.90, -.62), t_truck=(1.17, 1.78, -1.16))   # 창턱, 지붕, 앞좌석 등받이
 
 def curve(keys, n):
     """꼭짓점 표를 매끄럽게 잇는다. keys: (k, 값들)"""
@@ -52,8 +53,18 @@ def patch(p, F, a, b, mat, off=0.0, flip=False, n=(12, 8), smooth=40, uv=False):
     else: A, B = a, b; U = None
     P = F(A, B); e = 1e-3; da = F(A+e, B)-F(A-e, B); db = F(A, B+e)-F(A, B-e); N = np.cross(da, db); N /= np.linalg.norm(N, axis=-1, keepdims=True)+1e-12
     out = np.sign((N*(P-[0, .6, 0])).sum(-1).mean()) or 1; N *= out; Q = P+N*off; fl = np.sign((np.cross(Q[1:, :-1]-Q[:-1, :-1], Q[:-1, 1:]-Q[:-1, :-1])*N[:-1, :-1]).sum(-1).mean()) < 0
-    p.grid(Q, mat, flip=not (not fl) if False else fl, uv=U if uv else None, smooth=smooth); return Q, N, fl
+    p.grid(Q, mat, flip=not (not fl) if False else fl, uv=lens(Q) if mat == HEAD else U if uv else None, smooth=smooth); return Q, N, fl
+def lens(P):
+    """전조등 안쪽 좌표: x는 높이를 1로 본 가로 자리, y는 위에서 아래로 0~1에 2*(가로세로비*4)를 더한 값"""
+    n, m = P.shape[:2]; a, b = P[:, m//2], P[n//2]; W = np.linalg.norm(np.diff(a, axis=0), axis=1).sum(); H = np.linalg.norm(np.diff(b, axis=0), axis=1).sum(); k = max(1, round(W/max(H, 1e-4)*4))
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(a, axis=0), axis=1))]/max(W, 1e-6); t = np.r_[0, np.cumsum(np.linalg.norm(np.diff(b, axis=0), axis=1))]/max(H, 1e-6); t = 1-t if b[-1, 1] > b[0, 1] else t
+    S, T = np.meshgrid(s*k/4, t, indexing="ij"); return np.stack([S, T+2*k], -1)
+def glaze(p, belt, top, zf):
+    """유리에 실내 치수를 적는다: 창턱 높이, 지붕 높이, 앞좌석 등받이 자리. 셰이더가 유리 너머의 좌석과 맞은편 창을 그린다"""
+    for m, u in zip(p.m, p.uv): u[m == DGLASS] = [belt+10*round(top*100), zf+10]
+    return p
 
+def glazed(nm, p): return glaze(p, *ROOM[nm]) if nm in ROOM else p
 def ribbon(p, F, a, b, mat, w=0.0045, off=0.0015):
     """이음매: 매개변수 선을 따라 난 가는 띠"""
     if Q_ < .5: return
@@ -328,13 +339,13 @@ def bus():
 def truck():
     """1톤 화물차"""
     p = Part(); W = .85; h = Hull(p, W, -2.45, -.98, .42, 1.95, .17, PAINT, .24, .40, .06); r = Part()
-    rr(p, h.F, -.78, .78, 1.13, 1.77, .13, GLOSS, .003, 16); rr(p, h.F, -.74, .74, 1.17, 1.735, .11, DGLASS, .007, 16); rr(p, h.F, -.83, .83, .44, .64, .06, PLASTIC, .004, 16); rr(p, h.F, -.46, .46, .72, .90, .05, GLOSS, .004, 8); slab(p, h.F, (-.18, .49), (.18, .60), PLATE, .010)
+    rr(p, h.F, -.765, .765, 1.135, 1.775, .12, GLOSS, .003, 16); rr(p, h.F, -.745, .745, 1.155, 1.755, .11, DGLASS, .007, 16); rr(p, h.F, -.83, .83, .44, .64, .06, PLASTIC, .004, 16); rr(p, h.F, -.455, .455, .765, .885, .035, PLASTIC, .004, 8); slab(p, h.F, (-.18, .49), (.18, .60), PLATE, .010)
     if Q_ > .15:
-        for i in range(3): rr(p, h.F, -.43, .43, .752+i*.045, .764+i*.045, .006, ALLOY, .009, 6)
+        for i in range(2): rr(p, h.F, -.44, .44, .797+i*.040, .808+i*.040, .005, GLOSS, .010, 6)
         rr(p, h.F, -.80, .80, 1.00, 1.085, .03, PLASTIC, .004, 14)
     for s in (-1, 1):
         q = lambda a, b: (a, b) if s > 0 else (-b, -a)
-        rr(p, h.F, *q(.49, .835), .70, .925, .07, GLOSS, .004); rr(p, h.F, *q(.52, .71), .725, .90, .075, HEAD, .009); rr(p, h.F, *q(.735, .825), .73, .895, .04, BL if s < 0 else BR, .008); rr(p, h.F, *q(.53, .66), .50, .57, .035, HEAD, .009)
+        rr(p, h.F, *q(.475, .84), .695, .925, .055, GLOSS, .004); rr(p, h.F, *q(.487, .715), .707, .913, .045, HEAD, .009); rr(p, h.F, *q(.727, .832), .715, .905, .035, BL if s < 0 else BR, .008); rr(p, h.F, *q(.53, .66), .50, .57, .035, HEAD, .009)
         p.box((s*1.0, 1.42, -2.20), (.075, .16, .045), GLOSS, .035); p.tube([(s*.80, 1.56, -2.08), (s*.90, 1.60, -2.16), (s*.99, 1.52, -2.20)], .012, PLASTIC, 8); p.tube([(s*.82, 1.28, -2.12), (s*.99, 1.30, -2.20)], .010, PLASTIC, 6)
         rr(p, lambda x, y: np.stack(np.broadcast_arrays(x, y, 2.471), -1), *q(.58, .84), .60, .76, .04, GLOSS, .002); rr(p, lambda x, y: np.stack(np.broadcast_arrays(x, y, 2.471), -1), *q(.60, .70), .62, .74, .03, BRAKE, .006); rr(p, lambda x, y: np.stack(np.broadcast_arrays(x, y, 2.471), -1), *q(.72, .82), .62, .74, .03, BL if s < 0 else BR, .006)
         if Q_ > .15: a = h.F(np.array([s*.08, s*.30, s*.52]), np.array([1.15, 1.20, 1.23])); p.tube(a-[0, 0, .018], .009, PLASTIC, 6)
@@ -544,21 +555,21 @@ if __name__ == "__main__":
         if nm == "t_bus":
             for s in (0, 1):
                 for z in (-2.95, 2.75): p.add(wheel(.48, .28, -10), off=(1.155, .48, z), mirror=bool(s))
-        out[nm+"_far"] = p.bake()
-    for nm, fn in (("t_sedan", lambda: sedan(.5, True)[0]), ("t_taxi", lambda: sedan(.5, True, True)[0]), ("t_sport", lambda: sport(.5, True)[0]), ("t_suv", suv), ("t_mini", mini), ("t_van", van), ("t_truck", truck), ("t_bus", bus), ("t_bike", bike)): out[nm] = fn().bake()
+        out[nm+"_far"] = glazed(nm, p).bake()
+    for nm, fn in (("t_sedan", lambda: sedan(.5, True)[0]), ("t_taxi", lambda: sedan(.5, True, True)[0]), ("t_sport", lambda: sport(.5, True)[0]), ("t_suv", suv), ("t_mini", mini), ("t_van", van), ("t_truck", truck), ("t_bus", bus), ("t_bike", bike)): out[nm] = glazed(nm, fn()).bake()
     for nm, r, w, n in (("w_sedan", .335, .21, 5), ("w_taxi", .335, .21, 5), ("w_sport", .345, .24, 5), ("w_suv", .365, .23, 5), ("w_mini", .29, .17, 5), ("w_van", .34, .21, 6), ("w_truck", .32, .19, -8), ("w_bus", .48, .28, -10)): out[nm] = wheel(r, w, n).bake()
     Q_ = .3
     for nm, fn, ax in (("t_sedan", lambda: sedan(.22, True)[0], (1.42, .80, .335, .21, 5)), ("t_taxi", lambda: sedan(.22, True, True)[0], (1.42, .80, .335, .21, 5)), ("t_sport", lambda: sport(.22, True)[0], (1.30, .83, .345, .24, 5)), ("t_suv", lambda: suv(.22), (1.35, .80, .365, .23, 5)), ("t_mini", lambda: mini(.22), (1.15, .70, .29, .17, 5)), ("t_van", lambda: van(.22), (1.5, .84, .34, .21, 6))):
         p = fn(); a, tr, r, w, n = ax
         for s in (0, 1):
             for z in (-a, a): p.add(wheel(r, w, n), off=(tr, r, z), mirror=bool(s))
-        out[nm+"_far"] = p.bake()
+        out[nm+"_far"] = glazed(nm, p).bake()
     Q_ = .1; Part.round = False
     for nm, fn, ax in (("t_sedan", lambda: sedan(.05, True)[0], (1.42, .80, .335, .21, 5)), ("t_taxi", lambda: sedan(.05, True, True)[0], (1.42, .80, .335, .21, 5)), ("t_sport", lambda: sport(.05, True)[0], (1.30, .83, .345, .24, 5)), ("t_suv", lambda: suv(.05), (1.35, .80, .365, .23, 5)), ("t_mini", lambda: mini(.05), (1.15, .70, .29, .17, 5)), ("t_van", lambda: van(.05), (1.5, .84, .34, .21, 6)), ("t_truck", truck, (1.5, .72, .31, .19, 6)), ("t_bus", bus, (2.85, 1.13, .48, .28, 8))):
         p = fn(); a, tr, r, w, n = ax
         for s in (0, 1):
             for z in (-a, a): p.add(wheel(r, w, n), off=(tr, r, z), mirror=bool(s))
-        out[nm+"_low"] = p.bake()
+        out[nm+"_low"] = glazed(nm, p).bake()
     Q_ = 1.0; Part.round = True
     out["wheel_sedan"] = wheel(.335, .225, 5, 1).bake(); out["wheel_sport"] = wheel(.345, .265, 7, 1).bake(); out["wheel_taxi"] = wheel(.335, .215, 5, 2).bake(); out["caliper"] = caliper(.24, .11, False).bake(); out["caliper_sport"] = caliper(.24, .13, True).bake(); out["steering"] = shade(steer["sedan"].bake(), (), 40); out["steering_sport"] = shade(steer["sport"].bake(), (), 40); out["steering_yoke"] = shade(cockpit.yoke().bake(), (), 40); out["steering_throttle"] = shade(cockpit.throttle().bake(), (), 40); out["steering_flap"] = shade(cockpit.flap().bake(), (), 40); out["prop"] = prop().bake(); out["spinner"] = spinner().bake(); out["disc_glass"] = disc().bake()
     p, g, c_ = plane(); out["plane"] = p.bake(); out["plane_in"] = shade(c_.bake(), (out["plane"],), 144); out["plane_glass"] = g.bake(); out["umbrella"] = umbrella().bake(); out["phone"] = phone().bake()

@@ -12,7 +12,7 @@ col("plaster", .335, .315, .280, .55, 3); col("ashlar", .405, .385, .345, .55, 1
 col("patina", .285, .425, .375, .25, 4); col("dark", .030, .032, .034, .35); col("iron", .10, .105, .11, .5); col("white", .74, .74, .72, .2); col("red", .42, .030, .020, .2); col("navy", .012, .030, .085, .3); col("roofc", .235, .235, .225, 0, 3)
 col("tri", .020, .046, .044, .95, 6); col("trid", .010, .026, .025, .12, 6); col("wavegl", .010, .025, .025, 0, 7); col("wavetop", .235, .275, .300, .55, 4); col("backgl", .030, .060, .058, 0, 5); col("teal", .008, .075, .060, .4); col("lamp", 1, .93, .80, .8, 14); col("lampw", .85, .92, 1.0, .8, 14); col("banner", .80, .80, .785, .05, 15); col("ink", .012, .030, .085, .1); col("inkg", .03, .26, .07, .1)
 col("granite", .470, .452, .415, .75, 17); col("gwall", .425, .408, .372, .60, 17); col("soffit", .52, .50, .46, 0, 3); col("gdark", .022, .030, .032, 0, 5); col("dome", .315, .465, .405, .22, 4); col("stair", .43, .415, .385, 0, 17); col("steel", .50, .51, .52, .8)
-col("gold", .575, .395, .222, 0, 10); col("copperd", .050, .032, .028, 0, 5); col("skyg", .050, .110, .160, 0, 5); col("sign_o", .55, .30, .16, .98, 15); col("gran63", .345, .285, .245, 0, 17)
+col("gold", .70, .53, .36, 0, 10); col("copperd", .050, .032, .028, 0, 5); col("skyg", .050, .110, .160, 0, 5); col("sign_o", .55, .30, .16, .98, 15); col("gran63", .345, .285, .245, 0, 17)
 col("shaft", .72, .72, .70, .62, 15); col("deckw", .56, .565, .56, .2); col("obsg", .022, .034, .040, 0, 5); col("roofg", .070, .250, .175, .2); col("plasterw", .52, .51, .48, 0, 3); col("brickd", .235, .135, .095, 0, 1); col("pavb", .290, .225, .190, 0, 17); col("orange", .62, .155, .020, .2)
 col("lotteg", .300, .345, .375, 0, 11); col("fin", .50, .52, .53, .75); col("seamg", .060, .085, .095, 0, 11); col("tradeg", .230, .300, .345, 0, 12); col("panel", .46, .47, .47, .3, 17); col("coexg", .060, .090, .100, 0, 5); col("roofm", .42, .44, .45, .5, 4); col("led", .02, .02, .02, 0, 13); col("signl", .82, .84, .85, .98, 15)
 col("alu", .520, .530, .540, 0, 9); col("aluu", .500, .505, .510, .9, 9); col("grass", .075, .120, .040, 0, 19); col("concw", .40, .395, .38, 0, 3); col("pavw", .36, .355, .345, 0, 17); col("deck", .30, .20, .12, .1); col("glow0", .32, .40, .43, .0, 18); col("glow1", .36, .40, .42, .35, 18); col("glow2", .38, .40, .40, .7, 18)
@@ -777,7 +777,7 @@ def outline_part(x, z, area, table="building_part"):
         g = shapely.transform(shapely.from_wkb(bytes(g)), lambda p: np.stack(ll(p[:, 0], p[:, 1]), 1))
         if abs(g.area-area) < 25: return max(shapely.get_parts(g), key=lambda q: q.area)
 
-for f_ in ("landmarks_more.py", "landmarks_new.py", "landmarks_city.py"): exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f_)).read(), f_, "exec"))
+for f_ in ("landmarks_more.py", "landmarks_new.py", "landmarks_city.py", "landmarks_west.py", "landmarks_rest.py"): exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f_)).read(), f_, "exec"))
 def job(n):
     f = CACHE+n+".pkl"; r = M[n](); o = {}
     B = {k: q.bake() for k, q in r["parts"].items() if q.t}

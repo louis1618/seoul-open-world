@@ -33,6 +33,25 @@ def floor(p, tan, y, hw, k, br):
     a, x, ry, par, line = meet(p, tan, y, hw, .4)
     if len(a): m = above(k[a], br[a], y[a], ry, par, line, p[a]); np.maximum.at(o, a[m], ry[m]+UP)
     return o
+LIFT = [(-3325., -6804., 27., 195., 3.)]   # 수색교 위를 넘는 경의선 고가: 가운데, 이보다 높이 지나는 선로만, 닿는 거리, 들어 올릴 높이
+def lift(E):
+    """지도의 선로 높이가 아래 다리와 너무 붙어 차가 지날 수 없는 자리: 앞뒤로 길게 서서히 들어 올린다"""
+    for x, z, lo, far, up in LIFT:
+        for e in E:
+            if e["k"] != 8 or len(e["x"]) < 2: continue
+            y = np.asarray(e["y"], float); d = np.hypot(e["x"]-x, e["z"]-z); u = np.clip(1-d/far, 0, 1)
+            if np.nan_to_num(np.where(d < 70, y, -99.), nan=-99.).max() > lo: e["y"] = (y+up*u*u*(3-2*u)).astype("f4")
+SAG = [("신원지하차도", 10669.2, 7428.2, [(0, 17.49), (20, 16.95), (45, 16.62), (62, 16.78), (110, 18.6), (165, 21.4)], False),
+       ("갈월동지하차도", 4133., -2166., [(0, 17.5), (9, 17.42), (27, 15.85), (42, 15.3), (52, 15.55), (62, 16.45), (78, 18.75), (93, 20.62), (99, 20.8), (107, 20.8)], True)]   # 이름, 지나는 자리, (길 첫머리에서 잰 거리, 높이), 올리기도 하는지 (차도 가장자리까지는 평평해야 턱이 없다)
+def sag(E, log):
+    """갈라진 램프가 곧바로 위를 넘어 풀이가 맞추지 못하는 굴: 손으로 정한 높이로 낮춘다"""
+    from scipy.interpolate import PchipInterpolator
+    for nm, x, z, k, up in SAG:
+        for i, e in enumerate(E):
+            if e["nm"] != nm or len(e["x"]) < 3 or np.hypot(e["x"]-x, e["z"]-z).min() > 6: continue
+            c = np.r_[0, np.cumsum(np.hypot(np.diff(e["x"].astype(float)), np.diff(e["z"].astype(float))))]; y = np.asarray(e["y"], float); s, h = np.array(k, float).T
+            if abs(y[0]-h[0]) > .8 or c[-1] < s[-1]: continue
+            m = c <= s[-1]; f = PchipInterpolator(s, h)(np.minimum(c, s[-1])); t = np.clip((c-s[-2])/(s[-1]-s[-2]), 0, 1); new = np.where(m, f if up else np.minimum(y, f*(1-t)+y*t), y); new[0] = y[0]; new[-1] = y[-1] if up else new[-1]; e["y"] = new.astype("f4"); log("손으로 낮춘 굴", nm, i, "가장 많이 %.2f m" % np.abs(y-new).max())
 def nudge(E, XY, NP, ground, log):
     if R is None: return
     want = {}   # 간선 → 점마다 비킬 벡터

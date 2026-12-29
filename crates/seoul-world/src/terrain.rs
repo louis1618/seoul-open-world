@@ -87,6 +87,19 @@ impl World {
         }
         h
     }
+    /// 이 타일의 땅에서 도려낼 지하차도의 트인 자리들 (타일 좌표). 이웃 타일에 적힌 길도 함께 본다. maxk: 이 급까지의 길만
+    pub fn pits(&self, t: &TileData, maxk: u8) -> Vec<[V2; 4]> {
+        let o = t.origin();
+        let mut out: Vec<[V2; 4]> = t.edges.iter().filter(|e| e.k <= maxk).flat_map(|e| crate::roads::pits(self, o, e)).collect();
+        for (i, j) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+            let d = [i as f32 * TILE, j as f32 * TILE];
+            for e in self.rims(t.tx + i, t.tz + j).iter().filter(|e| e.k <= maxk) {
+                out.extend(crate::roads::pits(self, add(o, d), e).into_iter().map(|q| q.map(|p| add(p, d))));
+            }
+        }
+        out.retain(|q| { let (a, b) = crate::collide::bounds(q); a[0] < TILE && a[1] < TILE && b[0] > 0.0 && b[1] > 0.0 });
+        out
+    }
     /// 길 edges(타일에서 d만큼 옮긴 좌표)에 맞추어 격자점을 누른다
     fn press_roads(&self, edges: &[Edge], d: V2, o: V2, n: usize, raw: &[f32], h: &mut [f32]) {
         let (s, k) = (TILE / n as f32, n + 1);
@@ -94,7 +107,7 @@ impl World {
             for i in 1..e.pts.len() {
                 let (a, b) = (e.pts[i - 1], e.pts[i]);
                 let vf = e.vflags[i - 1] | e.vflags[i];
-                if a[1].is_nan() && b[1].is_nan() || vf & 2 != 0 {
+                if a[1].is_nan() && b[1].is_nan() || crate::roads::dug(e.vflags[i - 1], e.vflags[i]) {
                     continue;
                 }
                 let (p, q) = ([a[0] + d[0], a[2] + d[1]], [b[0] + d[0], b[2] + d[1]]);

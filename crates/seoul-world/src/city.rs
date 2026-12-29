@@ -467,7 +467,7 @@ fn shop_wall(w: &mut MeshBuf, glass: &mut MeshBuf, q: &mut Wall, y: V2, base: f3
         }
     }
 }
-/// 비탈길에 선 가게는 칸마다 앞길 높이로 내려앉는다. 방 안으로 땅이 솟지 않게 안쪽 땅까지 본다.
+/// 비탈길에 선 가게는 칸마다 앞길 높이로 내려앉는다. 방 안으로 솟는 땅은 dug가 도려낸다.
 fn drops(w: &World, o: V2, base: f32, q: &Wall) -> Vec<f32> {
     let n = bays(q.len);
     let d = mul(sub(q.r, q.l), 1.0 / q.len);
@@ -476,7 +476,7 @@ fn drops(w: &World, o: V2, base: f32, q: &Wall) -> Vec<f32> {
             let mut g = f32::MIN;
             for f in [0.05f32, 0.5, 0.95] {
                 let p = add(q.l, mul(d, (i as f32 + f) * q.len / n as f32));
-                for k in [0.6f32, -1.0, -3.5, -6.0] {
+                for k in [0.6f32, 0.1, -0.4] {
                     let p = add(add(p, mul(q.out, k)), o);
                     g = g.max(w.height(p[0], p[1]));
                 }
@@ -485,6 +485,16 @@ fn drops(w: &World, o: V2, base: f32, q: &Wall) -> Vec<f32> {
             if v > -0.3 { 0.0 } else { v.max(-4.2) }
         })
         .collect()
+}
+/// 가게 방바닥보다 땅이 높은 자리: 땅 그물에서 도려낼 네모
+pub fn dug(w: &World, o: V2, shops: &[Bay]) -> Vec<[V2; 4]> {
+    shops.iter().filter(|s| s.deep > 0.0).filter_map(|s| {
+        let d = right(s.out);
+        let p = |u: f32, k: f32| [s.at[0] + d[0] * u - s.out[0] * k, s.at[2] + d[1] * u - s.out[1] * k];
+        let (h, z) = (s.wide * 0.5, ROOM[0] * s.deep + 0.1);
+        let high = [0.4f32, 1.5, 3.0, 4.5, 6.0].iter().filter(|k| **k <= z + 0.8).any(|k| [-h, 0.0, h].iter().any(|u| { let q = p(*u, *k); w.height(q[0] + o[0], q[1] + o[1]) > s.at[1] - 0.03 }));
+        high.then(|| [p(-h, 0.02), p(h, 0.02), p(h, z), p(-h, z)])
+    }).collect()
 }
 /// 건물 안에 방이 들어갈 자리가 있는지: 벽을 뚫고 나가거나 다른 가게와 겹치면 얕게 줄이고, 그래도 안 되면 놓지 않는다.
 fn rooms(b: &Building, fronts: &[Wall], shops: &mut [Bay]) {

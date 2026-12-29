@@ -1,5 +1,6 @@
 //! 실제 물리로 서울 곳곳을 달려 보며 노면이 매끄러운지 잰다: 울컥거림, 뜸, 부딪힘, 막힘.
 //! cruise [몇 길] [씨앗] — 환경 변수 OUT=자리를 적을 파일. 다른 차 없이 달린다 (길만 본다)
+//! DIVE=1이면 지하차도마다 그 앞에서 들어가 지나서 나온다
 use glam::Vec3;
 use seoul_sim::{CityEnv, car::*, driver::*};
 use seoul_world::{World, collide::{Colliders, TileCollider}, data::TILE, net::*};
@@ -34,6 +35,21 @@ fn main() {
     let (n, seed) = (arg(1, 80), arg(2, 7));
     let w = Arc::new(World::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/world"))).unwrap());
     let g = Graph::build(&w);
+    // 지하차도: 토막 번호, 가운데, 방향
+    let mut pits: Vec<(EdgeId, [f32; 2], [f32; 2])> = vec![];
+    if std::env::var("DIVE").is_ok() {
+        for tz in -30..16 { for tx in -18..40 {
+            let Some(t) = w.tile(tx, tz) else { continue };
+            let o = t.origin();
+            for (i, e) in t.edges.iter().enumerate().filter(|(_, e)| e.k <= 5 && e.vflags.iter().any(|v| v & seoul_world::roads::OPEN != 0)) {
+                let (a, b, m) = (e.pts[0], e.pts[e.pts.len() - 1], e.pts[e.pts.len() / 2]);
+                let l = (b[0] - a[0]).hypot(b[2] - a[2]).max(1.0);
+                pits.push((edge_id(&w.meta, tx, tz, i), [o[0] + m[0], o[1] + m[2]], [(b[0] - a[0]) / l, (b[2] - a[2]) / l]));
+            }
+        } }
+        println!("지하차도 토막 {}", pits.len());
+    }
+    let pits = &pits;
     let (next, out, sum) = (AtomicU64::new(0), Mutex::new(Vec::<(f32, &str, Vec3, f32, String, u64)>::new()), Mutex::new([0.0f64; 8]));
     std::thread::scope(|sc| {
         for _ in 0..4 {
@@ -44,6 +60,16 @@ fn main() {
                 let mut rnd = || { r ^= r << 13; r ^= r >> 7; r ^= r << 17; (r % 1_000_000) as f32 / 1e6 };
                 // 서울 안의 아무 곳에서 2~6 km 떨어진 곳까지
                 let Some((path, s, e)) = (0..60).find_map(|_| {
+                    if !pits.is_empty() {
+                        let (u, m, d) = pits[(rnd() * pits.len() as f32) as usize % pits.len()];
+                        let s = nearest(&w, m[0] - d[0] * 500.0, m[1] - d[1] * 500.0, 4, |e| !e.tunnel)?;
+                        let e = nearest(&w, m[0] + d[0] * 600.0, m[1] + d[1] * 600.0, 4, |e| !e.tunnel)?;
+                        let mut path = g.route(s.edge, true, u)?;
+                        if path.len() > 24 { return None }
+                        let (_, fwd) = path.pop()?;
+                        path.extend(g.route(u, fwd, e.edge)?);
+                        return Some((path, s, e));
+                    }
                     let (x, z) = (-9000.0 + rnd() * 30000.0, -14000.0 + rnd() * 21000.0);
                     let (a, d) = (rnd() * std::f32::consts::TAU, 2000.0 + rnd() * 4000.0);
                     let s = nearest(&w, x, z, 4, |e| !e.tunnel)?;

@@ -16,11 +16,12 @@ def main():
         if not o: miss += 1; lay.append((np.zeros(len(e["x"]), "i1"), np.zeros(len(e["x"]), "i1"))); continue
         lay.append((o[0]["lev"], o[0]["typ"]))
     print("간선", len(E), "층을 못 찾은 것", miss, flush=True)
-    I = np.array([i for i, e in enumerate(E) if e["k"] <= 7 and len(e["x"]) > 1]); G = np.array([shapely.LineString(np.c_[E[i]["x"], E[i]["z"]]) for i in I], object); T = shapely.STRtree(G); a, b = T.query(G, "intersects"); m = a < b; a, b = a[m], b[m]; X = shapely.intersection(G[a], G[b]); out, C = [], collections.Counter()
+    I = np.array([i for i, e in enumerate(E) if e["k"] <= 8 and len(e["x"]) > 1]); G = np.array([shapely.LineString(np.c_[E[i]["x"], E[i]["z"]]) for i in I], object); T = shapely.STRtree(G); a, b = T.query(G, "intersects"); m = a < b; a, b = a[m], b[m]; X = shapely.intersection(G[a], G[b]); out, C = [], collections.Counter()
     def at(i, w):
         e = E[i]; s = np.hypot(e["x"]-w.x, e["z"]-w.y); q = int(s.argmin()); r = [v for v in (q-1, q, q+1) if 0 <= v < len(s)]; r = sorted(r, key=lambda v: s[v])[:2]; l, t = lay[i]; return int(l[r[0]]) if l[r[0]] else int(l[r[-1]]), max((int(t[v]) for v in r), key=lambda v: (v == 2, v))
     for p, q, w0 in zip(a, b, X):
         i, j = int(I[p]), int(I[q])
+        if E[i]["k"] == 8 and E[j]["k"] == 8: continue
         for w in shapely.get_parts(w0):
             if w.is_empty: continue
             if w.geom_type != "Point": w = shapely.get_point(w, 0)

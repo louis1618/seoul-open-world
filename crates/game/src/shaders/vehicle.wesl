@@ -112,11 +112,28 @@ fn relief(n: vec3<f32>, wp: vec3<f32>, uv: vec2<f32>, b: vec2<f32>, k: f32) -> v
     let m = 1.0 / sqrt(max(max(dot(t, t), dot(s, s)), 1e-20)); return normalize(n + (t * b.x + s * b.y) * m * k);
 }
 fn unpack565(t: u32) -> vec3<f32> { return vec3(f32((t >> 11u) & 31u) / 31.0, f32((t >> 5u) & 63u) / 63.0, f32(t & 31u) / 31.0); }
+// 유리 너머의 실내: 유리에 적힌 창턱·지붕·앞좌석 자리로 좌석과 운전자, 맞은편 창으로 드는 바깥빛을 그린다
+fn round_(p: vec2<f32>, h: vec2<f32>, r: f32) -> f32 { let q = abs(p) - h + r; return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - r; }
+fn cab_room(uv: vec2<f32>, wp: vec3<f32>, inst: u32, tag: u32, w: World) -> vec3<f32> {
+    let hi = floor(uv.x * 0.1 + 0.001); let top = hi * 0.01; let belt = uv.x - hi * 10.0; let zf = uv.y - 10.0; let M = get_world_from_local(inst); let R = mat3x3(normalize(M[0].xyz), normalize(M[1].xyz), normalize(M[2].xyz));
+    let p = (wp - M[3].xyz) * R; let d0 = normalize((wp - view.world_position) * R); let d = select(d0, vec3(0.001), abs(d0) < vec3(0.001)); let day = (w.sun * 0.012 + dot(w.amb, vec3(0.34)) * 0.55) * (1.0 - w.night); let sky = day * vec3(0.95, 1.0, 1.05) * 0.62 + vec3(1.0, 0.72, 0.45) * 1.1 * w.lamps; let dark_ = day * 0.050 + 0.02 * w.lamps;
+    let lorry = zf < -1.0; let back = select(1.75, 0.20, lorry); let tx = (sign(d.x) * 0.70 - p.x) / d.x; let ty = (select(belt - 0.20, top, d.y > 0.0) - p.y) / d.y; let tz = (select(zf - 1.35, zf + back, d.z > 0.0) - p.z) / d.z; let t = max(min(select(tx, 99.0, tx < 0.02), min(select(ty, 99.0, ty < 0.02), select(tz, 99.0, tz < 0.02))), 0.02); let q = p + d * t; let e = clamp(length(fwidth(wp)) * 1.5, 0.004, 0.10);
+    var c = vec3(dark_); if t == ty && d.y > 0.0 { c = vec3(dark_ * 3.0); }
+    if t == tx { let pil = smoothstep(0.045, 0.045 + e, abs(q.z - zf - 0.16)) * smoothstep(-e, e, zf + select(1.45, 0.02, lorry) - q.z) * smoothstep(-e, e, q.z - zf + 0.92 - (top - q.y) * 0.6); c = mix(c, sky, smoothstep(belt - e, belt + e, q.y) * (1.0 - smoothstep(top - 0.05 - e, top - 0.05 + e, q.y)) * pil); }
+    if t == tz { c = mix(c, sky * 0.9, smoothstep(belt - e, belt + e, q.y) * (1.0 - smoothstep(top - 0.07 - e, top - 0.07 + e, q.y)) * (1.0 - smoothstep(0.55 - e, 0.55 + e, abs(q.x)))); }
+    // 앞좌석과 뒷좌석, 운전자
+    for (var i = 0; i < 2; i++) { let far = (i == 0) == (d.z > 0.0); let row = select(0.0, 0.88, far); if row > 0.5 && lorry { continue; }
+        let ts = (zf + row - p.z) / d.z; if ts < 0.0 || ts > t { continue; } let s = p + d * ts; let x = abs(s.x) - 0.36; let seat = min(round_(vec2(x, s.y - belt + 0.12), vec2(0.235, 0.25), 0.09), min(round_(vec2(x, s.y - belt - 0.235), vec2(0.13, 0.085), 0.05), max(abs(x) - 0.05, abs(s.y - belt - 0.13) - 0.04)));
+        c = mix(c, vec3(1.0, 0.98, 0.95) * day * 0.040 + 0.03 * w.lamps, 1.0 - smoothstep(-e, e, seat)); }
+    if (tag & 0x100000u) == 0u { let ts = (zf - 0.16 - p.z) / d.z; if ts > 0.0 && ts < t { let s = p + d * ts - vec3(-0.36, belt, 0.0); let own = fract(f32(tag >> 24u) * 0.377); let hd = length(vec2(s.x, (s.y - 0.245) * 0.84)) - 0.092; let bd = round_(vec2(s.x, s.y + 0.20 + abs(s.x) * 0.35), vec2(0.235, 0.32), 0.12); let skin = step(s.y, 0.275) * step(d.z, 0.0) + step(s.y, 0.30) * step(0.0, d.z);
+        let cloth = pick(vec3(0.05, 0.055, 0.07), vec3(0.34, 0.33, 0.31), vec3(0.10, 0.13, 0.20), vec3(0.17, 0.13, 0.10), own); c = mix(c, cloth * day * 0.55 + cloth * 0.4 * w.lamps, (1.0 - smoothstep(-e, e, bd)) * step(0.0, d.z)); c = mix(c, mix(vec3(0.020, 0.017, 0.015), vec3(0.36, 0.235, 0.175), skin * step(0.0, d.z)) * (day * 0.55 + 0.4 * w.lamps), 1.0 - smoothstep(-e, e, hd)); } }
+    return c * vec3(0.80, 0.88, 0.86);
+}
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let tag = get_tag(vin.instance_index); let m = i32(round(vin.color.r * 255.0)); let wp = vin.world_position.xyz; let gp = wp.xz + w.origin;
     var N = normalize(vin.world_normal); if !front { N = -N; }
-    let V = normalize(view.world_position - wp); let sc = unpack565(tag & 0xffffu); let paint = faded(sc * sc * mix(1.0, 0.64, smoothstep(0.35, 0.80, min(sc.r * sc.r, sc.b * sc.b))), 0.94); let second = select(vec3(0.75), vec3(0.03, 0.12, 0.36), ((tag >> 23u) & 1u) != 0u);
+    let V = normalize(view.world_position - wp); let sc = unpack565(tag & 0xffffu); let paint = faded(sc * sc * mix(1.0, 0.64, smoothstep(0.35, 0.80, min(sc.r * sc.r, sc.b * sc.b))), select(0.80, 0.66, sc.g > max(sc.r, sc.b))); let second = select(vec3(0.75), vec3(0.03, 0.12, 0.36), ((tag >> 23u) & 1u) != 0u);
     let low = (tag & 0x10000u) != 0u; let brake = (tag & 0x20000u) != 0u; let bl = (tag & 0x40000u) != 0u; let br = (tag & 0x80000u) != 0u; let sign = (tag & 0x200000u) != 0u; let tick = step(0.45, fract(w.time * 1.45));
     var s = surf(vec3(0.02), 0.5, N); let inside = vin.color.b > 0.5; let shut = vin.color.g; let uvd = fwidth(vin.uv); let grain = fwidth(vin.uv.x) + fwidth(vin.uv.y); let grime = fbm(wp.xy * 1.3 + wp.zz); var coat = 0.0; var crough = 0.06; var alpha = 1.0; let lit = dim(6500.0, 190.0, w.night);
     switch m {
@@ -125,7 +142,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         case 2: { s.base = vec3(0.028); s.rough = 0.62; }
         case 3: { s.base = vec3(0.020) * (0.8 + 0.5 * grime); s.rough = 0.92; }
         case 4: { s.base = vec3(0.60, 0.61, 0.63); s.rough = 0.24; s.metal = 0.95; }
-        case 5: { s.base = vec3(0.008, 0.011, 0.013); s.rough = 0.05; s.refl = 0.65; s.glow = vec3(0.35, 0.40, 0.5) * 0.2 * w.lamps; }
+        case 5: { s.base = vec3(0.008, 0.011, 0.013); s.rough = 0.05; s.refl = 0.65; s.glow = vec3(0.35, 0.40, 0.5) * 0.2 * w.lamps; if vin.uv.y > 1.0 { s.glow = cab_room(vin.uv, wp, vin.instance_index, tag, w); } }
         case 41: { // 버스 창: 유리 너머로 밝은 천장 등과 손잡이, 앉고 선 승객의 그림자가 비친다. 밤에는 안이 환하다
             let M = get_world_from_local(vin.instance_index); let R = mat3x3(M[0].xyz, M[1].xyz, M[2].xyz); let lp = (wp - M[3].xyz) * R; let ld = normalize((wp - view.world_position) * R); let ax = max(abs(ld.x), 0.12); let flank = abs(lp.x) > 1.15;
             let t = select(1.1 / max(abs(ld.z), 0.2), 1.05 / ax, flank); let q = lp + ld * t; let far_ = smoothstep(0.02, 0.10, length(fwidth(wp))); var c = mix(vec3(0.30, 0.31, 0.32), vec3(0.62, 0.62, 0.60), smoothstep(1.3, 2.5, q.y));
@@ -133,11 +150,21 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let seat = 1.0 - smoothstep(-0.02, 0.02, max(abs(x) - 0.30, q.y - 1.62)); c = mix(c, vec3(0.05, 0.12, 0.30), seat);
             let up = select(1.60, 1.98, h.y > 0.6); let head_ = length(vec2(x * 0.82 - (h.x - 0.5) * 0.10, q.y - up)) - 0.115; let body_ = max(abs(x * 0.82 - (h.x - 0.5) * 0.10) - 0.21 + 0.25 * max(q.y - up + 0.32, 0.0), q.y - up + 0.13); let who = (1.0 - smoothstep(-0.02, 0.02, min(head_, body_))) * step(h.x, 0.62);
             c = mix(c, mix(vec3(0.03, 0.025, 0.022), pick(vec3(0.10, 0.11, 0.14), vec3(0.30, 0.27, 0.22), vec3(0.24, 0.05, 0.05), vec3(0.06, 0.12, 0.20), h.y), step(head_, 0.0) * 0.0 + step(0.0, head_)), who); let bar = band(q.z / 1.1, 0.48, 0.52, 0.03) * step(1.2, q.y); c = mix(c, vec3(0.66, 0.50, 0.06), bar * 0.8);
-            let tube_ = smoothstep(2.30, 2.42, q.y); c = mix(c, vec3(0.34, 0.34, 0.33), far_ * 0.6);
-            s.base = vec3(0.010, 0.013, 0.015); s.rough = 0.05; s.refl = 0.65; s.glow = c * (vec3(1.0, 0.98, 0.92) * (9.0 + 16.0 * tube_) * w.lamps * w.night + dot(w.amb, vec3(0.33)) * 0.10 * (1.0 - w.night)); }
+            let tube_ = smoothstep(2.30, 2.42, q.y); let dim_ = max(seat, who);
+            // 낮에는 맞은편 창으로 바깥빛이 들어와 의자와 승객이 그 앞에 검게 선다
+            let day_ = (w.sun.g * 0.012 + dot(w.amb, vec3(0.33)) * 0.55) * (1.0 - w.night); let t2 = select(2.3 / max(abs(ld.z), 0.2), 2.25 / ax, flank); let q2 = lp + ld * t2; let ef = max(length(fwidth(wp)) * 2.0, 0.015);
+            let pane = smoothstep(1.24 - ef, 1.24 + ef, q2.y) * (1.0 - smoothstep(2.34 - ef, 2.34 + ef, q2.y)) * smoothstep(0.06, 0.06 + ef, abs(fract(q2.z / 1.34) - 0.5) * -1.34 + 0.67) * step(abs(q2.z), 5.0); let through = day_ * (vec3(0.30, 0.335, 0.33) * pane * (1.0 - dim_) + c * 0.10 + tube_ * 0.05);
+            c = mix(c, vec3(0.34, 0.34, 0.33), far_ * 0.6);
+            s.base = vec3(0.010, 0.013, 0.015); s.rough = 0.05; s.refl = 0.65; s.glow = c * (vec3(1.0, 0.98, 0.92) * (9.0 + 16.0 * tube_) * w.lamps * w.night) + through * select(1.0, 0.6, abs(lp.x) < 1.15); }
         case 6: { s.base = vec3(0.036, 0.035, 0.034) * (0.85 + 0.3 * grime); s.rough = 0.72; s.occ = 0.6; }
         case 7: { s.base = vec3(0.34, 0.32, 0.29); s.rough = 0.8; s.occ = 0.6; }
-        case 8: { s.base = vec3(0.75, 0.78, 0.80); s.rough = 0.12; s.refl = 0.7; s.glow = vec3(1.0, 0.95, 0.86) * select(dim(2600.0, 60.0, w.night), dim(9000.0, 520.0, w.night), low) * select(1.0, 0.0, (tag & 0x100000u) != 0u); }
+        case 8: { s.base = vec3(0.75, 0.78, 0.80); s.rough = 0.12; s.refl = 0.7; s.glow = vec3(1.0, 0.95, 0.86) * select(dim(2600.0, 60.0, w.night), dim(9000.0, 520.0, w.night), low) * select(1.0, 0.0, (tag & 0x100000u) != 0u);
+            if vin.uv.y > 1.9 { // 전조등 속: 은빛 반사판과 어두운 볼록 렌즈, 위쪽의 가는 낮등
+                let asp = max(floor(vin.uv.y * 0.5) * 0.25, 0.25); let q = vec2(vin.uv.x, vin.uv.y - 2.0 * floor(vin.uv.y * 0.5)); let n = clamp(floor(asp / 1.15), 1.0, 4.0); let cw = asp / n; let i = floor(q.x / cw); let o = vec2(q.x - (i + 0.5) * cw, q.y - 0.54); let e = max(length(fwidth(q)), 0.004);
+                let rad = length(o); let R = 0.33 * min(cw, 1.0); let bulb = 1.0 - smoothstep(R - e, R + e, rad); let ring = 1.0 - smoothstep(0.03, 0.03 + e, abs(rad - R - 0.03)); let rim = min(min(q.x, asp - q.x), min(q.y, 1.0 - q.y)); let drl = (1.0 - smoothstep(0.05, 0.05 + e, abs(q.y - 0.14))) * smoothstep(0.06, 0.06 + e, rim); let far_ = smoothstep(0.25, 0.8, e);
+                let rib = fract(atan2(o.y, o.x) * 2.55); s.base = mix(vec3(0.50, 0.51, 0.53) * mix(0.35 + 0.65 * smoothstep(0.08, 0.5, rib) , 0.8, smoothstep(0.03, 0.12, e)) * mix(0.55, 1.0, smoothstep(R, 0.62, rad)), vec3(0.030, 0.034, 0.040), bulb * (1.0 - far_)); s.base = mix(s.base, vec3(0.66), ring * (1.0 - far_)); s.base *= mix(0.25, 1.0, smoothstep(0.0, 0.05, rim));
+                s.metal = 0.75 * (1.0 - bulb); s.rough = mix(0.22, 0.06, bulb); coat = 1.0; crough = 0.03;
+                let core = exp(-rad * rad / (R * R * 0.40)); s.glow *= mix(drl * select(1.0, 0.8, low) + select(0.012, 0.05 + 1.5 * core, low) , select(0.10, 0.55, low), far_); } }
         case 9: { s.base = vec3(0.32, 0.006, 0.006); s.rough = 0.15; s.glow = vec3(1.0, 0.03, 0.02) * (select(0.0, dim(1100.0, 42.0, w.night), low) + select(0.0, lit * 0.7, brake)); }
         case 10: { s.base = vec3(0.30, 0.006, 0.006); s.rough = 0.15; s.glow = vec3(1.0, 0.03, 0.02) * (select(0.0, dim(600.0, 22.0, w.night), low) + select(0.0, lit * 1.4, brake)); }
         case 11, 12: { s.base = vec3(0.50, 0.17, 0.01); s.rough = 0.15; let on = select(br, bl, m == 11); s.glow = vec3(1.0, 0.36, 0.02) * select(0.0, lit * 1.5 * tick, on); }
@@ -187,7 +214,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let M = get_world_from_local(vin.instance_index); let Rl = mat3x3(normalize(M[0].xyz), normalize(M[1].xyz), normalize(M[2].xyz)); let lp = (wp - M[3].xyz) * Rl; let ln = N * Rl; let own = fract(f32(tag >> 24u) * 0.387 + f32(tag & 0xffu) * 0.113);
         let uvl = select(select(lp.zy, lp.xy, abs(ln.z) > 0.7), lp.xz, abs(ln.y) > 0.6); let gr = textureSampleLevel(gcol, gsam, uvl * vec2(0.42, 0.55) + vec2(own * 7.0, own * 3.0), 16, max(log2(length(wp - view.world_position) * 420.0 / view.viewport.w), 0.0)).rgb; let flat_ = smoothstep(0.35, 0.85, ln.y); let low_ = exp(-max(lp.y - 0.22, 0.0) / 0.26) * (1.0 - flat_);
         let dirty = (0.35 + 0.9 * own) * (1.0 - 0.8 * w.rain); let film_ = clamp(low_ * (0.30 + 0.75 * gr.b + 0.4 * grime) + flat_ * (0.05 + 0.24 * gr.b) + 0.10 * gr.b * gr.g, 0.0, 0.8) * dirty;
-        s.base = mix(s.base, vec3(0.19, 0.172, 0.148), film_ * select(0.55, 0.30, m == 5 || m == 41)); s.rough = mix(s.rough, 0.75, film_ * 0.8); crough = clamp(0.045 + 0.05 * gr.b + 0.55 * film_, 0.045, 0.7); coat *= 1.0 - 0.55 * film_; }
+        s.base = mix(s.base, vec3(0.19, 0.172, 0.148), film_ * select(0.42, 0.26, m == 5 || m == 41)); s.rough = mix(s.rough, 0.75, film_ * 0.8); crough = clamp(0.045 + 0.05 * gr.b + 0.55 * film_, 0.045, 0.7); coat *= 1.0 - 0.55 * film_; }
     if m != 6 && m != 7 && m != 14 && m != 20 && !inside { let q = weather(s, w, gp, up, -1.0, N); let keep = s.rough; s = q; if coat > 0.0 || m == 5 { s.rough = mix(min(keep, 0.33), 0.75, w.snow * step(0.7, up)); } }
     var q = pbr_input_from_standard_material(vin, front);
     q.material.base_color = vec4(max(s.base, vec3(0.0)), alpha); q.material.perceptual_roughness = clamp(s.rough, 0.045, 1.0); q.material.metallic = s.metal; q.material.reflectance = vec3(s.refl); q.material.emissive = vec4(s.glow, 1.0);

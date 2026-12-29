@@ -158,7 +158,7 @@ def sag(D, up):
         if len(r) < 8 or s[-1]-s[0] < 120: continue
         q = np.arange(s[0], s[-1], 5.0); v = np.interp(q, s, y); c = grey_closing(np.pad(v, 48, mode="edge"), 48)[48:-48]; e = np.clip(np.minimum(q-q[0], q[-1]-q)/80, 0, 1)
         D["y"][r] = np.interp(s, q, np.maximum(gaussian_filter1d(c, 5), v)*e+v*(1-e))
-def across(l, xy, ty, s, hg, cap, low, RD, RG, rtree):
+def across(l, xy, ty, s, hg, cap, low, RD, RG, rtree, tops):
     """땅에 깔린 선로가 찻길과 같은 높이로 엇갈리는 자리: 굴 어귀가 가까우면 굴을 길 너머까지 늘이고, 아니면 고가로 넘는다"""
     G = shapely.linestrings(np.stack([xy[:-1], xy[1:]], 1)); A, B = rtree.query(G, "intersects"); tun = np.nonzero(ty == 2)[0]; o = ty.copy(); done = []
     for turn, i, e in [(t, i, e) for t in (0, 1) for i, e in zip(A, B)]:   # 위로 지나는 길부터 본다
@@ -168,7 +168,7 @@ def across(l, xy, ty, s, hg, cap, low, RD, RG, rtree):
         r = RD[e]; c = np.r_[0, np.cumsum(np.hypot(np.diff(r["x"].astype(float)), np.diff(r["z"].astype(float))))]; m = RG[e].project(q); j = min(np.searchsorted(c, m), len(c)-1)
         if np.asarray(r["tun"])[j] or np.asarray(r["tun"])[max(j-1, 0)]: continue
         y = float(np.interp(m, c, r["y"])); w = float(np.interp(m, c, r["wv"]))/2+5
-        if y > hg[i]+(2.6 if ty[i] == 0 else 4.6):   # 길이 위로 지난다
+        if y > hg[i]+(2.6 if ty[i] == 0 else 8.5) and not (ty[i] == 1 and tops(e, xy[i])):   # 길이 위로 지난다
             if ty[i] == 0 and turn == 0: cap[np.abs(s-s[i]) < w] = np.fmin(cap[np.abs(s-s[i]) < w], y-5.6)
             continue
         if ty[i] == 1 or turn == 0: continue
@@ -183,6 +183,18 @@ def heights(L):
     ALL = pickle.load(open(OUT+"roads.pkl", "rb"))["E"]; E = [e for e in ALL if e["k"] == 8]; R2 = pickle.load(open(OUT+"roads2.pkl", "rb"))["E"]; RD = [e for e in R2 if e["k"] <= 7 and len(e["x"]) > 1 and not (np.asarray(e["tun"]) > 0).all()]   # 찻길은 다듬은 뒤의 높이로 본다
     for e in RD: e["y"] = np.where(np.isfinite(e["y"]), e["y"], ground(e["x"].astype(float), e["z"].astype(float))+.05)
     RG = [shapely.LineString(np.c_[e["x"], e["z"]]) for e in RD]; rtree = shapely.STRtree(RG); G = [shapely.LineString(np.c_[e["x"], e["z"]]) for e in E]; tree = shapely.STRtree(G); es = [np.r_[0, np.cumsum(np.hypot(np.diff(e["x"]), np.diff(e["z"])))] for e in E]
+    # 지도에 철길이 위라고 적힌 엇갈림: 찻길이 아무리 높이 떠 있어도 선로가 그 위로 지난다 (찻길 번호 → 자리들)
+    BK = pickle.load(open(OUT+"layers.pkl", "rb"))["cross"]; OVER = collections.defaultdict(list)
+    for i, j, u, x, z in BK:
+        if ALL[i]["k"] == 8 and u > 0 and ALL[j]["k"] <= 7: OVER[j].append((x, z))
+        elif ALL[j]["k"] == 8 and u < 0 and ALL[i]["k"] <= 7: OVER[i].append((x, z))
+    tops = lambda e, p: any(abs(x-p[0]) < 30 and abs(z-p[1]) < 30 for x, z in OVER.get(RD[e].get("src", -1), ()))
+    # 땅 밑으로 내려간 지하차도의 자리 (x, z, 노면 높이, 반폭): 지하철 굴과 대합실은 그 아래로 지난다
+    ug = []
+    for e in R2:
+        if not e.get("ug"): continue
+        t = np.asarray(e["tun"]).astype(bool); c = np.r_[0, np.cumsum(np.hypot(np.diff(e["x"].astype(float)), np.diff(e["z"].astype(float))))]; q = np.linspace(0, c[-1], int(c[-1]/4)+2); f = lambda v: np.interp(q, c, np.asarray(v, float)); p = np.c_[f(e["x"]), f(e["z"]), f(e["y"]), f(e["wv"])/2]; ug.append(p[(f(t) > .5) & (p[:, 2] < ground(p[:, 0], p[:, 1])-.8)])
+    ug = np.concatenate(ug) if ug else np.zeros((0, 4)); np.save(OUT+"ug.npy", ug.astype("f4")); utree = cKDTree(ug[:, :2]) if len(ug) else None
     lvl = collections.defaultdict(list)
     for p in P:
         l = (p[3] or {}).get("level")
@@ -193,7 +205,12 @@ def heights(L):
             xy, ty = tr[0], tr[1]; n = len(xy); s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]; hg = ground(xy[:, 0], xy[:, 1]); fix = np.full(n, np.nan)
             up = np.nonzero(ty != 2)[0]; pt = shapely.points(xy[up]); a, b = tree.query(pt, "dwithin", 1.2)
             cap = np.full(n, np.nan); low0 = np.full(n, np.nan)
-            if l["id"] in OWN: ty = tr[1] = across(l, xy, ty.copy(), s, hg, cap, low0, RD, RG, rtree)
+            if l["id"] in OWN: ty = tr[1] = across(l, xy, ty.copy(), s, hg, cap, low0, RD, RG, rtree, tops)
+            if utree is not None and (ty == 2).any():   # 지하차도 밑을 지나는 굴
+                k = np.nonzero(ty == 2)[0]
+                for q, L_ in zip(k, utree.query_ball_point(xy[k], 16.0)):
+                    L_ = [j for j in L_ if np.hypot(*(ug[j, :2]-xy[q])) < ug[j, 3]+3.2]
+                    if L_: cap[q] = np.fmin(cap[q], float(ug[L_, 2].min())-6.0)
             low = np.full(n, np.nan)   # 고가의 아래 한계: 밑을 지나는 길 위로 차가 지날 만큼 띄운다
             if l["id"] in OWN:
                 a = b = []; k = np.nonzero(ty == 1)[0]
@@ -202,7 +219,7 @@ def heights(L):
                     A_, B_ = rtree.query(shapely.points(xy[k]), "dwithin", 7.0)
                     for q, e in zip(A_, B_):
                         m = RG[e].project(shapely.Point(xy[k[q]])); c_ = np.r_[0, np.cumsum(np.hypot(np.diff(RD[e]["x"]), np.diff(RD[e]["z"])))]; yr = np.interp(m, c_, RD[e]["y"])
-                        if yr < hg[k[q]]+5.5 and dq[q] > 25: low[k[q]] = max(low[k[q]], yr+5.4+min(1.2, (dq[q]-25)*.03))
+                        if (yr < max(hg[k[q]], 1.5)+8.5 or tops(e, xy[k[q]])) and dq[q] > 25: low[k[q]] = max(low[k[q]], yr+5.4+min(1.2, (dq[q]-25)*.03))   # 개천을 건너는 낮은 다리도 고가 선로보다는 아래다
                     # 강을 건너는 곳: 지도에 있던 철길이나 나란한 다리의 상판 높이에 맞춘다. 7호선 청담대교와 공항철도 영종대교는 찻길 아래층이다
                     for q in np.nonzero(hg[k] < 1.0)[0]:
                         c_ = shapely.Point(xy[k[q]]); near = [np.interp(G[e].project(c_), es[e], E[e]["y"])+.4 for e in tree.query(c_, "dwithin", 8.0)] if l["id"] != "7" else []

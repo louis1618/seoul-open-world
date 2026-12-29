@@ -46,7 +46,7 @@ fn main() {
         for e in t.edges.iter().filter(|e| e.k <= 7 && !e.low()) {
             for i in 1..e.pts.len() {
                 let (a, b) = (e.pts[i - 1], e.pts[i]);
-                if a[1].is_nan() && b[1].is_nan() || (e.vflags[i - 1] | e.vflags[i]) & 2 != 0 { continue }
+                if a[1].is_nan() && b[1].is_nan() || seoul_world::roads::dug(e.vflags[i - 1], e.vflags[i]) { continue }
                 let (p, q) = ([a[0], a[2]], [b[0], b[2]]);
                 let l = len(sub(q, p));
                 let r = right(norm(sub(q, p)));

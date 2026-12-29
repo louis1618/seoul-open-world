@@ -401,7 +401,7 @@ impl Env for Below<'_> {
         if let Some(m) = self.mall(x, z, y) {
             return m.push_out(x, z, y, h, r);
         }
-        let deep = y < self.w.height(x, z) - 0.7;
+        let deep = y < self.w.height(x, z) - 0.7 && y < self.city.ground(x, z, y + 0.2).y - 0.7;   // 지하차도와 터널 안에서는 그 벽이 막는다
         if !deep && let Some(d) = self.city.push_out(x, z, y, h, r) {
             return Some(d);
         }
@@ -563,13 +563,13 @@ fn berth(l: &Line, t: &Track, s: f64, i: u32) -> (DVec3, Quat) {
     ((f + k) * 0.5, Transform::default().looking_to(d, Vec3::Y).rotation)
 }
 /// 열차를 시각표대로 굴린다. 타고 있으면 몸도 함께 옮긴다.
-fn roll(time: Res<Time>, c: Res<Climate>, map: Res<Map>, eye: Res<Eye>, mut rail: ResMut<Rail>, mut p: ResMut<Player>, mut cam: ResMut<CamState>) {
+fn roll(time: Res<Time>, c: Res<Climate>, map: Res<Map>, col: Res<crate::stream::Col>, eye: Res<Eye>, mut rail: ResMut<Rail>, mut p: ResMut<Player>, mut cam: ResMut<CamState>) {
     let rail = &mut *rail;
     let net = rail.sub.net.clone();
     let t = c.clock;
     let was = rail.ride.and_then(|r| rail.pose(r.line, r.track, r.id, r.car));
     let e = eye.pos;
-    let top = map.0.height(e.x as f32, e.z as f32) as f64;
+    let top = col.0.trench(e.x as f32, e.z as f32).unwrap_or_else(|| map.0.height(e.x as f32, e.z as f32)) as f64;
     rail.deep = rail.sub.hole(e.x as f32, e.z as f32, e.y as f32).is_some_and(|h| e.y < h.1.y as f64 + 1.2) || e.y < top - 1.0;
     rail.mall = map.0.malls.iter().position(|m| m.holds(e.x as f32, e.z as f32, e.y as f32));
     rail.deep |= rail.mall.is_some();

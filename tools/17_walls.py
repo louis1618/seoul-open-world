@@ -18,6 +18,8 @@ mil += [g.buffer(20) for _, g in geo(f"select names.primary, geometry from '{R}l
 MIL = shapely.union_all(shapely.make_valid(np.array(mil, object))); shapely.prepare(MIL)
 PAL = shapely.union_all([shapely.Point(*map(float, ll(o, a))).buffer(r) for a, o, r in ((37.5790, 126.9770, 520), (37.5810, 126.9925, 430), (37.5790, 126.9955, 300), (37.5745, 126.9940, 330), (37.5658, 126.9750, 230), (37.5712, 126.9683, 210), (37.5764, 126.9870, 100))])
 HAN = shapely.union_all([shapely.Point(*map(float, ll(o, a))).buffer(r) for a, o, r in ((37.5826, 126.9850, 420), (37.5770, 126.9715, 330), (37.5735, 126.9880, 200), (37.5590, 126.9935, 200), (37.6540, 126.9450, 500))])
+import json
+PITS = shapely.union_all([shapely.LineString([v["a"], v["b"]]).buffer(v["w"]+3, cap_style="flat") for v in (e.get("valley") for e in json.load(open(OUT+"monuments.json"))) if v])   # 땅을 갈라 낸 건물(ECC)은 유리벽이 제 벽이다
 SNM, HALL = shapely.Point(4493.7, -3829.0), shapely.Point(4636.6, -5888.6)
 out = []; n = [0]*6; km = [0.0]*6
 for (cls, h, tags), g in geo(f"select class, height, source_tags, geometry from '{R}infrastructure.parquet' where class in ('wall','city_wall','retaining_wall')"):
@@ -33,6 +35,7 @@ for (cls, h, tags), g in geo(f"select class, height, source_tags, geometry from 
     for l in lines:
         l = shapely.simplify(shapely.difference(l, MIL), .12)
         if k == 2 and l.distance(HALL) < 40: continue   # 근정전 월대는 전각과 함께 따로 세운다 (palace.rs)
+        l = shapely.difference(l, PITS)
         if l.distance(SNM) < 45: l = shapely.difference(l, SNM.buffer(18.5)); k, h = 1, 6.9   # 숭례문 양쪽에 되살린 성곽
         for s in shapely.get_parts(l):
             if s.geom_type != "LineString" or s.length < 1.5: continue

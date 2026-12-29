@@ -835,7 +835,7 @@ fn photo(mut commands: Commands, time: Res<Time<Real>>, c: Res<Ctl>, map: Res<Ma
     let mut q = f.pos + (v * dt * if p.mode == Mode::Plane { 40.0 } else { 7.0 }).as_dvec3();
     q = f.at + (q - f.at).clamp_length_max(far);
     let (x, z) = (q.x as f32, q.z as f32);
-    q.y = q.y.max(col.0.ground(x, z, q.y as f32 + 0.3).y.max(map.0.height(x, z)) as f64 + 0.25);
+    q.y = q.y.max(col.0.ground(x, z, q.y as f32 + 0.3).y.max(if col.0.trench(x, z).is_some() { f32::MIN } else { map.0.height(x, z) }) as f64 + 0.25);
     if col.0.push_out(x, z, q.y as f32 - 0.1, 0.2, 0.2).is_none() {
         f.pos = q;
     }

@@ -23,10 +23,14 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         else { s.base = vec3(0.75); s.glow = mix(vec3(0.90, 0.96, 1.0), vec3(1.0, 0.76, 0.46), c.b) * on * mix(0.5, 2.2, w.night); }
     }
     else {
-        let t = fract(w.signal + c.g * 0.99609 + 0.5 * round(c.b)) * 64.0; let on = select(select(3, 2, t < 29.5 && t >= 26.0), select(1, 3, t < 26.0), t < 26.0 || t >= 29.5);
+        let t = fract(w.signal + c.g * 0.99609 + 0.5 * round(c.b)) * 104.0; let ped = c.a < 0.5; let arrow = c.a > 0.6 && c.a < 0.9; // 숫자는 props.rs의 signal_state와 같다
+        let on = select(select(1, 2, (t >= 30.0 && t < 33.0) || (!ped && t >= 47.0 && t < 49.0)), 3, select((t < 30.0), ((t >= 35.0) && (t < 47.0)), arrow));
         let col = select(select(vec3(0.05, 1.0, 0.45), vec3(1.0, 0.55, 0.02), k == 2), vec3(1.0, 0.05, 0.03), k == 1);
         s.base = col * 0.05; s.glow = col * select(0.0, dim(24000.0, 240.0, w.night), on == k);
-        if c.a < 0.5 { // 보행 신호: 서 있는 사람과 걷는 사람. 차 신호가 노랑이면 초록이 깜박인다
+        if arrow { // 좌회전 화살표
+            let u = vin.uv; let head = max(abs(u.y) - (u.x + 0.72) * 1.15, u.x + 0.12); let d = min(head, max(abs(u.y) - 0.13, abs(u.x - 0.22) - 0.42)); let e = max(fwidth(u.x), 0.02);
+            s.base = vec3(0.012, 0.03, 0.02); s.glow *= 1.0 - smoothstep(-e, e, d); }
+        if ped { // 보행 신호: 서 있는 사람과 걷는 사람. 차 신호가 노랑이면 초록이 깜박인다
             let u = vin.uv; let go = k == 3; let blink = go && on == 2; let lit = select(on == k, true, blink) && !(blink && fract(w.time * 1.1) > 0.5) && !(k == 1 && on == 2);
             var d = length(u - vec2(0.0, 0.62)) - 0.15; let b = max(abs(u.x) - 0.13, abs(u.y - 0.14) - 0.28); d = min(d, b);
             if go { let l = abs(u.x) - (0.10 + 0.30 * clamp((-0.10 - u.y) / 0.7, 0.0, 1.0)); d = min(d, max(abs(l) - 0.075, max(u.y + 0.08, -0.82 - u.y))); d = min(d, max(abs(abs(u.x) - 0.14 - 0.25 * clamp((0.36 - u.y) / 0.5, 0.0, 1.0)) - 0.05, max(u.y - 0.38, -0.10 - u.y))); }
