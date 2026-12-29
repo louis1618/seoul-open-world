@@ -434,12 +434,15 @@ fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
     }
 }
 
+/// people.bin의 차례로 본 여름 옷차림(반소매, 반바지)과 두꺼운 겉옷차림
+const BARE: [usize; 7] = [0, 2, 3, 7, 11, 16, 24];
+const HEAVY: [usize; 8] = [1, 4, 8, 10, 17, 18, 19, 25];
 /// 누구를 세울지: 회사 많은 동네의 낮에는 정장이 늘고, 옷 색은 사람마다 다르다.
 fn dress(look: u32, office: f32) -> (usize, u32) {
     let r = Rng::new(look as u64 * 7 + 3).f();
-    let suits = [5usize, 6, 12, 13];
-    let plain = [0usize, 1, 2, 3, 4, 7, 8, 9, 10, 11];
-    let who = if r < 0.10 + office * 0.55 { suits[(look >> 4) as usize % 4] } else { plain[(look >> 4) as usize % 10] };
+    let suits = [5usize, 6, 12, 13, 20, 21, 27, 28];
+    let plain = [0usize, 1, 2, 3, 4, 7, 8, 9, 10, 11, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26];
+    let who = if r < 0.10 + office * 0.55 { suits[(look >> 4) as usize % suits.len()] } else { plain[(look >> 4) as usize % plain.len()] };
     let suit = suits.contains(&who);
     let top = if suit { [0, 1, 0, 3][(look >> 9) as usize & 3] } else { look >> 9 & 7 };
     let low = if suit { 0 } else { look >> 12 & 3 };
@@ -457,6 +460,7 @@ fn show_folk(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
     let rain = clim.now[2] > 0.3;
     let snow = clim.now[3] > 0.4;
     let cold = clim.season == 3 || snow;
+    let mild = clim.season % 2 == 0;
     let dusty = clim.now[0] > 18.0 && !rain && !snow;
     folk.retain(|id, f| {
         let ok = crowd.list.iter().any(|c| c.id == *id);
@@ -488,7 +492,7 @@ fn show_folk(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
                     let f = folk.get(&v.id)?;
                     let d = (v.pos - c.pos).length();
                     (f.who == q.0 && d < 40.0).then(|| (40.0 - d) * if f.look & 7 == q.1 & 7 { 3.0 } else { 1.0 })
-                }).sum();
+                }).sum::<f32>() + if mild && BARE.contains(&q.0) { 400.0 } else if clim.season == 1 && HEAVY.contains(&q.0) { 60.0 } else { 0.0 };
                 if bad < best.0 { best = (bad, q) }
                 if bad == 0.0 { break }
             }
@@ -503,7 +507,7 @@ fn show_folk(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
         let lod = if d < 15.0 && rank < 20 { 0 } else if d < 42.0 { 1 } else { 2 };
         let covered = c.doing == Doing::Sit;
         let wet = (rain || (snow && c.look & 7 == 0)) && !covered;
-        b.wear = Wear { coat: cold && (c.look >> 14) % 8 != 0 && lod < 2 || cold && lod == 2 && (c.look >> 14) % 8 != 0, mask: (dusty && c.look % 10 < 7 || c.look % 23 == 0) && lod < 2, grip: false, headless: false, tag: f.look, lod };
+        b.wear = Wear { coat: cold && (c.look >> 14) % 8 != 0 && lod < 2 || cold && lod == 2 && (c.look >> 14) % 8 != 0 || mild && BARE.contains(&f.who), mask: (dusty && c.look % 10 < 7 || c.look % 23 == 0) && lod < 2, grip: false, headless: false, tag: f.look, lod };
         f.turn = seoul_sim::wrap(f.turn + seoul_sim::wrap(c.yaw - f.turn) * (1.0 - (-dt * 8.0).exp()));
         b.pos = c.pos.as_dvec3();
         b.rot = Quat::from_rotation_y(-f.turn);

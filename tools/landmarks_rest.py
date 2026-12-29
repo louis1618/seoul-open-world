@@ -1,5 +1,5 @@
 """빠져 있던 이름난 건물 열넷 + 잠실실내체육관. 자리와 윤곽, 높이는 지도와 알려진 값, 겉의 짜임은 알려진 설명과 짐작 (사진과 대조하지 못함). 19_landmarks.py가 같은 이름 공간에서 읽는다"""
-col("lgm", .42, .43, .44, .35, 9); col("lgg", .075, .090, .100, 0, 5); col("etfe", .60, .635, .645, .25, 3); col("rooft", .400, .150, .075, .3, 4); col("pvp", .022, .030, .050, 0, 5); col("fkig", .160, .205, .235, 0, 12)
+col("lgm", .42, .43, .44, .35, 9); col("lgg", .075, .090, .100, 0, 5); col("etfe", .60, .635, .645, .25, 3); col("rooft", .315, .145, .090, .3, 4); col("pvp", .022, .030, .050, 0, 5); col("fkig", .160, .205, .235, 0, 12)
 col("seatn", .030, .055, .180, .3); col("seato", .480, .160, .040, .3); col("seatr", .360, .050, .045, .3); col("seatg", .050, .190, .095, .3); col("infld", .300, .190, .120, 0, 3); col("palg", .085, .150, .160, 0, 12); col("samg", .120, .160, .190, 0, 12); col("samd", .055, .075, .092, 0, 12); col("hyg", .130, .128, .120, 0, 12); col("sktg", .110, .170, .230, 0, 12); col("tubea", .46, .475, .485, .1, 9); col("woodr", .230, .070, .040, .25)
 def parts_(x, z, r, O, tol=.2, table="building_part"):
     """둘레의 부분 건물들 (윤곽, 위, 아래)"""
@@ -165,7 +165,7 @@ def anglican():
 def hyatt():
     """그랜드 하얏트 서울(1978): 남산 남쪽 비탈에 병풍처럼 휘어 선 114 x 29, 70 m의 거울 유리 건물과 낮은 기단"""
     O = np.array([6421., -1547.8]); g = rel(pick(6438, -1543, 2062, "building_part"), O, .15); lo = rel(pick(*O, 14183), O, .8); c = C; p, d = Part(), Part(); H = 70.0; hl = 11.0
-    prism(p, g, -2, H, c["hyg"], c["roofc"]); mullions(d, g, hl, H-2.4, 4.1, .16, .16, c["brzp"], np.arange(hl+3.2, H-3, 3.2), c["brzp"], .22); band(p, Z_(g), H-2.4, H+1.2, .3, c["brzp"]); rooftop(p, g, H, 5, 11)
+    prism(p, g, -2, H, c["hyg"], c["roofc"]); mullions(d, g, hl, H-2.4, 8.2, .22, .16, c["brzp"]); band(p, Z_(g), H-2.4, H+1.2, .3, c["brzp"]); rooftop(p, g, H, 5, 11)
     r = lo.difference(g.buffer(.05)); B = blk(g, O, -3, H, .6)
     for q in shapely.get_parts(r.buffer(-.4, join_style="mitre").buffer(.35, join_style="mitre")):
         if q.geom_type != "Polygon" or q.area < 40: continue
