@@ -785,8 +785,13 @@ def job(n):
         s = shade(v, [w for j, w in B.items() if j == ""] if k else (), rays=40, lift=.02) if k != "_j" else (np.c_[v[0], np.full(len(v[0]), 255)], v[1]); o[k] = s
         print(f"{n+k:14s} 꼭짓점 {len(v[0]):7d} 삼각형 {len(v[1])//3:7d}", flush=True)
     r["parts"] = o; r["pal"] = [T[i] for i in range(len(T))]; pickle.dump(r, open(f, "wb"))
+def stale(n):
+    """재질표에 색을 끼워 넣으면 번호가 밀린다: 옛 번호로 구워 둔 건물은 다시 만든다"""
+    r = pickle.load(open(CACHE+n+".pkl", "rb")); p = r.get("pal")
+    return p is None or any(i >= len(p) or list(p[i]) != list(T[i]) for v, _ in r["parts"].values() for i in np.unique(v[:, 8]).astype(int))
 if __name__ == "__main__":
     want = sys.argv[1:] or list(M)
+    want += [n for n in M if n not in want and os.path.exists(CACHE+n+".pkl") and stale(n)]
     with Pool(min(3, len(want))) as q: q.map(job, want, 1)
     head = dict(colors=T, parts={}); blob = b""; W = []; gone = []
     for n in M:

@@ -1,6 +1,6 @@
 """빠져 있던 이름난 건물 열넷 + 잠실실내체육관. 자리와 윤곽, 높이는 지도와 알려진 값, 겉의 짜임은 알려진 설명과 짐작 (사진과 대조하지 못함). 19_landmarks.py가 같은 이름 공간에서 읽는다"""
 col("lgm", .42, .43, .44, .35, 9); col("lgg", .075, .090, .100, 0, 5); col("etfe", .60, .635, .645, .25, 3); col("rooft", .315, .145, .090, .3, 4); col("pvp", .022, .030, .050, 0, 5); col("fkig", .160, .205, .235, 0, 12)
-col("seatn", .030, .055, .180, .3); col("seato", .480, .160, .040, .3); col("seatr", .360, .050, .045, .3); col("seatg", .050, .190, .095, .3); col("infld", .300, .190, .120, 0, 3); col("palg", .085, .150, .160, 0, 12); col("samg", .120, .160, .190, 0, 12); col("samd", .055, .075, .092, 0, 12); col("hyg", .130, .128, .120, 0, 12); col("sktg", .110, .170, .230, 0, 12); col("tubea", .46, .475, .485, .1, 9); col("woodr", .230, .070, .040, .25)
+col("seatn", .030, .055, .180, .3); col("seato", .480, .160, .040, .3); col("seatr", .360, .050, .045, .3); col("seatg", .050, .190, .095, .3); col("infld", .300, .190, .120, 0, 3); col("palg", .085, .150, .160, 0, 12); col("samg", .110, .165, .205, 0, 12); col("samf", .26, .29, .32, .25, 9); col("samd", .055, .075, .092, 0, 12); col("hyg", .130, .128, .120, 0, 12); col("sktg", .110, .170, .230, 0, 12); col("tubea", .46, .475, .485, .1, 9); col("woodr", .230, .070, .040, .25)
 def parts_(x, z, r, O, tol=.2, table="building_part"):
     """둘레의 부분 건물들 (윤곽, 위, 아래)"""
     import duckdb; from common import ll; lo, la = 126.9245+x/88290, 37.5255-z/110950; k = r/88290; R = []
@@ -48,9 +48,9 @@ def samsungtown():
     for q in shapely.get_parts(lo):
         if q.area > 30: prism(p, q, -2, 22, c["samd"], c["roofc"]); mullions(d, q, 0, 22, 3.0, .10, .3, c["fin"], np.arange(5.5, 21, 5.5), c["fin"], .25); band(p, Z_(q), 21, 22.8, .4, c["fin"]); rooftop(p, q, 22, 4, 8); B += blk(q, O, -3, 22, .6)
     for g, H, nm_, k0 in ((tw, 203.0, "SAMSUNG", 0), (M_, 150.0, "", 1), (L_, 150.0, "", 2)):
-        prism(p, g, -2, H, c["samg"], c["roofc"]); f, hu, hw = long_(g); belts(d, g, np.arange(6.0, H-4, 4.2), .30, .10, c["fin"]); mullions(d, g, 6, H-1, 3.0, .10, .16, c["fin"])
+        prism(p, g, -2, H, c["samg"], c["roofc"]); f, hu, hw = long_(g); mullions(d, g, 6, H-1, 6.4, .12, .16, c["samf"])
         for i, (s, a, b) in enumerate(((1, .12, .46), (-1, .40, .80), (1, .62, .985))):   # 맞물려 내민 덩어리
-            s = s if k0 != 1 else -s; q = g.buffer(1.5, join_style="mitre").intersection(rect(f, *((.04*hu, hu*2) if s > 0 else (-hu*2, -.04*hu)), -hw*2, hw*2)); q = max(shapely.get_parts(q), key=lambda v: v.area); y0, y1 = H*a, H*b; prism(p, q, y0, y1, c["samd"] if i != 1 else c["samg"], c["fin"], c["fin"]); mullions(d, q, y0, y1, 1.5, .09, .34, c["fin"], np.arange(y0+4.2, y1-1, 4.2), c["fin"], .22)
+            s = s if k0 != 1 else -s; q = g.buffer(1.5, join_style="mitre").intersection(rect(f, *((.04*hu, hu*2) if s > 0 else (-hu*2, -.04*hu)), -hw*2, hw*2)); q = max(shapely.get_parts(q), key=lambda v: v.area); y0, y1 = H*a, H*b; prism(p, q, y0, y1, c["samd"] if i != 1 else c["samg"], c["samf"], c["samf"]); mullions(d, q, y0, y1, 3.2, .09, .20, c["samf"])
         band(p, Z_(g), H-1.2, H+2.4, .15, c["fin"]); band(p, Z_(g), 5.2, 6.0, .5, c["fin"]); rooftop(p, g, H, 4, k0+3); B += blk(g, O, -3, H, .6)
         if nm_: q, r, o, L, *_ = side(g, (1, .2)); letters(p, nm_, (q[0]+o[0]*1.9, H-6.5, q[1]+o[1]*1.9), r, 3.0, .3, c["letterw"])
     return dict(at=O, parts={"": p, "_d": d}, id=0, blocks=B, gone=[], clear=[inner_(g, O) for g in (E_, tw, M_, L_)])

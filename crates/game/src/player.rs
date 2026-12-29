@@ -1068,7 +1068,9 @@ fn dress_up(mut commands: Commands, mut plain: ResMut<Assets<StandardMaterial>>,
     let rain = clim.now[2] > 0.3;
     let head = p.first && cam.view > 0.55;
     let cold = clim.season == 3 || clim.now[3] > 0.5;
-    b.wear = Wear { coat: cold && p.mode == Mode::Walk && !head, mask: clim.now[0] > 18.0 && !rain && clim.now[3] < 0.3, headless: head, grip: p.mode != Mode::Walk, tag: if st.under > 0.5 && p.mode == Mode::Walk { 1 << 31 } else { 0 }, lod: 0 };
+    // 반바지 차림은 봄가을에도 겉옷을 걸친다
+    let cool = clim.season % 2 == 0 && matches!(who, 3 | 7);
+    b.wear = Wear { coat: (cold || cool) && p.mode == Mode::Walk && !head, mask: clim.now[0] > 18.0 && !rain && clim.now[3] < 0.3, headless: head, grip: p.mode != Mode::Walk, tag: if st.under > 0.5 && p.mode == Mode::Walk { 1 << 31 } else { 0 }, lod: 0 };
     let mut held = false;
     match p.mode {
         Mode::Walk => {

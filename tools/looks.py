@@ -99,7 +99,7 @@ S("fence_block", wall=(.43,.42,.395), layer=10, scale=.4, x0=.5, x1=.5, dep=0, t
 S("fence_plain", wall=(.50,.48,.44), layer=5, scale=.35, x0=.5, x1=.5, dep=0, top=0)
 S("fence_noise", wall=(.40,.47,.46), layer=5, scale=.1, rough=.45, metal=.35, x0=.5, x1=.5, dep=0, top=0, jx=4.0, jy=.5)
 # --- 색이 있는 상가와 사옥: 종로3가, 종각, 을지로 사진에서 고른 외장 ---
-S("shop_teal", wall=(.52,.55,.55), layer=5, rough=.32, metal=.55, fh=3.5, gf=3.7, cw=1.35, x0=.035, x1=.965, y0=.02, y1=.98, dep=.05, glass=(.018,.120,.112), mirror=.62, pat=1, s0=.78, s1=.98, acc=(.040,.190,.180), gtype=1, lit=.5, ends=.35, crown=1)
+S("shop_teal", wall=(.52,.55,.55), layer=5, rough=.32, metal=.55, fh=3.5, gf=3.7, cw=1.35, x0=.035, x1=.965, y0=.02, y1=.98, dep=.05, glass=(.018,.120,.112), mirror=.62, pat=1, s0=.78, s1=.98, acc=(.055,.150,.144), gtype=1, lit=.5, ends=.35, crown=1)
 S("shop_orange", wall=(.52,.205,.090), layer=5, scale=.2, rough=.42, metal=.15, fh=3.4, gf=3.5, cw=2.9, x0=.14, x1=.86, y0=.32, y1=.82, dep=.10, nx=2, fw=.05, frame=(.60,.60,.59), jx=1.2, jy=.85, gtype=1, lit=.5, ends=.8)
 S("shop_blue", wall=(.080,.148,.262), layer=5, scale=.2, rough=.38, metal=.35, fh=3.4, gf=3.5, cw=2.2, x0=0, x1=1, y0=.36, y1=.86, dep=.10, nx=2, fw=.05, frame=(.62,.62,.61), jx=1.1, jy=.62, gtype=1, lit=.5, ends=.6)
 S("shop_ivory", wall=(.80,.70,.52), layer=8, scale=.5, rough=.35, fh=3.4, gf=3.4, cw=3.4, x0=.07, x1=.93, y0=.32, y1=.86, dep=.12, nx=4, ny=2, fw=.055, frame=(.16,.085,.045), gtype=1, lit=.5, ends=.35)
@@ -113,7 +113,7 @@ S("shop_steel_grid", wall=(.62,.63,.64), layer=5, rough=.35, metal=.55, fh=3.5, 
 S("shop_sky_tile", wall=(.32,.46,.55), layer=8, scale=.5, rough=.36, fh=3.3, gf=3.4, cw=3.2, x0=.08, x1=.92, y0=.34, y1=.84, dep=.10, nx=3, ny=2, fw=.055, frame=(.66,.66,.64), gtype=1, lit=.5, ends=.35)
 S("shop_mint_tile", wall=(.400,.600,.470), layer=8, scale=.5, rough=.36, fh=3.3, gf=3.4, cw=3.4, x0=.07, x1=.93, y0=.34, y1=.84, dep=.10, nx=4, ny=1, fw=.055, frame=(.58,.58,.56), gtype=1, lit=.5, ends=.35)
 S("shop_copper", wall=(.38,.198,.108), layer=5, scale=.2, rough=.36, metal=.6, fh=3.5, gf=3.7, cw=2.0, x0=.10, x1=.90, y0=.10, y1=.94, dep=.20, nx=1, fw=.05, frame=(.05,.045,.04), jx=.5, gtype=1, lit=.55, ends=.7)
-S("curtain_teal", wall=(.42,.45,.45), rough=.32, metal=.7, fh=4.0, gf=4.8, cw=1.5, x0=.025, x1=.975, y0=0, y1=1, dep=.07, glass=(.016,.115,.105), mirror=.6, pat=1, s0=.74, s1=.99, acc=(.035,.165,.155), office=1, gtype=2, lit=.5, top=2.2, crown=1)
+S("curtain_teal", wall=(.42,.45,.45), rough=.32, metal=.7, fh=4.0, gf=4.8, cw=1.5, x0=.025, x1=.975, y0=0, y1=1, dep=.07, glass=(.016,.115,.105), mirror=.6, pat=1, s0=.74, s1=.99, acc=(.050,.132,.126), office=1, gtype=2, lit=.5, top=2.2, crown=1)
 S("curtain_deepblue", wall=(.34,.38,.42), rough=.32, metal=.7, fh=4.0, gf=4.8, cw=1.5, x0=.025, x1=.975, y0=0, y1=1, dep=.07, glass=(.012,.050,.135), mirror=.62, pat=1, s0=.76, s1=.99, acc=(.020,.075,.190), office=1, gtype=2, lit=.5, top=2.2, crown=1)
 S("stone_red", wall=(.300,.128,.094), layer=9, scale=1.15, rough=.40, fh=3.8, gf=4.6, cw=2.4, x0=.16, x1=.84, y0=.24, y1=.86, dep=.24, nx=2, jx=1.2, jy=.95, mirror=.35, office=1, gtype=1, lit=.45, ends=.9, top=2.4)
 S("ribbon_green", wall=(.74,.74,.71), layer=5, scale=.15, rough=.42, fh=3.7, gf=4.2, cw=1.6, x0=0, x1=1, y0=.38, y1=.92, dep=.12, glass=(.018,.095,.080), mirror=.5, nx=1, fw=.05, office=1, gtype=1, lit=.45, ends=.7, jx=1.6, top=2.0)
