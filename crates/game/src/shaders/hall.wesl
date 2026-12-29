@@ -1,7 +1,7 @@
 import bevy_pbr::render::mesh_functions::{get_tag, get_world_from_local};
 import bevy_pbr::render::pbr_bindings::{base_color_texture, base_color_sampler, emissive_texture, emissive_sampler};
 // 지하철역과 열차 (depot.rs). 색.r = 재질, 색.gba = 빛깔이나 무늬, uv = m로 잰 자리, uv_b = (등 줄의 방향, 천장까지의 높이)
-// 꼬리표: 노선 빛깔 rgb565 | 바깥 공기 << 16 | 열차 << 17. ext.w: 0 단단한 것, 2 글자, 3 유리, 4 비치는 바닥
+// 꼬리표: 노선 빛깔 rgb565 | 바깥 공기 << 16 | 열차 << 17. ext.w: 0 단단한 것, 2 글자, 3 유리, 4 비치는 바닥, 5 바닥 밑의 깊이 판
 const LUX: f32 = 158.0; // 흰 종이가 역 안에서 내는 밝기에 가깝다 (노출 7.2에서 0.9)
 struct Lamps { on: f32, wide: f32 };
 // 천장 등의 배열: q의 둘레 blur m를 평균 낸 등의 몫. 0 대합실 1 승강장 2 통로 3 열차 4 없음
@@ -46,7 +46,8 @@ fn slab(q: vec2<f32>, size: vec2<f32>, tone: vec3<f32>, spot: f32) -> Slab {
 }
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
-    let w = world(); let tag = get_tag(vin.instance_index); let kind = i32(round(vin.color.r * 255.0)); let par_ = vin.color.gba * 255.0; let airy = ((tag >> 16u) & 1u) == 1u; let car = ((tag >> 17u) & 1u) == 1u; let mall = ((tag >> 18u) & 1u) == 1u; let lux = LUX * select(1.0, 1.36 * peek(view.exposure), mall);
+    if ext.w > 4.5 { var o: FragmentOutput; o.color = main_pass_post_lighting_processing(pbr_input_from_standard_material(vin, front), vec4(0.0, 0.0, 0.0, 1.0)); return o; } // 바닥 밑의 깊이 판
+    let w = world(); let tag = get_tag(vin.instance_index); let kind = i32(round(vin.color.r * 255.0)); let par_ = vin.color.gba * 255.0; let airy = ((tag >> 16u) & 1u) == 1u; let car = ((tag >> 17u) & 1u) == 1u; let mall = ((tag >> 18u) & 1u) == 1u; let lux = LUX * select(1.0, 1.24 * pow(peek(view.exposure), 1.28), mall);
     let wp = vin.world_position.xyz; let q = vin.uv; let up = max(vin.uv_b.y, 0.02); var N = normalize(vin.world_normal); let geo = N; let V = normalize(view.world_position - wp); let ang = vin.uv_b.x; let dist = distance(view.world_position, wp);
     let M = get_world_from_local(vin.instance_index); let D = normalize(M[0].xz * cos(ang) + M[2].xz * sin(ang)); let S = vec2(-D.y, D.x); let e = max(fwidth(q), vec2(1e-4)); let line = vec3(f32((tag >> 11u) & 31u) / 31.0, f32((tag >> 5u) & 63u) / 63.0, f32(tag & 31u) / 31.0); let tint = pow(vin.color.gba, vec3(2.2));
     let T = normalize(select(vec3(-N.z, 0.0, N.x), vec3(D.x, 0.0, D.y), abs(N.y) > 0.7)); let B = cross(N, T);
@@ -140,7 +141,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let room = car && (kind == 2 || kind == 4 || kind == 15 || kind == 16 || kind == 17 || kind == 20); var s = surf(c, rough, N); s.metal = metal; s.occ = occ * select(1.0, 0.42, room); s.refl = 0.5; s.h = select(6.0, -60.0, room); s.glow = glow * mix(260.0, 24.0, w.night) + c * street_glow(w, 5.0) * occ * 0.5 + c * WHITE * 11.0 * max(w.night, select(0.0, 0.35, room)) * select(0.0, 1.0, room || kind == 0 || kind == 2 || kind == 5 || kind == 8);
         var o = shade(vin, front, weather(s, w, wp.xz + w.origin, geo.y * select(1.0, 0.0, kind == 0 || kind == 8 || room), -1.0, geo)); o.color = vec4(o.color.rgb, alpha); return o;
     }
-    var a = 1.0; @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { if alpha > 0.99 && ext.w < 1.5 { a = textureLoad(screen_space_ambient_occlusion_texture, vec2<i32>(vin.position.xy - view.viewport.xy), 0).r; } }
+    var a = 1.0; @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { if alpha > 0.99 && (ext.w < 1.5 || ext.w > 3.5) { a = textureLoad(screen_space_ambient_occlusion_texture, vec2<i32>(vin.position.xy - view.viewport.xy), 0).r; a = pow(clamp(a, 0.02, 1.0), 1.55); } }   // 고른 천장 등 아래에서는 물건이 닿은 자리의 그늘이 자리를 잡아 준다
     let R0 = reflect(-V, N); let R = vec3(dot(R0.xz, D), dot(R0.xz, S) * flip, R0.y); let nv = clamp(dot(N, V), 1e-3, 1.0); let ab = F_AB(rough, nv);
     var E = lit_by(select(lk, 1, lk == 4), N, up, q, hw, flat_) * occ; if car { E *= 1.10; }
     let bounce = vec3<f32>(1.018, 1.0, 0.97); var col = c * (1.0 - metal) * WHITE * bounce * E * mix(1.0, a, 0.85);

@@ -216,10 +216,24 @@ hh = np.where((cl == "") & (ht <= 0) & (area > 3000) & (flr < 7), np.maximum(hh,
 mbr = shapely.oriented_envelope(bg)
 def near_ll(lat, lon, rad):
     x, z = ll(lon, lat); return np.hypot(ct[:, 0]-x, ct[:, 1]-z) < rad
-hanok = (near_ll(37.5825, 126.9855, 420) | near_ll(37.5742, 126.9897, 130) | near_ll(37.5800, 126.9700, 260)) & (area < 260) & (flr <= 2) & ~maj
+# 지도에 높이가 없는 작은 집: 한옥이 모여 남은 가회동 31·11번지와 익선동은 거의 모두, 둘레의 북촌과 서촌은 절반쯤을 한옥으로 본다. 은평과 남산골 한옥마을은 모두 한옥이다
+core = near_ll(37.5828, 126.9838, 130) | near_ll(37.5823, 126.9868, 110) | near_ll(37.5742, 126.9897, 115); wide = near_ll(37.5825, 126.9855, 420); west = near_ll(37.5800, 126.9700, 260)
+vill = near_ll(37.6407, 126.9392, 190) | near_ll(37.5594, 126.9943, 105)
+r3 = np.random.default_rng(31).random(N); share = np.select([vill, core, wide, west], [1.0, .95, .58, .45], 0.0); OFFICE = re.compile(r"사무소|빌딩|센터|전시관|양관|도서관|식당|주민|교육|박물관|문화원")
+modern = np.isin(cl, ["church", "school", "kindergarten", "library", "roof", "greenhouse", "commercial", "retail", "shelter", "civic", "shed", "public", "government", "office"]) | np.array([bool(OFFICE.search(n)) for n in nm])
+hanok = (((area < np.select([vill, core], [480, 330], 260)) & ~known & (r3 < share)) | ((area < 260) & (core | wide | west) & known & (flr <= 2))) & (~maj | vill) & ~apt & ~modern
 palace = near_ll(37.5790, 126.9770, 330) | near_ll(37.5805, 126.9936, 340) | near_ll(37.5747, 126.9941, 260) | near_ll(37.5655, 126.9750, 150)
+# 성균관, 운현궁, 동묘, 그리고 이름이 적힌 옛집과 절집
+OLD = re.compile(r"국사당|국회한옥.*|글마루한옥어린이도서관|김승현 가옥|못골한옥어린이도서관|북촌한옥청|은평한옥마을 마을회관|(남산골한옥마을 )?천우각|내삼문|신삼문|동국대종각|명륜당|동재|서재|대성전|대웅전|극락전|명부전|봉은사 지장전|칠성각|칠사당|산신각|관음전|범종각|수직사|사랑채|안채|(수락산)?일주문|(동구릉 |삼릉공원 |연산군묘 |영휘원 )?재실|연화사 법당|원통사|옥인동 윤씨 가옥|원서동 고희동 가옥|채부동홍종문가옥|제기동 .*재실|삼각동 .*가옥|삼청동 .*가옥|관훈동 민씨 가옥|호위청 상서원")
+aged = np.array([bool(n and OLD.fullmatch(n)) for n in nm]) & (flr <= 3) | (near_ll(37.5862, 126.9966, 85) | near_ll(37.57605, 126.9869, 60) | near_ll(37.5733, 127.0181, 45)) & ~known & ~modern
 palace &= (d3 > 25) & ((flr <= 3) | ((fl <= 0) & (ht <= 0)))
-kind = np.select([np.isin(cl, ["greenhouse"]), np.isin(cl, ["roof", "carport"]), hanok | palace | np.isin(cl, ["temple", "shrine"]), apt & (flr > 34), apt & (flr >= 6), apt, cl == "industrial",
+palace |= aged & ~vill
+flr = np.where((hanok | aged) & ~known, 1, flr)
+# 공원의 정자와 쉼터: 정자는 기와를 얹은 네 기둥 집, 나머지는 지붕만 있는 쉼터. 길가의 정류장 쉼터는 정류장 자료가 따로 있어 뺀다
+arbor = (np.array([bool(re.search(r"정자$|청류정$", n)) for n in nm]) | (cl == "pavilion")) & (area < 160) & (flr <= 3); shel = (cl == "shelter") | arbor
+keep &= ~((cl == "shelter") & ~arbor & (np.minimum(d3, d4) < 16) & (area < 40)); cl = np.where(shel, "shelter", cl); flr = np.where(arbor, 2, np.where(shel, 1, flr)); hh = np.where(arbor, 2.7, np.where(shel, 2.9, hh))
+print("한옥", int(hanok.sum()), "가운데 구역", int((hanok & core).sum()), "/", int(core.sum()), "마을", int((hanok & vill).sum()), "/", int(vill.sum()), "옛집", int(aged.sum()), "정자", int(arbor.sum()), "쉼터", int(shel.sum()))
+kind = np.select([np.isin(cl, ["greenhouse"]), np.isin(cl, ["roof", "carport", "shelter"]), hanok | palace | np.isin(cl, ["temple", "shrine"]), apt & (flr > 34), apt & (flr >= 6), apt, cl == "industrial",
     np.isin(cl, ["school", "university", "public", "hospital", "kindergarten", "government", "civic", "college", "library"]), np.isin(cl, ["church", "cathedral", "chapel", "religious"]), cl == "house",
     np.isin(cl, ["office"]) | (flr >= 16), flr >= 8, np.isin(cl, ["retail", "commercial"]), cl == "residential"],
     [11, 12, 9, 10, 3, 1, 6, 7, 8, np.where(flr > 2, 1, 2), np.where((flr >= 12) & (r2 < .62), 4, 5), np.where(r2 < .22, 4, 5), 0, np.where(flr > 2, 1, 2)],

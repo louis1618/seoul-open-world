@@ -421,7 +421,7 @@ pub fn station(net: &Metro, s: &Station) -> Parts {
 
 /// 벽에 거는 광고판
 #[allow(clippy::too_many_arguments)]
-fn board(p: &mut Pen, q: V2, d: V2, n: V2, y: f32, w: f32, h: f32, id: u32) {
+pub(crate) fn board(p: &mut Pen, q: V2, d: V2, n: V2, y: f32, w: f32, h: f32, id: u32) {
     p.cube(q, d, y, w + 0.05, 0.04, h + 0.10, c(STEEL, 0, 0, 0));
     let e = add(q, mul(n, 0.044));
     let (a, b) = (sub(e, mul(d, w)), add(e, mul(d, w)));

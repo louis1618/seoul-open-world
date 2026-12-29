@@ -90,6 +90,41 @@ pub fn build(w: &mut MeshBuf, b: &Building, detail: bool) {
     }
 }
 
+/// 공원의 정자: 낮은 마루 위에 기둥만 세우고 기와지붕을 얹는다.
+pub fn arbor(m: &mut MeshBuf, b: &Building, detail: bool) {
+    let (c, d, hx, hz) = obb(&b.pts);
+    let r = Wing { c, d, a: (hx * 0.86).max(1.2), b: (hz * 0.86).max(1.2) };
+    let n = right(d);
+    let part = |p: u8| code(K_HAN, p, b.seed, 40.0, 1.0);
+    let p = |u: f32, s: f32, y: f32| [c[0] + d[0] * u + n[0] * s, y, c[1] + d[1] * u + n[1] * s];
+    let top = b.base + b.height;
+    let deck = b.base + 0.46;
+    let span = |h: f32| ((h * 2.0 / 2.7).round() as i32).max(1);
+    let (nx, nz) = (span(r.a), span(r.b));
+    let posts = (0..=nx).flat_map(|i| (0..=nz).map(move |j| (i, j))).filter(|(i, j)| *i == 0 || *i == nx || *j == 0 || *j == nz);
+    for (i, j) in posts {
+        let (u, s) = (lerp(-r.a, r.a, i as f32 / nx as f32), lerp(-r.b, r.b, j as f32 / nz as f32));
+        m.tube(p(u, s, b.low - 0.3), p(u, s, top), 0.10, 0.10, if detail { 10 } else { 4 }, part(7), false);
+    }
+    m.block(p(0.0, 0.0, deck - 0.14), d, r.a + 0.12, r.b + 0.12, 0.14, part(7));
+    // 창방과 난간. 난간은 들어가는 한쪽을 비운다
+    for k in [-1.0f32, 1.0] {
+        m.block(p(0.0, k * r.b, top - 0.26), d, r.a, 0.07, 0.24, part(7));
+        m.block(p(k * r.a, 0.0, top - 0.26), d, 0.07, r.b, 0.24, part(7));
+        if detail {
+            for y in [0.16f32, 0.42] {
+                if k < 0.0 {
+                    m.block(p(0.0, -r.b, deck + y), d, r.a, 0.035, 0.05, part(7));
+                }
+                m.block(p(k * r.a, 0.0, deck + y), d, 0.035, r.b, 0.05, part(7));
+            }
+        }
+    }
+    let q = |u: f32, s: f32| p(u, s, top - 0.02);
+    m.quad([q(-r.a, r.b), q(-r.a, -r.b), q(r.a, -r.b), q(r.a, r.b)], [[-r.a, r.b], [-r.a, -r.b], [r.a, -r.b], [r.a, r.b]], part(7));
+    roof(m, b, &r, top, false, detail);
+}
+
 fn roof(m: &mut MeshBuf, b: &Building, r: &Wing, top: f32, palace: bool, detail: bool) {
     let part = |p: u8| code(K_HAN, p, b.seed, if palace { 120.0 } else { 40.0 }, 1.0);
     let n = right(r.d);

@@ -96,7 +96,7 @@ OUTM = []
 m = Mall("롯데월드몰 에비뉴엘동", (15680, 1390)); m.y0 = J.Y["west"]; m.ang = .4; inner = one(J.WEST.buffer(-BAND, join_style="mitre")); inner = shapely.simplify(inner.buffer(-2).buffer(2), .25); ys = [B1, 12.55, 17.75, 22.95]
 q, t, o = J.edge(J.WEST, *J.DOORS["west"][1][:2]); m.d["ramps"].append([*[round(float(v), 3) for v in (*(q+o*2.0), *-o, 2.0, 4.0, 11.80, 12.55)], 2])
 sp = shapely.LineString([(15726, 1331), (15700, 1343), (15681, 1359), (15672, 1380), (15671, 1402), (15678, 1422), (15690, 1441)]); core = one(inner.intersection(sp.buffer(12.0))); core = shapely.simplify(core, .25)
-c, ax = np.array([15671.5, 1392.]), np.array([-.05, 1.]); H = well(m, c, ax, 38.0, 9.4, ys, 1, core); w0 = link(m, 0, "잠실", (15599.3, 1326.5), (15662., 1376.), 7.0, B1, core)
+c, ax = np.array([15671.5, 1392.]), np.array([-.05, 1.]); H = well(m, c, ax, 38.0, 9.4, ys, 1, core); w0 = link(m, 0, "잠실", (15599.0, 1336.6), (15660.5, 1390.), 5.4, B1, core)   # 1번 출구 계단통을 비켜 간다
 c2, ax2 = np.array([15705., 1341.5]), np.array([.88, -.47]); H2 = box(c2, ax2, -8, 8, 7).buffer(-2.5).buffer(2.5); up = lambda i: H[i].union(H2) if i < len(H) and H[i] is not None else None
 b = core.union(w0); m.floor(0, B1, 3.1, b, None, 1, True, True, up(1), core); m.dig(core.intersection(up(1).buffer(1.5)))
 for i in (1, 2, 3): g = doors(m, i, "west", core, core) if i == 1 else core; m.floor(i, ys[i], 4.55 if i < 3 else 5.0, g, up(i), 6, False, True, up(i+1) if i < 3 else up(3), core)

@@ -128,6 +128,15 @@ pub fn locate(w: &World, t: &mut TileData) {
                 }
             }
         }
+        // 지하상가나 백화점 통로 바로 위라면 계단통이 천장을 뚫고 내려온다: 이어지지 않은 출구는 표지만 세운다
+        put = put.filter(|(p, d, _)| {
+            let g = add(o, *p);
+            w.metro.linked(g, *d) || !w.malls.iter().any(|m| m.near(g[0], g[1], 9.0) && [-4.0f32, -2.0, 0.0, 2.0, 4.0].iter().any(|x| [-1.6f32, 1.6].iter().any(|z| {
+                let q = local(g, *d, *x, *z);
+                let y = w.height(q[0], q[1]);
+                m.holds(q[0], q[1], y - 1.8) || m.holds(q[0], q[1], y - 4.0)
+            })))
+        });
         match put {
             Some((p, d, roof)) if !t.exits.iter().any(|e: &Exit| e.hole && len(sub(e.p, p)) < 7.5) => t.exits.push(Exit { p, d, roof, hole: true, place: q.clone() }),
             _ if open(t, p) => t.exits.push(Exit { p, d: [1.0, 0.0], roof: false, hole: false, place: q.clone() }),
@@ -581,6 +590,11 @@ pub fn fixed(c: &Ctx, m: &mut PropMesh) {
         let pole = local(s.p, s.d, if id.is_empty() { 0.0 } else { h + 0.9 }, 0.1);
         if s.form != Form::Median && open(c.t, pole) && (s.slab.is_some() || c.kerb(pole) > 0.1) {
             let y = c.y(pole) + WALK_LIFT;
+            // 버스 앞문이 서는 자리에 점자블록을 깐다
+            let q = add(pole, mul(front, c.kerb(pole).min(2.0) - 0.62));
+            if s.slab.is_none() && [-1.1f32, 1.1].iter().all(|x| { let r = add(q, mul(s.d, *x)); open(c.t, r) && cover(c.t, r) & 31 == 9 && c.kerb(r) > 0.34 }) {
+                bumps(m, q, s.d, n, 1.2, c.y(q) + WALK_LIFT);
+            }
             // 표지는 달려오는 차를 마주 본다
             m.put("stop_pole", [pole[0], y, pole[1]], n);
             c.take(pole, 1.0);
@@ -618,6 +632,15 @@ pub fn zebras(w: &World, t: &TileData) -> Vec<Point> {
     }
     v
 }
+/// 점자블록 두 줄 (갈래 8: 30 cm 한 장에 돌기 36개)
+fn bumps(m: &mut PropMesh, k: V2, d: V2, n: V2, half: f32, y: f32) {
+    let v = |x: f32, o: f32| { let q = add(k, add(mul(d, x), mul(n, o))); [q[0], y + 0.012, q[1]] };
+    let mut q = [v(-half, -0.3), v(half, -0.3), v(half, 0.3), v(-half, 0.3)];
+    if (q[1][0] - q[0][0]) * (q[2][2] - q[0][2]) - (q[1][2] - q[0][2]) * (q[2][0] - q[0][0]) > 0.0 {
+        q.reverse();
+    }
+    m.solid.quad_n(q, [[0.0, 1.0, 0.0]; 4], [[8.0, 0.0]; 4], [0.52, 0.33, 0.055, 0.0]);
+}
 /// 건널목 양 끝: 볼라드와 노란 점자블록, 큰길에는 그늘막.
 fn zebra(c: &Ctx, m: &mut PropMesh, p: &Point) {
     let d = [p.ang.cos(), p.ang.sin()];
@@ -634,13 +657,7 @@ fn zebra(c: &Ctx, m: &mut PropMesh, p: &Point) {
         }
         let at = |x: f32, o: f32| add(k, add(mul(d, x), mul(n, s * o)));
         let y = c.y(k) + WALK_LIFT;
-        // 점자블록 두 줄 (갈래 8: 30 cm 한 장에 돌기 36개)
-        let v = |x: f32, o: f32| { let q = at(x, o); [q[0], y + 0.012, q[1]] };
-        let mut q = [v(-2.1, -0.3), v(2.1, -0.3), v(2.1, 0.3), v(-2.1, 0.3)];
-        if (q[1][0] - q[0][0]) * (q[2][2] - q[0][2]) - (q[1][2] - q[0][2]) * (q[2][0] - q[0][0]) > 0.0 {
-            q.reverse();
-        }
-        m.solid.quad_n(q, [[0.0, 1.0, 0.0]; 4], [[8.0, 0.0]; 4], [0.52, 0.33, 0.055, 0.0]);
+        bumps(m, k, d, n, 2.1, y);
         for x in [-2.75f32, 2.75] {
             let q = at(x, 0.1);
             if open(c.t, q) && c.free(q, 0.8) && c.kerb(q) > 0.2 {

@@ -467,6 +467,8 @@ type H = Mat<Hall>;
 pub struct Kit {
     pub solid: Handle<H>,
     floor: Handle<H>,
+    /// 바닥의 깊이만 남기는 검은 판
+    bed: Handle<H>,
     glass: Handle<H>,
     words: Handle<H>,
     leaf: [Handle<Mesh>; 3],
@@ -549,6 +551,7 @@ fn kit(mut commands: Commands, map: Res<Map>, sh: Res<Shared>, mut mats: ResMut<
         glass: add(StandardMaterial { alpha_mode: AlphaMode::Premultiplied, double_sided: true, cull_mode: None, ..base() }, 3.0),
         // 이미 그린 기둥과 사람을 읽어 바닥에 비추려고 투과 단계에서 그린다
         floor: add(StandardMaterial { specular_transmission: 0.001, ..base() }, 4.0),
+        bed: add(base(), 5.0),
         leaf: [meshes.add(to_mesh(a).unwrap()), meshes.add(to_mesh(b).unwrap()), meshes.add(sticker)],
         trains: default(),
     });
@@ -706,7 +709,12 @@ fn raise(mut commands: Commands, map: Res<Map>, eye: Res<Eye>, rail: Res<Rail>, 
         let mut extra = vec![];
         root.with_children(|c| {
             part(c, m.solid, &mut meshes, &kit.solid, tag);
-            part(c, m.floor, &mut meshes, &kit.floor, tag);
+            if let Some(m) = m.floor {
+                // 투과 단계의 바닥은 깊이 그림에 남지 않는다: 바로 밑에 불투명한 판을 깔아 구름이 덧칠되지 않고 접촉 그늘이 앉게 한다
+                let m = meshes.add(m);
+                c.spawn((Mesh3d(m.clone()), MeshMaterial3d(kit.floor.clone()), MeshTag::new(tag)));
+                c.spawn((Mesh3d(m), MeshMaterial3d(kit.bed.clone()), MeshTag::new(tag), Transform::from_xyz(0.0, -0.012, 0.0), bevy::light::NotShadowCaster));
+            }
             part(c, m.glass, &mut meshes, &kit.glass, tag);
             part(c, m.words, &mut meshes, &kit.words, tag);
             if let Key::Station(i) = key {

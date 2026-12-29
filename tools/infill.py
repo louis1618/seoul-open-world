@@ -83,8 +83,10 @@ def free(p):
 def house(p, near, k, row, area, rng):
     """둘레 건물 하나를 본떠 종류, 층수, 높이를 정한다"""
     K, F, HH = G["LK"][near], G["LF"][near], G["LH"][near]; tall = HH > 5.4
+    if rng.random() < (K == 9).mean()*1.15 and area < 190 and k > 4: return 9, 1, 2.9, 0.0, 0, int(rng.integers(0, 256))   # 한옥 동네의 빈자리에는 한옥
     if tall.sum() > 3: K, F, HH = K[tall], F[tall], HH[tall]
     w = 1/(20+np.hypot(*(G["LC"][near][tall if tall.sum() > 3 else slice(None)]-p).T)); i = rng.choice(len(K), p=w/w.sum()); kind, f = int(K[i]), int(F[i])
+    if kind == 9: kind, f = 2, 2
     shop = len(G["PT"].query_ball_point(p, 10)) > 0
     if shop: kind = 0
     elif k <= 4 and row == 0: kind = 0 if rng.random() < 0.72 else kind

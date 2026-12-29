@@ -227,6 +227,9 @@ fn building(world: &World, t: &TileData, b: &Building, lanes: &Lanes, detail: bo
     let wall_top = if pitched { (top - eave * 0.5).max(b.base + 2.2) } else { top };
     let parapet = if detail && !pitched && !canopy && b.lift < 0.1 && b.height > 3.5 { if b.kind == 3 || b.kind == 10 { 1.2 } else { 0.9 } } else { 0.0 };
     let slab = (b.kind == 3 || b.kind == 10) && hx > hz * 1.55;
+    if canopy && b.floors == 2 {
+        return crate::hanok::arbor(w, b, detail);
+    }
     if canopy {
         for q in walls(&b.pts) {
             let col = code(12, METAL, b.seed, b.height, q.len);

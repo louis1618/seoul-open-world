@@ -362,6 +362,16 @@ impl Mall {
             let back = [Bit::Dot("2".into(), [0, 168, 77], [255; 3]), Bit::Dot("8".into(), [230, 24, 108], [255; 3]), text("잠실역", 1.0)];
             hang(&mut p, &mut words, add(l.p, mul(l.d, 3.0)), r, k.y + 2.36, 2.5, 0.42, top, 0.24, (&to, mul(l.d, -1.0)), Some(&back));
             p.top = top;
+            // 통로의 두 벽에 광고판을 건다: 벽이 이어지는 데까지만
+            let mut i = 0u32;
+            for sg in [-1.0f32, 1.0] {
+                let mut t = 7.5 + 3.0 * (sg > 0.0) as u8 as f32;
+                while (-2..=2).all(|j| { let q = |v: f32| add(l.p, add(mul(l.d, t + j as f32 * 0.9), mul(r, sg * v))); let (a, b) = (q(l.w * 0.5 - 0.4), q(l.w * 0.5 + 0.8)); self.holds(a[0], a[1], k.y + 1.0) && !self.holds(b[0], b[1], k.y + 1.0) }) {
+                    board(&mut p, add(l.p, add(mul(l.d, t), mul(r, sg * (l.w * 0.5 - 0.05)))), l.d, mul(r, -sg), k.y + 0.72, 1.45, 1.18, i * 5 + 2);
+                    i += 1;
+                    t += 6.4;
+                }
+            }
         }
         Parts { solid: p.m, floor: f.m, glass: g.m, words, tvs: vec![], o }
     }

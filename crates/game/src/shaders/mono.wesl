@@ -74,7 +74,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             var z: Glz; z.size = vec2(1.5, 1.95); z.frame = 0.055; z.fc = vec3(0.24, 0.25, 0.26); z.mirror = 0.7; z.metal = 0.0; z.floor_ = 3.9; z.span = 0.0; z.lit = 0.42; z.tilt = 0.010;
             if k == 7 { z.size = vec2(1.15, 0.92); z.frame = 0.05; z.fc = vec3(0.10, 0.15, 0.145); z.mirror = 0.75; z.lit = 0.16; z.tilt = 0.006; }
             if k == 8 { z.size = vec2(0.62, 0.78); z.frame = 0.05; z.fc = vec3(0.17, 0.21, 0.19); z.mirror = 0.35; z.floor_ = 4.2; z.lit = 0.35; z.tilt = 0.012; }
-            if k == 10 { z.size = vec2(1.52, 1.30); z.frame = 0.045; z.fc = paint * 0.20; z.mirror = 1.0; z.metal = 0.90; z.span = 0.333; z.lit = 0.40; z.tilt = 0.005; }
+            if k == 10 { z.size = vec2(1.52, 1.30); z.frame = 0.045; z.fc = paint * 0.20; z.mirror = 1.0; z.metal = 0.90; z.span = 0.333; z.lit = 0.36; z.tilt = 0.005; }
             if k == 11 { z.size = vec2(1.55, 4.2); z.frame = 0.10; z.fc = vec3(0.56, 0.58, 0.59); z.mirror = 0.95; z.metal = 0.35; z.floor_ = 4.2; z.span = 0.22; z.lit = 0.42; z.tilt = 0.006; }
             if k == 12 { z.size = vec2(1.60, 3.9); z.frame = 0.16; z.fc = vec3(0.52, 0.52, 0.50); z.mirror = 0.58; z.metal = 0.30; z.span = 0.30; z.lit = 0.45; z.tilt = 0.006; }
             let p = q / z.size; let e = f / z.size; let far = smoothstep(0.35, 1.1, max(e.x, e.y)); let id = floor(p); let fl = floor(q.y / z.floor_ + 1e-3); let fy = fract(q.y / z.floor_ + 1e-3); let ef = f.y / z.floor_; let h = hash2(id + 3.0);
@@ -88,7 +88,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let gr = grime(vec2(q.x / 3.7 + h.x, -q.y / 5.3)); let film = clamp(0.55 * gr.g + 0.40 * smoothstep(0.20, 0.0, fr.y) * (0.4 + 0.6 * gr.b) + 0.20 * gr.b + 0.25 * smoothstep(0.55, 0.9, grit), 0.0, 1.0) * (1.0 - bar) * mix(1.0, 0.5, far);
             s.base = mix(s.base, vec3(0.17, 0.165, 0.15), film * select(0.10, 0.20, z.metal < 0.5)) * mix(vec3(1.0), mt.c, bar * 0.8); s.rough += film * 0.045; s.refl *= 1.0 - 0.22 * film;
             let wake = clamp(1.0 - 0.75 * smoothstep(20.5, 24.5, select(w.sky, w.sky + 24.0, w.sky < 5.0)), 0.12, 1.0); let on0 = step(rm.y, z.lit * wake * mix(0.35, 1.7, step(0.5, hash1(vec2(fl, 7.0))))); let on = mix(on0, z.lit * wake, smoothstep(1.5, 5.0, f.x / 6.0));
-            let tube_ = mix(0.65, 1.35, ceil_) * (0.55 + 0.6 * band(p.x, 0.12, 0.88, e.x)); s.glow = mix(vec3(1.0, 0.86, 0.66), vec3(0.95, 0.97, 1.0), step(0.45, rm.x)) * on * tube_ * w.night * (1.0 - sp) * (1.0 - bar) * select(15.0, 9.0, k == 10) * select(1.0, 0.7, k == 7); soot = 0.05 * drip; }
+            let tube_ = mix(0.65, 1.35, ceil_) * (0.55 + 0.6 * band(p.x, 0.12, 0.88, e.x)); s.glow = mix(vec3(1.0, 0.86, 0.66), vec3(0.95, 0.97, 1.0), step(0.45, rm.x)) * on * tube_ * w.night * (1.0 - sp) * (1.0 - bar) * select(8.0, 5.2, k == 10) * select(1.0, 0.7, k == 7); soot = 0.05 * drip; }
         case 6: { // 시청의 삼각 유리: uv는 비스듬한 격자의 자리(한 칸이 1)
             let c = floor(q); let g = q - c; let hi = step(1.0, g.x + g.y); let id = c * 2.0 + vec2(hi, 0.0); let h = hash2(id + 5.0); let e = f; let far = smoothstep(0.35, 1.1, max(e.x, e.y)); let t = 0.022;
             let bar = clamp(band(q.x + t * 0.5, 0.0, t, e.x) + band(q.y + t * 0.5, 0.0, t, e.y) + band(q.x + q.y + t * 0.6, 0.0, t * 1.2, fwidth(q.x + q.y)), 0.0, 1.0);
@@ -132,7 +132,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             s.base = mix(mix(paint * mix(0.75 + 0.5 * h.x, 1.0, far), vec3<f32>(0.34, 0.34, 0.33), bar), vec3<f32>(0.70, 0.70, 0.68), cover); s.rough = mix(mix(0.07, 0.4, bar), 0.5, cover); s.refl = mix(1.05, 0.5, max(bar, cover)); s.n = normalize(N + (T * (h.x - 0.5) + B * (h.y - 0.5)) * 0.008 * (1.0 - far));
             let on = mix(step(hash1(vec2(id.y, floor(q.x / 9.0))), 0.42), 0.42, far); s.glow = vec3<f32>(1.0, 0.92, 0.80) * on * (1.0 - bar) * (1.0 - 0.6 * cover) * w.night * 13.0; soot = 0.06 * drip; }
         case 0: { // 칠한 쇠와 그 밖: a=윤기. 이음새와 물길을 따라 녹이 배어 나온다
-            let sc = scan(25, q, 1.4); let gr = grime(vec2(q.x / 2.9, -q.y / 4.7)); let chip = smoothstep(0.68, 0.74, fbm(q * 7.0 + 3.0)) * near * a; s.base = mix(paint * (0.90 + 0.18 * grit) * mix(vec3(1.0), sc.c, 0.8), vec3(0.15, 0.070, 0.035), clamp(chip * 0.6 + 0.30 * gr.g * smoothstep(0.45, 0.75, grit) * a, 0.0, 0.8)); s.rough = clamp(mix(0.78, 0.36, a) + (sc.r - 0.55) * 0.4 + chip * 0.3, 0.2, 0.95); s.metal = a * 0.6 * (1.0 - chip);
+            let sc = scan(25, q, 1.4); let gr = grime(vec2(q.x / 2.9, -q.y / 4.7)); let chip = smoothstep(0.80, 0.86, fbm(q * 7.0 + 3.0)) * near * a; s.base = mix(paint * (0.90 + 0.18 * grit) * mix(vec3(1.0), sc.c, 0.8), vec3(0.15, 0.070, 0.035), clamp(chip * 0.6 + 0.30 * gr.g * smoothstep(0.45, 0.75, grit) * a, 0.0, 0.8)); s.rough = clamp(mix(0.78, 0.36, a) + (sc.r - 0.55) * 0.4 + chip * 0.3, 0.2, 0.95); s.metal = a * 0.6 * (1.0 - chip);
             s.n = normalize(N + T * sc.n.x * 0.5 - B * sc.n.y * 0.5); soot = 0.14 * drip + 0.16 * gr.g + 0.10 * gr.b; }
         default: { s = palace(s, k, q, f, paint, N, T, B, near, w); }
     }
