@@ -405,7 +405,11 @@ fn clear(c: &Ctx, p: V2, r: f32) -> bool {
 
 /// kind 0 느티나무 1 벚나무 2 은행나무 3 소나무
 pub fn tree(c: &Ctx, m: &mut PropMesh, p: V2, h: f32, kind: u8, rng: &mut Rng, detail: bool) {
-    if c.w.brook.as_ref().is_some_and(|b| b.inside(c.o[0] + p[0], c.o[1] + p[1])) {
+    if c.w.brook.as_ref().is_some_and(|b| b.inside(c.o[0] + p[0], c.o[1] + p[1]) || b.mouth(c.o[0] + p[0], c.o[1] + p[1])) {
+        return;
+    }
+    // 물가에 바짝 붙은 나무는 물 위에 선 것처럼 보인다
+    if [[1.7, 0.0], [-1.7, 0.0], [0.0, 1.7], [0.0, -1.7]].iter().any(|d| c.cover(add(p, *d)) & 191 == 4) {
         return;
     }
     let wood = c.cover(p) & 31 == 2;

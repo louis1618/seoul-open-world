@@ -8,7 +8,7 @@ OUT = "/home/user/seoul-open-world/assets/world/halls.json"
 D2 = lambda w, b, f, h, s=3.2: [[w, -b, f, h], [w-s, -b+s*.7, f-s*1.4, h]]   # 두 단 월대: 반너비, 뒤, 앞, 단 높이
 H = [
  # 창덕궁
- ("인정전", (5882, -5990), 180, (5, 4), 2, "pal", "lattice", 4, 7.0, dict(over=3.7, deck=D2(21.5, 16.5, 28, 1.15), court=(28.5, 32), rise=5.4, sign="仁政殿")),
+ ("인정전", (5882, -5990), 180, (5, 4), 2, "pal", "lattice", 4, 7.0, dict(over=3.7, deck=D2(21.5, 16.5, 28, 1.15), court=(28.5, 32), rise=5.4, gold=1, sign="仁政殿")),
  ("돈화문", (5784, -5813), 180, (5, 2), 2, "woo", "door", 3, 6.4, dict(over=3.0, deck=[[17.5, -8.5, 13.0, .9]], sign="敦化門")),
  ("인정문", (5889, -5920), 180, (3, 2), 1, "pal", "door", 2, 5.4, dict(over=2.4, sign="仁政門")),
  ("진선문", (5829, -5886), 262, (3, 2), 1, "pal", "door", 2, 5.4, dict(over=2.6, sign="進善門")),
@@ -34,7 +34,7 @@ H = [
  ("신무문", (4506, -6443), 0, (3, 2), 1, "woo", "gate", 2, 4.2, dict(over=2.2, size=(15.0, 9.8), stone=(16.4, 4.6, 6.4), sign="神武門")),
  ("동십자각", (4852, -5618), 180, (3, 3), 1, "sam", "gate", 2, 4.0, dict(over=1.9, size=(9.2, 9.2), stone=(5.4, 5.4, 5.6), solid=1)),
  # 덕수궁
- ("중화전", (4446, -4475), 180, (5, 4), 1, "pal", "lattice", 4, 7.2, dict(over=3.5, deck=D2(20.5, 14, 26, 1.05), court=(26.5, 26), rise=8.2, sign="中和殿")),
+ ("중화전", (4446, -4475), 180, (5, 4), 1, "pal", "lattice", 4, 7.2, dict(over=3.5, deck=D2(20.5, 14, 26, 1.05), court=(26.5, 26), rise=8.2, gold=1, sign="中和殿")),
  ("중화문", (4432, -4411), 180, (3, 2), 1, "pal", "door", 3, 5.8, dict(over=2.7, deck=[[11.5, -8, 9, .7]], sign="中和門")),
  ("대한문", (4598, -4389), 90, (3, 2), 1, "woo", "door", 3, 5.8, dict(over=2.7, deck=[[10.5, -5.4, 11.5, .55]], sign="大漢門")),
  ("함녕전", (4544, -4491), 180, (9, 4), 1, "pal", "lattice", 1, 4.6, dict(over=2.1, sign="咸寧殿")),
@@ -50,7 +50,7 @@ H = [
  ("흥화문", (3987, -4887), 145, (3, 2), 1, "woo", "door", 3, 5.6, dict(over=2.6, sign="興化門")),
  # 절
  ("대웅전", (5067, -5374), 180, (7, 4), 1, "pal", "lattice", 3, 7.2, dict(id="조계사 대웅전", over=3.0, rise=8.8, deck=[[21.5, -14, 15.5, 1.3]], sign="大雄殿")),
- ("보신각", (5228, -4917), 307, (5, 4), 1, "pal", "tower", 2, 4.6, dict(over=2.3, rise=6.2, sign="普信閣")),
+ ("보신각", (5228, -4917), 307, (5, 4), 1, "pal", "tower", 2, 4.6, dict(over=2.3, rise=6.2, bell=1, sign="普信閣")),
  ("봉은사 대웅전", (11741, 1095), 152, (5, 4), 1, "pal", "lattice", 3, 6.6, dict(over=3.0, deck=[[14, -12, 14, 1.6]], sign="大雄殿")),
  ("봉은사 법왕루", (11768, 1143), 152, (13, 5), 1, "pal", "lattice", 2, 6.0, dict(over=2.2, sign="法王樓")),
  ("봉은사 진여문", (11800, 1230), 166, (3, 3), 1, "pal", "door", 2, 5.6, dict(over=2.6, sign="眞如門")),
@@ -75,5 +75,5 @@ for k, (n, at, yaw, bays, fl, roof, fill, tiers, ht, o) in enumerate(H):
     dk = o.get("deck", []); top = sum(v[3] for v in dk)
     # 땅: 월대 밑 가장 높은 데가 묻히지 않게
     b = dk[0] if dk else [w[0]+1, -w[1]-1, w[1]+1, 0]; hs = [land(x+d[0]*u+r[0]*v, z+d[1]*u+r[1]*v) for u in np.linspace(-b[0], b[0], 9) for v in np.linspace(b[1], b[2], 7)]; y = float(np.percentile(hs, 70)); print("%-10s 지붕 %.1f x %.1f 기둥 %.1f x %.1f 땅 %.2f (%.2f~%.2f)" % (o.get("id", n), ln, sh, 2*w[0], 2*w[1], y, min(hs), max(hs)))
-    R.append(dict(id=101+k, name=o.get("id", n), x=round(x, 2), y=round(y, 2), z=round(z, 2), rect=[], hall=dict(d=[round(float(v), 4) for v in d], w=[round(float(v), 2) for v in w], n=list(bays), floors=fl, roof=roof, fill=fill, tiers=tiers, h=ht, over=ov, rise=o.get("rise", 0), same=bool(o.get("same")), tile=o.get("tile", 0), plain=o.get("plain", 0), flat=bool(o.get("flat")), deck=dk, court=list(o.get("court", (0, 0))), stone=list(o.get("stone", (0, 0, 0))), solid=bool(o.get("solid")), wings=o.get("wings", 0), sign=o.get("sign", ""))))
+    R.append(dict(id=101+k, name=o.get("id", n), x=round(x, 2), y=round(y, 2), z=round(z, 2), rect=[], hall=dict(d=[round(float(v), 4) for v in d], w=[round(float(v), 2) for v in w], n=list(bays), floors=fl, roof=roof, fill=fill, tiers=tiers, h=ht, over=ov, rise=o.get("rise", 0), same=bool(o.get("same")), tile=o.get("tile", 0), plain=o.get("plain", 0), flat=bool(o.get("flat")), deck=dk, court=list(o.get("court", (0, 0))), stone=list(o.get("stone", (0, 0, 0))), solid=bool(o.get("solid")), wings=o.get("wings", 0), sign=o.get("sign", ""), gold=bool(o.get("gold")), bell=bool(o.get("bell")))))
 json.dump(R, open(OUT, "w"), ensure_ascii=False, separators=(",", ":")); print(len(R), "채", "".join(sorted({c for r in R for c in r["hall"]["sign"]})))

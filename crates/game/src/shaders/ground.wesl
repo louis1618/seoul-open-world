@@ -7,7 +7,7 @@ fn lay(k: u32, season: f32) -> Lay {
         case 1u, 15u: { l.c = grass; l.layer = 2; l.scale = 0.22; l.green = 1.0; }
         case 2u: { l.c = mix(grass * 0.40, vec3(0.092, 0.075, 0.060), 0.74); l.layer = 3; l.scale = 0.3; l.green = 0.35; }
         case 3u: { l.c = vec3(0.48, 0.41, 0.30); l.layer = 4; l.scale = 0.2; }
-        case 4u: { l.c = vec3(0.10, 0.105, 0.08); l.layer = 4; l.scale = 0.15; l.rough = 0.8; }
+        case 4u: { l.c = mix(vec3(0.115, 0.105, 0.078), grass, 0.38); l.layer = 4; l.scale = 0.15; l.rough = 0.8; }
         case 5u: { l.c = mix(grass, vec3(0.30, 0.23, 0.14), 0.45); l.layer = 4; l.scale = 0.1; l.green = 0.5; }
         case 6u: { l.slab = 1.0; l.c = vec3(0.27, 0.262, 0.25); l.layer = 1; l.scale = 0.4; l.rough = 0.8; }
         case 7u: { l.c = vec3(0.24, 0.245, 0.20); l.layer = 0; l.scale = 0.25; }

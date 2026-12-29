@@ -186,6 +186,10 @@ impl Brook {
     pub fn inside(&self, x: f32, z: f32) -> bool {
         self.locate(x, z).is_some_and(|(s, u)| u.abs() < self.side(s, (u > 0.0) as usize).w + 0.2)
     }
+    /// 물길이 시작되는 광장: 물길이 보이도록 나무를 세우지 않는다
+    pub fn mouth(&self, x: f32, z: f32) -> bool {
+        len(sub([x, z], self.st[0].p)) < 32.0
+    }
     pub fn bed(&self, x: f32, z: f32) -> Option<Bed> {
         let (s, u) = self.locate(x, z)?;
         let q = (u > 0.0) as usize;
@@ -269,13 +273,20 @@ impl Brook {
                 if *v & 32 != 0 {
                     continue;
                 }
-                if let Some((s, u)) = self.locate(o[0] + i as f32 * 2.0 + 1.0, o[1] + j as f32 * 2.0 + 1.0) {
+                let g = [o[0] + i as f32 * 2.0 + 1.0, o[1] + j as f32 * 2.0 + 1.0];
+                if let Some((s, u)) = self.locate(g[0], g[1]) {
                     let k = self.side(s, (u > 0.0) as usize);
                     if u.abs() < k.w + 0.8 {
                         *v = if u.abs() < k.a + 0.3 { 4 } else { 1 };
-                    } else if u.abs() < k.w + 4.0 && *v & 31 == 0 {
+                        continue;
+                    }
+                    if u.abs() < k.w + 4.0 && *v & 31 == 0 {
                         *v = 9;
                     }
+                }
+                // 물길이 시작되기 전의 자리는 자료에 물이라 적혀 있어도 광장이다
+                if *v == 4 && len(sub(g, self.st[0].p)) < 45.0 {
+                    *v = 9;
                 }
             }
         }

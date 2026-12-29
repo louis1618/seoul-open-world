@@ -30,11 +30,11 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if w.rain > 0.0 && micro > 0.0 { let c = floor(p * 3.0); let f = fract(p * 3.0) - 0.5; let h = hash2(c); let tt = fract(w.time * 1.6 + h.x * 9.0); let d = length(f - (h - 0.5) * 0.5); n += f * sin((d - tt * 0.5) * 40.0) * smoothstep(0.12, 0.0, abs(d - tt * 0.5)) * (1.0 - tt) * 2.0 * w.rain * micro; }
     let gust = select(0.55 + 0.9 * fbm(p * 0.009 + t * 0.01), 1.0 / g, brook); var N = normalize(vec3(-n.x * g * gust, 1.0, -n.y * g * gust));
     // 멀리서는 이쪽으로 기운 물결면이 더 많이 보인다: 물가의 하늘이 아니라 조금 높은 하늘이 비친다
-    if !brook { let tilt = 0.230 * g * gust * smoothstep(0.01, 0.35, fw) * (1.0 - smoothstep(0.10, 0.45, V.y / dist)); N = normalize(N + vec3(V.x, 0.0, V.z) / dist * tilt); }
+    { let tilt = select(0.230, 0.110, brook) * g * gust * smoothstep(0.01, 0.35, fw) * (1.0 - smoothstep(0.10, 0.45, V.y / dist)); N = normalize(N + vec3(V.x, 0.0, V.z) / dist * tilt); }
     let murk = fbm(p * 0.004); var c = mix(vec3(0.034, 0.053, 0.044), vec3(0.058, 0.074, 0.053), murk);
     if brook { let bed = fbm(p * vec2(0.55, 1.1) + n * 0.5); c = mix(vec3(0.012, 0.016, 0.011), vec3(0.040, 0.040, 0.026), smoothstep(0.30, 0.70, bed)) * (0.7 + 0.6 * vnoise(p * 3.0 + n)); }
     // 보이지 않게 된 잔물결은 거칠기로 옮긴다
-    var s = surf(c, mix(0.075, 0.24, smoothstep(0.1, 5.0, fw)) * mix(0.85, 1.25, gust - 0.55) + 0.10 * w.rain, N); s.refl = select(mix(0.36, 0.62, max(smoothstep(0.3, 4.0, fw), smoothstep(14.0, 3.0, w.high))), 0.75, brook); s.h = select(-7.0, 1.2, brook);
+    var s = surf(c, mix(0.075, 0.24, smoothstep(0.1, 5.0, fw)) * mix(0.85, 1.25, gust - 0.55) + 0.10 * w.rain, N); s.refl = select(mix(0.36, 0.62, max(smoothstep(0.3, 4.0, fw), smoothstep(14.0, 3.0, w.high))), 0.50, brook); s.h = -7.0;
     // 수중보를 넘는 물: 흐름을 따라 늘어진 흰 물줄기와 아래에서 끓는 물거품
     let foam = select(clamp(1.0 - vin.color.b, 0.0, 1.0), 0.0, brook);
     if foam > 0.002 {
@@ -56,7 +56,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     }
     // 다리와 건물, 강가의 숲이 비친다
     var got = vec4(0.0); var F = 0.0;
-    if !brook && dist > 3.0 {
+    if dist > select(3.0, 1.2, brook) {
         let V1 = V / dist; let k = g * gust * mix(1.0, 0.30, smoothstep(0.04, 0.9, fw)) * (1.0 + 1.6 * w.rain); let rnd = fract(52.9829189 * fract(dot(vin.position.yx + fract(w.time * 43.0) * 53.0, vec2(0.06711056, 0.00583715)))) - 0.5; let smear = rnd * 0.085 * g * gust * smoothstep(0.03, 0.40, fw); let Nr = normalize(vec3(-n.x * k + V1.x * smear, 1.0, -n.y * k + V1.z * smear)); var R = reflect(-V1, Nr); R = normalize(vec3(R.x, max(R.y, 0.012), R.z));
         got = mirror(wp, R, 1.4, fract(52.9829189 * fract(dot(vin.position.xy + fract(w.time * 61.0) * 37.0, vec2(0.06711056, 0.00583715))))); F = min(0.02 + 0.98 * pow(1.0 - max(dot(N, V1), 0.0), 5.0), 0.70);
         F *= 1.0 - 0.85 * smoothstep(0.1, 0.8, foam); s.refl *= 1.0 - got.a;

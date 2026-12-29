@@ -358,6 +358,9 @@ impl Roof {
     }
 }
 
+/// 뇌록을 칠한 꽃살창: 근정전 사진의 청록 기가 도는 낮은 채도에 맞췄다
+const LATTICE: C3 = [0.046, 0.122, 0.110];
+const GILT: C3 = [0.300, 0.190, 0.060];
 /// 기둥 사이를 채우는 것: 트임, 판문, 꽃살창
 #[derive(Clone, Copy, PartialEq)]
 enum Fill {
@@ -368,11 +371,11 @@ enum Fill {
 /// 기둥과 판벽, 창방·평방, 다포 공포로 된 한 층. y0 바닥, yb 공포 꼭대기
 #[allow(clippy::too_many_arguments)]
 fn storey(s: &mut Shape, f: &Frame, w: V2, y0: f32, yb: f32, nx: i32, nz: i32, fill: Fill, flood: f32) {
-    tall(s, f, w, y0, yb, nx, nz, fill, flood, 4)
+    tall(s, f, w, y0, yb, nx, nz, fill, flood, 4, LATTICE)
 }
 /// 다포 한 층. tiers 출목 단수
 #[allow(clippy::too_many_arguments)]
-fn tall(s: &mut Shape, f: &Frame, w: V2, y0: f32, yb: f32, nx: i32, nz: i32, fill: Fill, flood: f32, tiers: i32) {
+fn tall(s: &mut Shape, f: &Frame, w: V2, y0: f32, yb: f32, nx: i32, nz: i32, fill: Fill, flood: f32, tiers: i32, lattice_c: C3) {
     let (open, lattice) = (fill == Fill::Open, fill == Fill::Lattice);
     let mut g = Pen { m: &mut s.mono, sky: 0.55, flood };
     // 공포는 바깥으로 나갈수록 처마가 낮아지므로 지붕 밑에 남는 만큼 내려 세우고, 그 위 빈자리는 포벽이 막는다
@@ -397,7 +400,7 @@ fn tall(s: &mut Shape, f: &Frame, w: V2, y0: f32, yb: f32, nx: i32, nz: i32, fil
     // 판벽
     if !open {
         g.sky = 0.50;
-        let k = if lattice { Skin(48.0, [0.042, 0.150, 0.082], Lay::Flat(0.0)) } else { Skin(45.0, DARK, Lay::Flat(0.0)) };
+        let k = if lattice { Skin(48.0, lattice_c, Lay::Flat(0.0)) } else { Skin(45.0, DARK, Lay::Flat(0.0)) };
         g.bar(f.p(0.0, 0.0, y0), f.d, w[0] - 0.10, w[1] - 0.10, yp - y0, k, k, k);
     }
     for k in [-1.0f32, 1.0] {
@@ -819,6 +822,12 @@ pub struct Jeon {
     /// 양옆의 낮은 채: 칸 수
     pub wings: i32,
     pub sign: String,
+    /// 대한제국 때 창호를 누렇게 칠한 정전 (인정전, 중화전)
+    #[serde(default)]
+    pub gold: bool,
+    /// 누각 위층에 큰 종을 건다 (보신각)
+    #[serde(default)]
+    pub bell: bool,
 }
 /// 돌계단 한 단의 높이와 너비
 const RISER: f32 = 0.19;
@@ -954,7 +963,7 @@ fn low(s: &mut Shape, f: &Frame, x: [f32; 2], hz: f32, y0: f32, yb: f32, nx: i32
     g.sky = 0.5;
     match fill {
         "lattice" => {
-            let k = Skin(48.0, if j.plain == 2 { [0.135, 0.085, 0.050] } else { [0.042, 0.150, 0.082] }, Lay::Flat(0.0));
+            let k = Skin(48.0, if j.plain == 2 { [0.135, 0.085, 0.050] } else if j.gold { GILT } else { LATTICE }, Lay::Flat(0.0));
             g.bar(f.p(cx, 0.0, y0), f.d, hx - 0.08, hz - 0.08, yc - y0, k, k, k);
             // 머름: 창호 밑의 낮은 나무 벽, 옆면은 회벽
             for q in [-1.0f32, 1.0] {
@@ -1118,7 +1127,7 @@ pub fn jeon(j: &Jeon, near: bool) -> Shape {
         let nx = (j.n[0] as f32 * (x[1] - x[0]) / (2.0 * j.w[0])).round().max(1.0) as i32;
         if j.tiers > 2 {
             let k = match fill { "door" => Fill::Open, "board" => Fill::Board, _ => Fill::Lattice };
-            tall(s, &f, w, a, b, nx, j.n[1], k, flood, j.tiers);
+            tall(s, &f, w, a, b, nx, j.n[1], k, flood, j.tiers, if j.gold { GILT } else { LATTICE });
         } else {
             low(s, &f, x, w[1], a, b, nx, j.n[1], j, fill, flood);
         }
@@ -1169,6 +1178,16 @@ pub fn jeon(j: &Jeon, near: bool) -> Shape {
                     g.bar(at(lerp(-h, h, i as f32 / n as f32), up), d, 0.045, 0.05, 0.86, wood(LEAF), wood(LEAF), wood(LEAF));
                 }
             }
+        }
+        if j.bell {
+            // 배가 살짝 부른 청동 종: 위아래에 띠를 두르고 들보에 매단다
+            let c = Skin(40.0, [0.052, 0.056, 0.042], Lay::Flat(0.0));
+            let line = [(0.40, 1.08), (0.46, 1.13), (0.72, 1.13), (0.78, 1.09), (1.60, 1.12), (2.30, 1.00), (2.36, 1.03), (2.56, 1.01), (2.62, 0.93), (2.90, 0.70), (3.02, 0.30), (3.42, 0.12)];
+            for (a, b) in line.iter().zip(&line[1..]) {
+                g.tube(f.p(0.0, 0.0, up + a.0), f.p(0.0, 0.0, up + b.0), a.1, b.1, if near { 28 } else { 10 }, c, None);
+            }
+            let k = wood(WOOD);
+            g.bar(f.p(0.0, 0.0, up + 3.36), f.d, j.w[0] * 0.55, 0.16, 0.34, k, k, k);
         }
         if near {
             body(&mut s, j.w, all, up, yb, "tower");

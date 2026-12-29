@@ -8,7 +8,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     c *= 0.72 + 0.56 * fbm(gp * 0.021); c = mix(c, c * vec3(1.10, 1.01, 0.80), smoothstep(0.45, 0.75, fbm(gp * 0.06 + 9.0)) * 0.7);
     // 잎마다 빛깔이 조금씩 다르고 더러는 마른 잎이 섞인다
     let q = hash2(vec2(id * 177.0, 5.0)); c *= 0.78 + 0.50 * q.x; c = mix(c, dry * (0.7 + 0.5 * q.x), step(0.90, q.y)); c *= mix(0.84, 1.16, h);
-    c = mix(c, vec3(0.80, 0.83, 0.87), w.snow * smoothstep(0.1, 0.7, h)); var s = surf(c, 0.62, normalize(vin.world_normal)); s.occ = mix(0.70, 1.0, h); s.refl = 0.35; s.glow = c * street_glow(w, 0.0) * 0.22;
+    c = mix(c, vec3(0.80, 0.83, 0.87), w.snow * smoothstep(0.1, 0.7, h)); var s = surf(c, 0.86, normalize(vin.world_normal)); s.occ = mix(0.70, 1.0, h); s.refl = 0.10; s.glow = c * street_glow(w, 0.0) * 0.22;
     // 얇은 잎은 둘레의 빛이 비쳐 조금 밝다
     s.glow += c * w.amb * 0.10 * h * (1.0 - w.night);
     return shade(vin, true, weather(s, w, gp, 0.6, -0.2, s.n));
