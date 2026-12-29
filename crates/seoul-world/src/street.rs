@@ -305,7 +305,8 @@ fn island(c: &Ctx, m: &mut PropMesh, s: &Stop, (i, a, b, hw): (usize, f32, f32, 
         let (p, q) = (&rb[i - 1], &rb[i]);
         let t = ((k - p.s) / (q.s - p.s).max(1e-3)).clamp(0.0, 1.0);
         let v = local(add(mul(p.p, 1.0 - t), mul(q.p, t)), s.d, 0.0, x);
-        [v[0], lerp(p.y, q.y, t) + up, v[1]]
+        // 노면은 가로로도 기운다: 가운데 높이로 놓으면 칠과 승강장이 길 위에 뜬다
+        [v[0], lerp(p.at(c.w, c.o, x)[1], q.at(c.w, c.o, x)[1], t) + up, v[1]]
     };
     let n = ((b - a) / 4.0).ceil().max(1.0) as i32;
     let r = right(s.d);
@@ -715,6 +716,10 @@ fn boards(c: &Ctx, m: &mut PropMesh, me: usize, e: &Edge) {
 pub fn signal_post(c: &Ctx, m: &mut PropMesh, e: &Edge, end: usize, q: V2, d: V2, y: f32) {
     let half = e.width * 0.5;
     let r = right(d);
+    // 모퉁이가 넓어 기둥 자리가 차도에 걸리면 가까운 보도로 물러선다
+    let q = if (y - c.y(q)).abs() < 0.8 && c.kerb(q) < 0.3 {
+        (1..=12).flat_map(|k| (0..16).map(move |a| (k as f32 * 0.25, a as f32 * std::f32::consts::TAU / 16.0))).map(|(k, a)| add(q, [a.cos() * k, a.sin() * k])).find(|p| c.kerb(*p) > 0.4 && c.cover(*p) & 128 == 0).unwrap_or(q)
+    } else { q };
     c.take(q, 1.0);
     m.masts.push([q[0], y, q[1]]);
     let grey = [0.075, 0.078, 0.083, 0.4];

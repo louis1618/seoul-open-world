@@ -49,12 +49,14 @@ struct Deck {
     /// 두 끝의 가로 방향 (Rib.n), 구간의 끝인지
     n: [V2; 2],
     tip: [bool; 2],
+    /// 두 끝에서 만나는 길이 함께 따르는 기울기 (Rib.plane)
+    plane: [Option<V2>; 2],
     /// 두 끝에서 이어지는 노면의 방향 (끝에서 멀어지는 쪽). 없으면 0
     join: [V2; 2],
     /// 다리도 굴도 아니어서 땅에 닿을 수 있는 노면
     tie: bool,
-    /// 땅에 닿는 노면(다리도 굴도 아님): 땅이 더 높으면 땅을 깎고 지나간다
-    cut: bool,
+    /// 땅이 이만큼(m)까지 더 높으면 땅을 깎고 지나간다 (terrain.rs의 press_roads와 같다)
+    cut: f32,
 }
 const M: f32 = 320.0;
 /// 타일 밖으로 이만큼까지 뻗은 것을 본다 (04_tiles.py가 길을 440 m보다 짧게 나눈다)
@@ -80,7 +82,7 @@ pub struct TileCollider {
     gp: Vec<Vec<u16>>,
 }
 /// 부딪히는 거리 시설의 반지름과 높이(m).
-fn stout(name: &str) -> Option<(f32, f32)> {
+pub fn stout(name: &str) -> Option<(f32, f32)> {
     Some(match name {
         "lamp_hi" | "lamp_lo" => (0.14, 7.0),
         "pole" | "pole_t" => (0.18, 9.0),
@@ -262,7 +264,7 @@ impl TileCollider {
                 for k in cells([min[0] - h, min[1] - h], [max[0] + h, max[1] + h]) {
                     c.gd[k].push(c.decks.len() as u16);
                 }
-                c.decks.push(Deck { a: s[0].p, b: s[1].p, ya: s[0].y, yb: s[1].y, half: [s[0].half, s[1].half], sa: s[0].side, sb: s[1].side, tunnel: (s[0].vf | s[1].vf) & 2 != 0, foot: e.k >= 9, e: ei as u16, end: [s[0].end, s[1].end], bare: [s[0].bare, s[1].bare], lean: [s[0].lean, s[1].lean], n: [s[0].n, s[1].n], tip: [si == 0, si + 2 == rb.len()], join, tie: (s[0].vf | s[1].vf) & 2 == 0, cut: e.k <= 7 && (s[0].vf | s[1].vf) & 3 == 0 });
+                c.decks.push(Deck { a: s[0].p, b: s[1].p, ya: s[0].y, yb: s[1].y, half: [s[0].half, s[1].half], sa: s[0].side, sb: s[1].side, tunnel: (s[0].vf | s[1].vf) & 2 != 0, foot: e.k >= 9, e: ei as u16, end: [s[0].end, s[1].end], plane: [s[0].plane, s[1].plane], bare: [s[0].bare, s[1].bare], lean: [s[0].lean, s[1].lean], n: [s[0].n, s[1].n], tip: [si == 0, si + 2 == rb.len()], join, tie: (s[0].vf | s[1].vf) & 2 == 0, cut: if e.k > 7 || (s[0].vf | s[1].vf) & 2 != 0 { 0.0 } else if (s[0].vf | s[1].vf) & 1 != 0 { 8.0 } else { 14.0 } });
             }
         }
         c
@@ -361,7 +363,8 @@ impl Colliders {
     }
     fn surface(&self, x: f32, z: f32, ref_y: f32, step: f32, foot: bool) -> Ground {
         let w = &self.world;
-        let ty = w.height(x, z);
+        let moved = w.verge(x, z);
+        let ty = w.hills(x, z) + moved;
         let cov = self.cover(x, z);
         let mut surface = if w.runway_at(x, z).is_some() || cov & 32 != 0 {
             Surface::Road
@@ -416,7 +419,7 @@ impl Colliders {
         self.each(x, z, |c, p| {
             for (f, a, b) in &c.fills {
                 if p[0] < a[0] - 0.1 || p[1] < a[1] - 0.1 || p[0] > b[0] + 0.1 || p[1] > b[1] + 0.1 { continue }
-                if let Some((y, normal)) = f.at(p, 0.06).map(|v| (if f.bridge { v.0 } else { crate::roads::settle(v.0, ty + ROAD_LIFT) }, v.1)).filter(|v| v.0 <= step && fill.is_none_or(|f| v.0 > f.y)) {
+                if let Some((y, normal)) = f.at(p, 0.06).filter(|v| v.0 <= step && fill.is_none_or(|f| v.0 > f.y)) {
                     fill = Some(Ground { y, normal, surface: Surface::Road, deck: true });
                 }
             }
@@ -437,7 +440,7 @@ impl Colliders {
                 let u = norm(sub(d.b, d.a));
                 let off = if end { len(away) } else { x.abs() };
                 if off > half + if d.tunnel { 1.0 } else { 0.05 } {
-                    if d.cut && !end && off < half + CUT {
+                    if d.cut > 0.0 && !end && off < half + CUT {
                         let k = (x > 0.0) as usize;
                         // 몇 cm 차이는 그대로 두고, 뚜렷이 낮은 길 옆만 깎는다
                         let (e, g) = (lerp(d.sa[k], d.sb[k], t), ty + ROAD_LIFT);
@@ -464,7 +467,7 @@ impl Colliders {
                 let bent = end && v != [0.0; 2] && dot(away, v) <= 0.01;
                 if end && !bent {
                     let v = dot(away, norm(d.n[far]));
-                    cand.y = if d.bare[far] { ty + ROAD_LIFT } else {
+                    cand.y = if d.bare[far] { ty + ROAD_LIFT } else if let Some(g) = d.plane[far] { [d.ya, d.yb][far] + dot(g, away) } else {
                         let (y, l) = ([d.ya, d.yb][far] + d.lean[far][(v > 0.0) as usize] * v.abs(), len(sub(d.b, d.a)).max(0.5));
                         let s = if far == 1 { 1.0 } else { -1.0 };
                         if d.tunnel || d.end[far][1] >= 0.5 { y } else { crate::roads::beyond(y, (d.yb - d.ya) * s / l, (dot(away, u) * s).max(0.0), ty + ROAD_LIFT) }
@@ -501,7 +504,7 @@ impl Colliders {
                     tube = true;
                 }
                 // 땅에 붙은 길은 땅보다 조금 낮아도 길이 이긴다: 그 밑의 땅은 그림에서도 내려간다 (terrain.rs의 graded)
-                let bed_ = !best.deck && !water && !d.foot && best.surface != Surface::Roof && y <= step && y > base - if d.tunnel { 0.26 } else if d.cut { 14.0 } else { 1.2 };
+                let bed_ = !best.deck && !water && !d.foot && best.surface != Surface::Roof && y <= step && y > base - if d.tunnel { 0.26 } else { d.cut.max(1.2) };
                 if inside_tunnel || bed_ || (y <= step && (!have || y > best.y)) || (!have && y < best.y) {
                     best = cand;
                     have = y <= step || inside_tunnel;
@@ -533,7 +536,7 @@ impl Colliders {
         }
         if best.deck && nl > 0 {
             let wide = laps[..nl].iter().filter(|v| crate::roads::kin(v.2 - best.y) > 0.5).fold(0.0f32, |m, v| m.max(v.5));
-            let g = if land && !water { crate::roads::tie(best.y, ty + ROAD_LIFT, wide) } else { 0.0 };
+            let g = if land && !water { crate::roads::tie(best.y, ty + ROAD_LIFT, wide, moved) } else { 0.0 };
             let (mut y, mut n, mut s) = ((ty + ROAD_LIFT) * g, mul3(w.normal(x, z), g), g);
             for v in &laps[..nl] {
                 let k = v.4 * crate::roads::kin(v.2 - best.y);
@@ -570,16 +573,31 @@ impl Colliders {
         });
         best.0
     }
-    /// 굴의 양옆 벽: 어느 굴의 안쪽도 아니면 가장 가까운 굴 안으로 밀어 넣는다
-    fn lining(&self, x: f32, z: f32, y: f32, r: f32) -> Option<V2> {
+    /// 이 자리 칸에 걸린 노면 조각들 (점검용)
+    pub fn decks_near(&self, x: f32, z: f32) -> Vec<String> {
+        let mut o = Vec::new();
+        self.each(x, z, |c, p| for i in &c.gd[c.cell(p)] {
+            let d = &c.decks[*i as usize];
+            let f = crate::roads::foot(d.a, d.b, d.n[0], d.n[1], p);
+            o.push(format!("굴 {} 끝 {:?} 길이 {:.2} y {:.2} {:.2} 반폭 {:.1} {:.1} (t, 옆) {:?}", d.tunnel, d.tip, len(sub(d.b, d.a)), d.ya, d.yb, d.half[0], d.half[1], f));
+        });
+        o
+    }
+    /// 굴의 양옆 벽: 어느 굴의 안쪽도 아니면 가장 가까운 굴 안으로 밀어 넣는다. 굴 곁이 아니면 바깥 None.
+    /// 굴 어귀의 하늘이 트인 노면 위라면 옆 굴로 끌려가지 않는다
+    fn lining(&self, x: f32, z: f32, y: f32, r: f32) -> Option<Option<V2>> {
         let mut best: Option<(f32, V2)> = None;
+        let mut open = false;
         self.each(x, z, |c, p| {
             for i in &c.gd[c.cell(p)] {
                 let d = &c.decks[*i as usize];
-                if !d.tunnel { continue }
                 let Some((t, q)) = crate::roads::foot(d.a, d.b, d.n[0], d.n[1], p) else { continue };
                 let u = t.clamp(0.0, 1.0);
                 if (lerp(d.ya, d.yb, u) - y).abs() > 3.0 { continue }
+                if !d.tunnel {
+                    open |= (-0.02..=1.02).contains(&t) && q.abs() < lerp(d.half[0], d.half[1], u) + 0.3;
+                    continue;
+                }
                 let end = !(-1e-3..=1.001).contains(&t);
                 if end && !d.tip[(t > 0.5) as usize] { continue }
                 let off = if end { len(sub(p, [d.a, d.b][(t > 0.5) as usize])) } else { q.abs() };
@@ -590,12 +608,17 @@ impl Colliders {
                 }
             }
         });
-        best.filter(|b| b.0 < 0.0).map(|b| mul(b.1, -b.0))
+        best.map(|b| (b.0 < 0.0 && !open).then(|| mul(b.1, -b.0)))
     }
     fn press(&self, x: f32, z: f32, y: f32, h: f32, r: f32, posts: bool) -> Option<V2> {
         // 굴 속에서는 위에 선 건물에 부딪히지 않는다
-        if y + h < self.world.height(x, z) - 1.2 && !self.world.brook.as_ref().is_some_and(|b| b.inside(x, z)) {
-            return self.lining(x, z, y, r);
+        let deep = self.world.height(x, z) - (y + h);
+        if deep > 0.0 && !self.world.brook.as_ref().is_some_and(|b| b.inside(x, z)) {
+            match self.lining(x, z, y, r) {
+                Some(v) => return v,
+                None if deep > 1.2 => return None,
+                None => {}
+            }
         }
         let mut best: Option<V2> = None;
         self.each(x, z, |c, p| {

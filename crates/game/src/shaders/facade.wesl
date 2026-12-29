@@ -211,7 +211,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let plain = !special && kind <= 5 && kind != 3 && (id < 37 || id > 76);
     if plain { let jh = hash2(vec2(seed * 173.0 + 5.0, s2 * 61.0)); if st.x0 > 0.02 && st.x1 < 0.98 && kind != 4 { let j = (jh.x - 0.45) * 0.15; st.x0 = clamp(st.x0 + j, 0.035, 0.40); st.x1 = clamp(st.x1 - j, 0.60, 0.965); }
         if kind <= 2 { st.nx = clamp(st.nx + floor(jh.y * 3.0) - 1.0, 1.0, 5.0); if jh.x > 0.35 { st.frame = pick(vec3(0.60, 0.60, 0.585), vec3(0.070, 0.070, 0.075), vec3(0.150, 0.080, 0.042), vec3(0.36, 0.37, 0.38), fract(jh.y * 7.3)); } } }
-    if id == 0 || plain || kind == 3 || kind == 10 { let bk = st.layer == 6 || st.layer == 8; st.wall = faded(st.wall, select(0.56, 0.74, bk)); st.acc = faded(st.acc, 0.66); st.frame = faded(st.frame, 0.70); }
+    if id == 0 || plain || kind == 3 || kind == 10 { let bk = st.layer == 6 || st.layer == 8; st.wall = faded(st.wall, select(0.60, mix(0.72, 0.46, smoothstep(0.55, 0.85, st.wall.g / max(st.wall.r, 0.01))), bk)) * select(1.0, 1.15, bk); st.acc = faded(st.acc, 0.70); st.frame = faded(st.frame, 0.74); }
     var s = surf(st.wall, st.rough, N);
     let vert = abs(N.y) < 0.6;
     let grime = 0.86 + 0.22 * fbm(vec2(u * 0.35 + seed * 50.0, v * 0.07));
@@ -300,10 +300,15 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let T = normalize(vec3(N.z, 0.0, -N.x) + vec3(1e-5, 0.0, 0.0));
     let du = dpdx(vec2(u, v)); let dv = dpdy(vec2(u, v));
     let brick = st.layer == 6 || st.layer == 8;
-    let detail = texg(st.layer, vec2(u, -v) * st.scale, du * vec2(1.0, -1.0) * st.scale, dv * vec2(1.0, -1.0) * st.scale);
+    if st.layer == 6 { st.scale = 1.06; } // 벽돌 한 켜 67 mm: 열네 켜가 한 장
+    var detail = texg(st.layer, vec2(u, -v) * st.scale, du * vec2(1.0, -1.0) * st.scale, dv * vec2(1.0, -1.0) * st.scale);
     let nb = bumpg(st.layer, vec2(u, -v) * st.scale, du * st.scale, dv * st.scale);
+    // 벽돌 사진은 이미 붉다: 벽 색에 다시 곱하면 물감처럼 진해진다. 밝기와 벽돌마다의 차이만 쓰고 줄눈은 시멘트 색으로 둔다
+    var mortar = 0.0;
+    if st.layer == 6 { mortar = 1.0 - clamp((detail.r - detail.b) / max(detail.r, 0.05) / 0.62, 0.0, 1.0); let l6 = dot(detail, vec3(0.30, 0.45, 0.25)); detail = mix(vec3(clamp(l6 / 0.47, 0.45, 1.32)), detail / vec3(0.87, 0.36, 0.28), 0.16); }
     // 가까이에서만 보이는 무늬는 멀어지면 평균색으로 돌아간다
     var wall = st.wall * tone_ * mix(vec3(1.0), detail, select(select(0.55, 0.40, st.layer == 9), 0.9, brick));
+    wall = mix(wall, vec3(0.235, 0.225, 0.208) * (0.8 + 0.4 * hash1(vec2(seed * 53.0, 3.0))), mortar * 0.92);
     var wrough = mix(st.rough, clamp(st.rough + (nb.z - 0.5) * 0.5, 0.05, 1.0), 0.6); var wmetal = st.metal;
     var wn = normalize(N + (T * nb.x + vec3(0.0, 1.0, 0.0) * nb.y) * select(0.14, 0.45, brick));
     let clean = clamp(st.metal * 1.3 + st.mirror * 0.4, 0.0, 0.85); // 금속과 유리 건물은 덜 더럽다

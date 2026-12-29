@@ -24,7 +24,7 @@ import bevy_pbr::render::{
 // [잡음
 // 화질 기법을 하나씩 끄고 켜며 견줄 때 쓰는 스위치 (gfx.rs의 fx). 보통은 모두 켜져 있다
 fn fx(i: u32) -> bool { return ((FX >> i) & 1u) != 0u; }
-struct World { time: f32, night: f32, wet: f32, snow: f32, origin: vec2<f32>, season: f32, signal: f32, rain: f32, sky: f32, wind: f32, lamps: f32, sun: vec3<f32>, cloud: f32, amb: vec3<f32>, high: f32, drift: vec4<f32>, town: f32, rt: f32, haze: f32, above: f32, deck: vec4<f32>, high_sun: vec3<f32>, dusk: f32 };
+struct World { time: f32, night: f32, wet: f32, snow: f32, origin: vec2<f32>, season: f32, signal: f32, rain: f32, sky: f32, wind: f32, lamps: f32, sun: vec3<f32>, cloud: f32, amb: vec3<f32>, high: f32, drift: vec4<f32>, town: f32, rt: f32, haze: f32, above: f32, deck: vec4<f32>, high_sun: vec3<f32>, dusk: f32, fill: f32 };
 fn world() -> World {
     let a = textureLoad(par, vec2<i32>(0, 0), 0);
     let b = textureLoad(par, vec2<i32>(1, 0), 0);
@@ -35,7 +35,7 @@ fn world() -> World {
     w.time = a.x; w.night = a.y; w.wet = a.z; w.snow = a.w;
     w.origin = b.xy; w.season = b.z; w.signal = b.w;
     w.rain = c.x; w.sky = c.y; w.wind = c.z; w.lamps = c.w;
-    w.sun = d.xyz; w.cloud = d.w; w.amb = e.xyz; w.high = e.w; w.drift = textureLoad(par, vec2<i32>(5, 0), 0); w.town = textureLoad(par, vec2<i32>(8, 0), 0).x; let f = textureLoad(par, vec2<i32>(9, 0), 0); w.rt = f.x; w.haze = f.y; w.above = f.z; w.deck = textureLoad(par, vec2<i32>(10, 0), 0); w.high_sun = textureLoad(par, vec2<i32>(11, 0), 0).xyz;
+    w.sun = d.xyz; w.cloud = d.w; w.amb = e.xyz; w.high = e.w; w.drift = textureLoad(par, vec2<i32>(5, 0), 0); w.town = textureLoad(par, vec2<i32>(8, 0), 0).x; let f = textureLoad(par, vec2<i32>(9, 0), 0); w.rt = f.x; w.haze = f.y; w.above = f.z; w.fill = f.w; w.deck = textureLoad(par, vec2<i32>(10, 0), 0); w.high_sun = textureLoad(par, vec2<i32>(11, 0), 0).xyz;
     // 해가 막 진 때에는 눈이 덜 열려 있어 등불이 묻힌다. 사진기가 저녁 불빛을 담듯 그동안만 등불을 돋운다
     w.dusk = pow(max(0.12 / max(view.exposure, 1e-6), 1.0), 0.80 * (1.0 - smoothstep(0.86, 1.0, w.night))); w.lamps *= w.dusk;
     return w;
@@ -83,7 +83,11 @@ fn pick(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, d: vec3<f32>, s: f32) -> vec3<
 fn dim(day: f32, night: f32, n: f32) -> f32 { return day * pow(night / day, n); }
 // 잡음]
 // 햇볕과 먼지에 바랜 칠: 채도에 위 끝을 둔다. 원색 그대로인 큰 벽은 장난감처럼 보인다
-fn faded(c: vec3<f32>, lim: f32) -> vec3<f32> { let hi = max(c.r, max(c.g, c.b)); let sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 1e-4); return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, min(1.0, lim / max(sat, 1e-4))); }
+fn faded(c: vec3<f32>, lim: f32) -> vec3<f32> {
+    let hi = max(c.r, max(c.g, c.b)); let lo = min(c.r, min(c.g, c.b)); let l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    // 섞은 뒤의 채도가 꼭 lim이 되는 몫. 파랑은 휘도가 낮아 그냥 비율로 섞으면 거의 줄지 않는다
+    return mix(vec3(l), c, clamp(lim * l / max(hi - lo - lim * (hi - l), 1e-5), 0.0, 1.0));
+}
 fn tex(layer: i32, uv: vec2<f32>) -> vec3<f32> { return textureSample(gcol, gsam, uv, layer).rgb * 4.545; }
 fn texg(layer: i32, uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> { return textureSampleGrad(gcol, gsam, uv, layer, dx, dy).rgb * 4.545; }
 // 바닥(위를 보는 면)의 법선 지도: xy 기울기와 거칠기
@@ -325,7 +329,8 @@ fn finish_at(q0: PbrInput, vin: VertexOutput, w: World, occ_: f32, high: f32) ->
         q.material.emissive = vec4(q.material.emissive.rgb + c * (1.0 - m) * w.sun * vec3(1.0, 0.97, 0.93) * 0.019 * w.town * (1.0 - k) * (1.0 - glow_.k) * min(vec3(occ), q.diffuse_occlusion) * q.material.base_color.a, 1.0); }
     // 건물에 가린 만큼 하늘빛이 줄고, 그 자리는 볕 든 벽과 바닥에서 튕겨 온 빛이 채운다
     let hug = q.diffuse_occlusion;
-    q.diffuse_occlusion *= mix(1.0, clamp(glow_.open / max(0.5 + 0.5 * q.N.y, 0.2), 0.06, 1.1), glow_.k);
+    q.diffuse_occlusion *= mix(1.0, clamp(pow(max(glow_.open, 0.0) / max(0.5 + 0.5 * q.N.y, 0.2), 0.62), 0.16, 1.1), glow_.k);
+    q.diffuse_occlusion *= (1.0 + w.fill * (1.0 - k)) * mix(vec3(1.0), vec3(1.15, 1.0, 0.80), 1.0 - k); // 볕 든 벽과 땅에서 튄 빛이 푸른 그늘을 데운다
     let shiny = w.town * (1.0 - k) * max(1.0 - smoothstep(0.24, 0.42, q.material.perceptual_roughness), step(0.01, q.material.clearcoat));
     let mirror = select(0.0, 1.0, fx(6u)); let room = high < -50.0; // 실내에는 거리가 비치지 않는다
     let lake = high < -5.0; var hidden = 0.0; // 강물에는 맞은편 거리를 비추지 않는다

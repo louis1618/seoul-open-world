@@ -338,7 +338,7 @@ fn adapt(time: Res<Time>, c: Res<Climate>, map: Res<crate::stream::Map>, col: Re
     }
     let dark = p.lit.iter().filter(|l| !**l).count() as f32 / 16.0;
     let wood = p.wood.iter().filter(|l| **l).count() as f32 / 16.0;
-    let want = (0.06 + 0.88 * dark + 0.75 * wood) * on;
+    let want = (0.06 + 0.72 * dark + 0.28 * wood) * on;
     let k = if shots.is_some() { 1.0 } else { 1.0 - (-time.delta_secs() / 0.8).exp() };
     p.now += (want - p.now) * k;
     // 밤: 앞쪽 40 m 땅이 받는 불빛의 평균에 맞춘다. 간판이 빽빽한 큰길에서는 조이고 어두운 골목에서는 연다

@@ -148,6 +148,23 @@ impl Driver {
                 stop = stop.min(s);
             }
         }
+        // 길에서 조금 벗어나 달리는 중에는 차가 실제로 향한 쪽도 본다: 교차로에서 비스듬히 선 버스의 모서리
+        if v > 0.5 {
+            let (f, r) = (car.forward(), car.right());
+            for o in things {
+                let d = o.pos - car.pos.as_vec3();
+                let (al, la) = (d.x * f.x + d.z * f.z, d.x * r.x + d.z * r.z);
+                let gap = al - half - o.radius - 0.8 + 0.6 * push;
+                if d.y.abs() < 3.0 && al > 0.0 && gap < v * 1.1 && la.abs() < car.spec.half_wid + o.radius + 0.15 - 0.2 * push {
+                    let ov = (o.vel.x * f.x + o.vel.z * f.z).max(0.0);
+                    let w = (ov * ov + 2.0 * brake * 0.8 * gap.max(0.0)).sqrt().min(ov + gap.max(0.0) * 1.2);
+                    if w < want {
+                        want = w;
+                        self.why = ("코앞", want);
+                    }
+                }
+            }
+        }
         let here = l[near][3];
         for (at, node, axis) in &route.stops {
             let line = at - 9.8 - half - here;

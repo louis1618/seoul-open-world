@@ -15,8 +15,30 @@ impl World {
         let m = &self.meta;
         x > m.tx0 as f32 * TILE && x < m.tx1 as f32 * TILE && z > m.tz0 as f32 * TILE && z < m.tz1 as f32 * TILE
     }
-    /// 지형 높이. 상세 지도 밖에서는 원경 지형을 쓴다.
+    /// 지형 높이. 길가는 노면에 맞추어 고른 땅이다. 상세 지도 밖에서는 원경 지형을 쓴다.
     pub fn height(&self, x: f32, z: f32) -> f32 {
+        self.hills(x, z) + self.verge(x, z)
+    }
+    /// 길가를 노면에 맞추느라 옮긴 높이
+    pub fn verge(&self, x: f32, z: f32) -> f32 {
+        const N: i32 = 128;
+        let m = &self.meta;
+        let (u, v) = (x / 4.0 - (m.tx0 * N) as f32, z / 4.0 - (m.tz0 * N) as f32);
+        let (w, h) = (m.tx1 - m.tx0, m.tz1 - m.tz0);
+        if self.verge.0.is_empty() || u < 0.0 || v < 0.0 || u >= (w * N) as f32 || v >= (h * N) as f32 { return 0.0 }
+        let (i, j) = (u as i32, v as i32);
+        let slab = |i: i32, j: i32| if i / N < w && j / N < h { self.verge.0[(j / N * w + i / N) as usize] } else { u32::MAX };
+        let at = |i: i32, j: i32| match slab(i, j) {
+            u32::MAX => 0.0,
+            k => self.verge.1[k as usize * (N * N) as usize + (j % N * N + i % N) as usize] as f32,
+        };
+        // 타일 안쪽이면 묶음을 한 번만 본다
+        if i % N + 1 < N && j % N + 1 < N && slab(i, j) == u32::MAX { return 0.0 }
+        let (a, b) = (u - i as f32, v - j as f32);
+        0.005 * lerp(lerp(at(i, j), at(i + 1, j), a), lerp(at(i, j + 1), at(i + 1, j + 1), a), b)
+    }
+    /// 16 m 격자의 지형만 (멀리서 보는 성긴 땅은 이것으로 그린다)
+    pub fn hills(&self, x: f32, z: f32) -> f32 {
         if !self.in_bounds(x, z) {
             return self.far_height(x, z);
         }
@@ -53,7 +75,8 @@ impl World {
     /// 이웃 타일에서 넘어온 길도 함께 본다: 그러지 않으면 타일 테두리마다 땅이 차도를 덮는다
     pub fn graded(&self, t: &TileData, n: usize) -> Vec<f32> {
         let (o, s, k) = (t.origin(), TILE / n as f32, n + 1);
-        let mut h: Vec<f32> = (0..k * k).map(|q| self.height(o[0] + (q % k) as f32 * s, o[1] + (q / k) as f32 * s)).collect();
+        let y = |x: f32, z: f32| if n < 64 { self.hills(x, z) } else { self.height(x, z) };
+        let mut h: Vec<f32> = (0..k * k).map(|q| y(o[0] + (q % k) as f32 * s, o[1] + (q / k) as f32 * s)).collect();
         if n < 32 {
             return h;
         }
@@ -82,7 +105,7 @@ impl World {
                 let (ya, yb) = (at(p, a[1]), at(q, b[1]));
                 let cam = crate::roads::CAMBER[e.k as usize];
                 // 다리로 적힌 자리는 땅에 묻힌 곳만 누른다
-                let deep = if vf & 1 != 0 { 3.0 } else { 14.0 };
+                let deep = if vf & 1 != 0 { 8.0 } else { 14.0 };
                 let f = |v: f32| ((v / s).ceil().max(0.0) as usize).min(n + 1);
                 for z in f(lo[1])..f(hi[1] + s).min(k) {
                     for x in f(lo[0])..f(hi[0] + s).min(k) {

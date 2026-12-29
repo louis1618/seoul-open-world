@@ -18,6 +18,15 @@ for f in sorted(glob.glob("*.wesl")):
         l = re.sub(r"//.*", "", l)
         for part in re.split(r"[;{}]", l):
             if flat(part): print(f"{f}:{n}: && 와 || 를 섞었다: {part.strip()[:120]}"); bad = 1
+# 같은 자리에서 같은 이름을 두 번 만들면 그 재질이 통째로 안 그려진다
+for f in sorted(glob.glob("*.wesl")):
+    st = [set()]
+    for n, l in enumerate(open(f), 1):
+        for t in re.finditer(r"\b(?:let|var)(?:<[^>]*>)?\s+(\w+)\b|[{}]", re.sub(r"\bfor\s*\((?:var|let)", "for (", re.sub(r"//.*", "", l))):
+            if t[0] == "{": st.append(set())
+            elif t[0] == "}": st.pop() if len(st) > 1 else None
+            elif t[1] in st[-1]: print(f"{f}:{n}: {t[1]} 를 두 번 만들었다"); bad = 1
+            else: st[-1].add(t[1])
 # 인자 수가 틀린 부르기도 실행할 때에야 드러난다
 ARITY = dict(select=3, mix=3, clamp=3, smoothstep=3, step=2, pow=2, max=2, min=2, dot=2, cross=2, distance=2, length=1, normalize=1, fract=1, floor=1, abs=1, exp=1, sqrt=1, sin=1, cos=1, fwidth=1, reflect=2, textureSample=4)
 src = {f: re.sub(r"//.*", "", open(f).read()) for f in glob.glob("*.wesl")}

@@ -31,14 +31,33 @@ const SHAPES: [Shape; KINDS] = [
 fn mad(a: V3, d: V3, t: f32) -> V3 {
     [a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t]
 }
+/// 꺾인 점들을 지나는 부드러운 곡선 (한 토막을 n으로 나눈 캣멀-롬)
+fn curve(p: &[V3], n: usize) -> Vec<V3> {
+    let k = p.len();
+    let mut o = vec![p[0]];
+    for i in 1..k {
+        let (a, b, c, d) = (p[i.max(2) - 2], p[i - 1], p[i], p[(i + 1).min(k - 1)]);
+        o.extend((1..=n).map(|j| {
+            let t = j as f32 / n as f32;
+            std::array::from_fn(|q| 0.5 * (2.0 * b[q] + (c[q] - a[q]) * t + (2.0 * a[q] - 5.0 * b[q] + 4.0 * c[q] - d[q]) * t * t + (3.0 * b[q] - a[q] - 3.0 * c[q] + d[q]) * t * t * t))
+        }));
+    }
+    o
+}
 fn limb(m: &mut MeshBuf, p: &[V3], r0: f32, r1: f32, n: u32, col: [f32; 4]) {
     let b = m.pos.len() as u32;
     let k = p.len();
+    let mut s = [1.0f32, 0.0, 0.0];
     for i in 0..k {
         let d = norm3(sub3(p[(i + 1).min(k - 1)], p[i.max(1) - 1]));
-        let s = norm3(cross3(if d[1].abs() > 0.92 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }, d));
+        // 앞 마디의 옆방향을 이어받아 껍질이 비틀리거나 잘록해지지 않는다
+        let c = s[0] * d[0] + s[1] * d[1] + s[2] * d[2];
+        let v = mad(s, d, -c);
+        s = if v[0] * v[0] + v[1] * v[1] + v[2] * v[2] < 0.05 { norm3(cross3([0.0, 0.0, 1.0], d)) } else { norm3(v) };
         let u = cross3(d, s);
-        let r = lerp(r0, r1, i as f32 / (k - 1) as f32) * if i == 0 && r0 > 0.12 { 1.35 } else { 1.0 };
+        // 밑동은 뿌리 쪽으로 서서히 굵어진다
+        let up = p[i][1] - p[0][1];
+        let r = lerp(r0, r1, i as f32 / (k - 1) as f32) * if r0 > 0.12 { 1.0 + 0.55 * (-up / 0.42).exp() } else { 1.0 };
         for j in 0..=n {
             let (sn, cs) = (j as f32 / n as f32 * TAU).sin_cos();
             let nn = [s[0] * cs + u[0] * sn, s[1] * cs + u[1] * sn, s[2] * cs + u[2] * sn];
@@ -86,14 +105,22 @@ pub fn grow(kind: usize, variant: u32, lod: u8) -> MeshBuf {
     // 줄기: 조금씩 휜다. 소나무는 더 굽는다
     let sway = if kind == 3 { 0.55 } else { 0.18 };
     let mut trunk = vec![[0.0, -0.35, 0.0]];
-    let (mut x, mut z) = (0.0f32, 0.0f32);
+    let (mut x, mut z, mut v) = (0.0f32, 0.0f32, [0.0f32; 2]);
     let steps = if lod == 2 { 3 } else { 7 };
     let topk = if kind == 0 || kind == 1 { 0.74 } else { 0.94 };
     for i in 1..=steps {
-        x += g.range(-1.0, 1.0) * sway;
-        z += g.range(-1.0, 1.0) * sway;
+        // 한 번 기운 쪽으로 얼마쯤 더 가다가 돌아온다
+        v = [v[0] * 0.55 + g.range(-1.0, 1.0) * sway * 0.75, v[1] * 0.55 + g.range(-1.0, 1.0) * sway * 0.75];
+        (x, z) = (x + v[0], z + v[1]);
         trunk.push([x, h * topk * i as f32 / steps as f32, z]);
     }
+    // 굽이는 둥글게, 밑동 가까이는 촘촘히
+    let mut trunk = curve(&trunk, [5, 2, 1][lod as usize]);
+    if lod == 0 {
+        let (a, b) = (trunk[0], trunk[1]);
+        trunk.splice(0..1, [0.0f32, 0.32, 0.62].map(|t| std::array::from_fn(|q| lerp(a[q], b[q], t))));
+    }
+    let trunk = trunk;
     let at = |t: f32| -> V3 {
         let y = t * h;
         let i = trunk.partition_point(|p| p[1] < y).clamp(1, trunk.len() - 1);
@@ -101,7 +128,7 @@ pub fn grow(kind: usize, variant: u32, lod: u8) -> MeshBuf {
         let k = ((y - a[1]) / (b[1] - a[1])).clamp(0.0, 1.0);
         [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)]
     };
-    let (tn, bn) = [(9, 5), (6, 3), (3, 3)][lod as usize];
+    let (tn, bn) = [(14, 7), (7, 4), (3, 3)][lod as usize];
     limb(&mut m, &trunk, s.trunk, s.trunk * 0.22, tn, bark);
     let center = [x * 0.5, h * (s.first + 1.0) * 0.5, z * 0.5];
     if lod == 2 {
@@ -180,7 +207,7 @@ pub fn grow(kind: usize, variant: u32, lod: u8) -> MeshBuf {
         }
         let r = (s.trunk * (0.42 - 0.22 * t)).max(0.035) * (l / s.spread).sqrt();
         if lod < 2 {
-            limb(&mut m, &pts, r, r * 0.25, bn, bark);
+            limb(&mut m, &curve(&pts, if lod == 0 { 2 } else { 1 }), r, r * 0.25, bn, bark);
         }
         for (j, w) in pts.windows(2).enumerate().skip(1) {
             let d = norm3(sub3(w[1], w[0]));
@@ -200,7 +227,7 @@ pub fn grow(kind: usize, variant: u32, lod: u8) -> MeshBuf {
             }
         }
     }
-    tips.push((trunk[steps], [0.0, 1.0, 0.0], 1.0));
+    tips.push((*trunk.last().unwrap(), [0.0, 1.0, 0.0], 1.0));
     let deep = |p: V3| {
         let r = ((p[0] - center[0]).hypot(p[2] - center[2]) / s.spread).min(1.0);
         let up = ((p[1] / h - s.first) / (1.0 - s.first)).clamp(0.0, 1.0);

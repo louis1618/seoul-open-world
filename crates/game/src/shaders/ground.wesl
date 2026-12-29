@@ -5,7 +5,7 @@ fn lay(k: u32, season: f32) -> Lay {
     let grass = turf(season);
     switch k {
         case 1u, 15u: { l.c = grass; l.layer = 2; l.scale = 0.22; l.green = 1.0; }
-        case 2u: { l.c = mix(grass * 0.55, vec3(0.13, 0.095, 0.06), 0.45); l.layer = 3; l.scale = 0.3; l.green = 0.6; }
+        case 2u: { l.c = mix(grass * 0.40, vec3(0.092, 0.075, 0.060), 0.74); l.layer = 3; l.scale = 0.3; l.green = 0.35; }
         case 3u: { l.c = vec3(0.48, 0.41, 0.30); l.layer = 4; l.scale = 0.2; }
         case 4u: { l.c = vec3(0.10, 0.105, 0.08); l.layer = 4; l.scale = 0.15; l.rough = 0.8; }
         case 5u: { l.c = mix(grass, vec3(0.30, 0.23, 0.14), 0.45); l.layer = 4; l.scale = 0.1; l.green = 0.5; }
@@ -120,8 +120,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     slab = smoothstep(0.42, 0.58, slab); let plaza = 1.0 - smoothstep(620.0, 760.0, length(gp - vec2(4627.0, -5300.0))); let kind_ = vnoise(gp / 150.0 + 3.0); var flag = pave(gp, vec2(0.6, 0.3));
     if slab > 0.0 && plaza < 0.99 {
         var o = flag; o.c *= vec3(0.86, 0.85, 0.82);
-        if kind_ > 0.58 { o = pave(gp, vec2(0.22, 0.11)); o.c *= vec3(0.98, 0.70, 0.55) * 0.86; }
-        else if kind_ < 0.40 { let pc = tex(5, gp * 0.35); let fine_ = vnoise(gp * 55.0) * (1.0 - smoothstep(0.01, 0.05, fwidth(gp.x) + fwidth(gp.y))); o.c = vec3(0.190, 0.168, 0.142) * mix(vec3(1.0), pc, 0.6) * (0.90 + 0.30 * fine_) * (0.78 + 0.42 * fbm(gp * 0.11)); o.n = bump(5, gp * 0.35).xy * 0.5; o.rough = 0.94; }
+        if kind_ > 0.66 { o = pave(gp, vec2(0.22, 0.11)); o.c *= vec3(0.92, 0.72, 0.61) * 0.84; }
+        else if kind_ < 0.34 { let pc = tex(5, gp * 0.35); let fine_ = vnoise(gp * 55.0) * (1.0 - smoothstep(0.01, 0.05, fwidth(gp.x) + fwidth(gp.y))); o.c = vec3(0.196, 0.189, 0.176) * mix(vec3(1.0), pc, 0.6) * (0.90 + 0.30 * fine_) * (0.78 + 0.42 * fbm(gp * 0.11)); o.n = bump(5, gp * 0.35).xy * 0.5; o.rough = 0.94; }
         o.c = mix(o.c, flag.c, plaza); flag.c = o.c; flag.n = o.n; flag.rough = o.rough;
     }
     let dx = dpdx(gp) * scale; let dy = dpdy(gp) * scale;

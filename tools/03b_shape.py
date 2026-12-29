@@ -7,11 +7,27 @@ from multiprocessing import get_context
 from scipy import ndimage as nd; from scipy.spatial import cKDTree
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 from common import *
+import rails
 t0 = time.time()
 QUIETLOG = []
 def log(*a):
     if not QUIETLOG: print(f"[{time.time()-t0:5.1f}s]", *a, flush=True)
 H = np.load(OUT+("height_base.npy" if os.path.exists(OUT+"height_base.npy") else "height.npy")); CUT = False   # 03_roads가 만든 본디 땅. 길에 맞춘 땅은 height.npy에 다시 적는다
+from runways import runways
+RWY = [(np.asarray(r["a"], float), np.asarray(r["b"], float), r["w"]/2) for r in runways()]
+def off_strip(P):
+    """활주로 가장자리에서 떨어진 거리 (안쪽은 0보다 작다)"""
+    o = np.full(len(P), 1e9)
+    for a, b, h in RWY: u = b-a; t = np.clip(((P-a)@u)/(u@u), 0, 1); o = np.minimum(o, np.hypot(*(P-a-u*t[:, None]).T)-h)
+    return o
+def strips(H):
+    """활주로와 그 둘레는 판판하다: 연못 둑이나 길에 맞춰 깎은 자국을 고른다"""
+    H = H.copy()
+    for a, b, h in RWY:
+        lo, hi = np.minimum(a, b)-h-60, np.maximum(a, b)+h+60; i0, j0 = int((lo[0]-X0)//CELL), int((lo[1]-Z0)//CELL); i1, j1 = int((hi[0]-X0)//CELL)+2, int((hi[1]-Z0)//CELL)+2; x, z = np.meshgrid(X0+np.arange(i0, i1)*CELL, Z0+np.arange(j0, j1)*CELL); q = np.c_[x.ravel(), z.ravel()]; u = b-a; t = np.clip(((q-a)@u)/(u@u), 0, 1); o = (np.hypot(*(q-a-u*t[:, None]).T)-h).reshape(x.shape)
+        sub = H[j0:j1, i0:i1]; lv = float(np.median(sub[o < 0])); k = np.clip((52-o)/38, 0, 1); k = k*k*(3-2*k); sub[:] = sub*(1-k)+lv*k
+    return H
+H = strips(H)
 def ground(x, z):
     """게임과 같은 이차 B-스플라인 지형 (terrain.rs)"""
     u = np.clip((np.asarray(x, float)-X0)/CELL, 1, NX-2.001); v = np.clip((np.asarray(z, float)-Z0)/CELL, 1, NZ-2.001); i, j = np.rint(u).astype(int), np.rint(v).astype(int); k = lambda t: (.5*(.5-t)**2, .75-t*t, .5*(.5+t)**2); a, b = k(u-i), k(v-j)
@@ -272,14 +288,14 @@ def lay(ci):
         s = np.arange(a, b+1); s = s if fw else s[::-1]; e = E[i]; mid = h[(u >= gb[q]) & (u <= gb[q+1])]; wn = 2*float(np.percentile(mid, 90)) if len(mid) else e["w"]
         v = dict(x=P[s, 0], z=P[s, 1], y=np.where(x[s], z[s], np.nan), wv=wv[s], tun=tn[s], br=bg[s]); out.append((i, wn, v))
     return out
-def thin(v):
-    """곧고 고른 곳의 점을 솎는다"""
+def thin(v, big=False):
+    """곧고 고른 곳의 점을 솎는다. 큰길(big)은 언덕마루와 골이 꺾여 보이지 않게 높이를 더 촘촘히 남긴다"""
     n = len(v["x"]); keep = np.ones(n, bool)
-    A = np.c_[v["x"]/.05, v["z"]/.05, np.nan_to_num(v["y"], nan=-1e3)/.03, v["wv"]/.10, v["tun"]*100., v["br"]*100.]; P = np.c_[v["x"], v["z"]]
+    A = np.c_[v["x"]/.05, v["z"]/.05, np.nan_to_num(v["y"], nan=-1e3)/(.012 if big else .03), v["wv"]/.10, v["tun"]*100., v["br"]*100.]; P = np.c_[v["x"], v["z"]]
     for _ in range(4):
         i = np.nonzero(keep)[0]
         if len(i) < 3: break
-        m = np.arange(1, len(i)-1, 2); a, b, c = i[m-1], i[m], i[m+1]; la, lb = np.hypot(*(P[b]-P[a]).T), np.hypot(*(P[c]-P[b]).T); t = (la/np.maximum(la+lb, 1e-6))[:, None]; err = np.abs(A[b]-(A[a]*(1-t)+A[c]*t)).max(1); drop = (err < 1) & (la+lb < 44)
+        m = np.arange(1, len(i)-1, 2); a, b, c = i[m-1], i[m], i[m+1]; la, lb = np.hypot(*(P[b]-P[a]).T), np.hypot(*(P[c]-P[b]).T); t = (la/np.maximum(la+lb, 1e-6))[:, None]; err = np.abs(A[b]-(A[a]*(1-t)+A[c]*t)).max(1); drop = (err < 1) & (la+lb < (26 if big else 44))
         if not drop.any(): break
         keep[b[drop]] = False
     return keep
@@ -331,21 +347,55 @@ def squeeze(E):
 def dense(E):
     """다른 길과 겹치기 시작하는 토막은 잘게 나눈다: 길 가장자리에서 높이가 꺾일 수 있어야 한다"""
     I = [i for i, e in enumerate(E) if e["k"] <= 7 and len(e["x"]) > 1]; n = np.array([len(E[i]["x"]) for i in I]); of = np.r_[0, np.cumsum(n)]; cat = lambda k: np.concatenate([E[i][k] for i in I]); P = np.c_[cat("x"), cat("z")].astype(float); hw = cat("wv")/2.; up = np.isfinite(cat("y")); id_ = np.repeat(np.arange(len(I)), n); s = np.nonzero(id_[1:] == id_[:-1])[0]; u = up[s] | up[s+1]
-    geo = shapely.linestrings(np.stack([P[s], P[s+1]], 1)); L = shapely.length(geo); hs = np.maximum(hw[s], hw[s+1]); T = shapely.STRtree(geo); a, b = T.query(geo, "dwithin", distance=hs+13); m = (id_[s[a]] != id_[s[b]]) & (u[a] | u[b]); a, b = a[m], b[m]; m = shapely.distance(geo[a], geo[b]) < hs[a]+hs[b]; hot = np.zeros(len(s), bool); hot[a[m]] = True; hot &= L > 3.2; cut = defaultdict(list)
-    for q in np.nonzero(hot)[0]: cut[id_[s[q]]].append(s[q]-of[id_[s[q]]])
+    geo = shapely.linestrings(np.stack([P[s], P[s+1]], 1)); L = shapely.length(geo); hs = np.maximum(hw[s], hw[s+1]); T = shapely.STRtree(geo); a, b = T.query(geo, "dwithin", distance=hs+13); m = (id_[s[a]] != id_[s[b]]) & (u[a] | u[b]); a, b = a[m], b[m]; m = shapely.distance(geo[a], geo[b]) < hs[a]+hs[b]; hot = np.zeros(len(s), bool); hot[a[m]] = True; hot &= L > 3.2; step = np.full(len(s), 2.5); fine = np.array([E[i]["k"] <= 3 for i in I])[id_[s]] & (u | CUT) & (L > 9.5) & ~hot; step[fine] = 8.; hot |= fine; cut = defaultdict(list)
+    for q in np.nonzero(hot)[0]: cut[id_[s[q]]].append((s[q]-of[id_[s[q]]], step[q]))
     for q, js in cut.items():
-        e = E[I[q]]; c = cum(np.c_[e["x"], e["z"]]); t = np.unique(np.r_[c, np.concatenate([np.linspace(c[j], c[j+1], int(np.ceil((c[j+1]-c[j])/2.5))+1)[1:-1] for j in js])]); j = np.clip(np.searchsorted(c, t, "right")-1, 0, len(c)-2); f = np.clip((t-c[j])/np.maximum(c[j+1]-c[j], 1e-6), 0, 1); g = lambda v: v[j]*(1-f)+v[j+1]*f
+        e = E[I[q]]; c = cum(np.c_[e["x"], e["z"]]); t = np.unique(np.r_[c, np.concatenate([np.linspace(c[j], c[j+1], int(np.ceil((c[j+1]-c[j])/g_))+1)[1:-1] for j, g_ in js])]); j = np.clip(np.searchsorted(c, t, "right")-1, 0, len(c)-2); f = np.clip((t-c[j])/np.maximum(c[j+1]-c[j], 1e-6), 0, 1); g = lambda v: v[j]*(1-f)+v[j+1]*f
         x, z, y = g(e["x"].astype(float)), g(e["z"].astype(float)), e["y"].astype(float); G = ground(x, z)+.05; w = np.where(np.isfinite(y), y, ground(e["x"], e["z"])+.05); yy = np.where(np.isfinite(y[j]) & np.isfinite(y[j+1]) | (f < 1e-9) & np.isfinite(y[j]) | (f > 1-1e-9) & np.isfinite(y[j+1]), g(w), np.where(np.isfinite(y[j]) | np.isfinite(y[j+1]), G+(w[j]-ground(e["x"], e["z"])[j]-.05)*(1-f)+(w[j+1]-ground(e["x"], e["z"])[j+1]-.05)*f, np.nan)); near = np.where(f < .5, j, j+1)
         e.update(x=x.astype("f4"), z=z.astype("f4"), y=yy.astype("f4"), wv=g(e["wv"].astype(float)).astype("f4"), tun=np.asarray(e["tun"])[near], br=np.asarray(e["br"])[near])
     log("겹치는 토막 나누기", int(hot.sum()), "점", len(P), "→", sum(len(E[i]["x"]) for i in I))
 
+# 위아래로 지나는지 눈으로 보고 정한 자리: (x, z, 반지름, 이름, 그 길이 위면 1 아래면 -1)
+SPOT = [(13375, 4340, 26, "양재대로", -1), (2790, 1312, 42, "노들로", 1)]
+def blend(p, dir_, name, reach, on):
+    """맞은편 차도 사이의 높이 차는 길을 따라 천천히 바뀐다: 고른 자리(on)의 값을 같은 길 앞뒤 reach m 안에서 고르게 편다"""
+    from scipy.sparse import csr_matrix
+    k = np.nonzero(on)[0]
+    if not len(k): return lambda v: v
+    q = cKDTree(p[k]).query_pairs(float(reach[k].max())*1.6, output_type="ndarray"); u, v = q[:, 0], q[:, 1]; m = (name[k[u]] == name[k[v]]) & ((dir_[k[u]]*dir_[k[v]]).sum(1) > .8); u, v = u[m], v[m]; d = np.hypot(*(p[k[u]]-p[k[v]]).T)
+    side = np.abs((p[k[u]]-p[k[v]])[:, 0]*-dir_[k[u], 1]+(p[k[u]]-p[k[v]])[:, 1]*dir_[k[u], 0]); m = side < 6+d*.35; u, v, d = u[m], v[m], d[m]; w = np.exp(-(d/(reach[k[u]]*.62))**2)
+    A = csr_matrix((np.r_[w, w, np.ones(len(k))], (np.r_[u, v, np.arange(len(k))], np.r_[v, u, np.arange(len(k))])), (len(k), len(k))); t = np.asarray(A.sum(1)).ravel()
+    def f(c): c = c.copy(); c[k] = A@c[k]/t; return c
+    return f
 CAMBER = np.array([.060, .070, .090, .110, .160, .180, .300, .350])   # roads.rs의 CAMBER와 같다
+def couple(ea, ej, F, da, db, slant, join, dy, bra, brj, owa, owj, na, nj):
+    """짝을 이룬 상·하행은 함께 넘거나 함께 밑으로 지난다. 하나는 위로, 하나는 밑으로 지나면 그 사이가 벼랑 같은 비탈이 된다.
+    쌍마다 (위아래로 꼭 벌릴지, 앞의 길이 위인지)를 돌려준다"""
+    n = len(ea); up_ = dy < 0; force = np.zeros(n, bool); gr = defaultdict(list)
+    for r in np.nonzero(slant & ~join)[0]:
+        if owj[r]: gr[int(ea[r]), int(nj[r])].append((r, 1, db[r]*0+da[r]))   # 넘는 길, 짝의 이름
+        if owa[r]: gr[int(ej[r]), int(na[r])].append((r, -1, db[r]))
+    k = 0
+    for L_ in gr.values():
+        if len(L_) < 2: continue
+        for x in range(len(L_)):
+            for y in range(x+1, len(L_)):
+                (p, sp, tp), (q, sq, tq) = L_[x], L_[y]
+                if np.hypot(*(F[p]-F[q])) > 75 or tp@tq > -.75 or max(abs(dy[p]), abs(dy[q])) < 2.5: continue
+                # 넘는 길이 위라고 말하는 힘: 벌어진 높이와, 어느 쪽이 다리로 적혔는지
+                w = sum((np.clip(-dy[r]*s_, -6, 6)+(3. if (bra if s_ > 0 else brj)[r] else 0)-(3. if (brj if s_ > 0 else bra)[r] else 0)) for r, s_ in ((p, sp), (q, sq))); top = w > 0
+                for r, s_ in ((p, sp), (q, sq)): k += up_[r] != (top if s_ > 0 else not top); force[r] = True; up_[r] = top if s_ > 0 else not top
+    if k: log("상·하행의 위아래를 맞춘 곳", k)
+    return force, up_
+
 def level(E, rounds=8, inner=25):
     """겹쳐 있는 노면의 높이를 하나로. 모든 길의 높이를 한꺼번에 푼다: 본디 높이에서 되도록 덜 벗어나고, 비탈은 급의 한도를 지키고,
     세로로 부드럽게 이어지면서, 만나는 길끼리는 노면이 같고 위아래로 엇갈리는 길은 차가 지날 만큼 벌어진다"""
     from scipy.sparse import csr_matrix, diags; from scipy.sparse.linalg import splu
     I = [i for i, e in enumerate(E) if e["k"] <= 7 and len(e["x"]) > 1]; n = np.array([len(E[i]["x"]) for i in I]); of = np.r_[0, np.cumsum(n)]; cat = lambda k: np.concatenate([E[i][k] for i in I]); rep = lambda f: np.repeat(np.array([f(E[i]) for i in I]), n)
     P = np.c_[cat("x"), cat("z")].astype(float); y = cat("y").astype(float); hw = cat("wv")/2.; tn, br = cat("tun").astype(bool), cat("br").astype(bool); eid = np.repeat(np.arange(len(I)), n); K = rep(lambda e: e["k"]); LK = rep(lambda e: int(bool(e["link"]))); rk = (K*2+LK*3)*1_000_000+eid; G = ground(P[:, 0], P[:, 1])+.05; up = np.isfinite(y); Y0 = np.where(up, y, G); LOW = rep(lambda e: bool(e.get("low", False))); FLAT = rep(lambda e: bool(e.get("flat", False))); cut0 = up & (Y0 < G-.5) & ~LOW; HELD = rep(lambda e: bool(e.get("held", False))); SLK = np.where(LK > 0, .3, np.array([.9, .9, .9, .9, .6, .5, .15, .10])[K])   # 이만큼은 땅보다 낮아도 된다 (그림과 바닥에서 옆 땅을 깎는다)
+    rw_ = (off_strip(P) < 9) & ~tn & ~br   # 활주로를 가로지르는 길은 활주로에 꼭 맞춘다
+    if rw_.any(): Y0 = np.where(rw_, G, Y0); HELD = HELD | rw_
     if CUT:   # 큰길은 땅을 조금 깎거나 돋워 매끈하게 지난다. 굴 어귀는 더 깊이 판다
         SLK = np.where(LK > 0, np.where(K <= 5, 1.8, .06), np.array([5., 4.5, 3.5, 3., 1.6, 1.4, .06, .06])[K]); SLK = np.where(FLAT & ~LK.astype(bool), np.array([13., 13., 13., 11., 7., 6., 3.5, 3.])[K], SLK)
         if (tn & up).any(): d_ = cKDTree(P[tn & up]).query(P, distance_upper_bound=95.)[0]; SLK = np.where((d_ < 95) & (K <= 5), np.maximum(SLK, 7.*np.clip(1.25-np.minimum(d_, 95.)/95., 0, 1)), SLK)
@@ -357,8 +407,11 @@ def level(E, rounds=8, inner=25):
     pu = up | (CUT & FLAT & (K <= 5)); su = pu[S_] | pu[S_+1]; geo = shapely.linestrings(np.stack([P[S_], P[S_+1]], 1)); PT = shapely.points(P); TA, TB = shapely.STRtree(geo), shapely.STRtree(geo[su]); JB = np.nonzero(su)[0]; mw = 13.0
     a, b = TA.query(PT[pu], "dwithin", distance=hw[pu]+mw); a1 = np.nonzero(pu)[0][a]; a, b2 = TB.query(PT[~pu], "dwithin", distance=hw[~pu]+mw); a = np.r_[a1, np.nonzero(~pu)[0][a]]; b = np.r_[b, JB[b2]]
     j = S_[b]; m = eid[a] != eid[j]; a, b, j = a[m], b[m], j[m]; r = ((P[a]-P[j])*SD[b]).sum(1); t = r/sl[b]; m = ~((t < 0) & first[j] | (t > 1) & last[j+1]); a, b, j, t = a[m], b[m], j[m], np.clip(t[m], 0, 1); foot = P[j]+(P[j+1]-P[j])*t[:, None]; d = np.hypot(*(P[a]-foot).T); lap = hw[a]+hw[j]*(1-t)+hw[j+1]*t-d
-    if not (lap > .12).any(): return 0, 0, 0, 0, 0.
-    m = lap > .12; a, b, j, t, d, lap, foot = (v[m] for v in (a, b, j, t, d, lap, foot)); gf = ground(foot[:, 0], foot[:, 1])+.05; T_ = np.zeros((len(P), 2)); np.add.at(T_, S_, SD); np.add.at(T_, S_+1, SD); T_ /= np.maximum(np.hypot(*T_.T), 1e-6)[:, None]; cs = np.abs((SD[b]*T_[a]).sum(1))
+    # 맞은편 차도: 가운데 틈이 4 m 안인 상·하행은 한 장의 노면이다. 땅의 높이를 저마다 따르면 가운데에 옹벽 같은 턱이 생긴다
+    OW = rep(lambda e: bool(e["ow"]) and not e["link"] and e["k"] <= 5); NM = rep(lambda e: hash(e["nm"] or "") if e["nm"] else -e["k"]-1); tan = np.zeros((len(P), 2)); np.add.at(tan, S_, SD); np.add.at(tan, S_+1, SD); tan /= np.maximum(np.hypot(*tan.T), 1e-6)[:, None]
+    twin = (lap <= .12) & (lap > -4.) & OW[a] & OW[j] & (NM[a] == NM[j]) & ~tn[a] & ~tn[j] & ~tn[j+1] & ((SD[b]*tan[a]).sum(1) < -.94)
+    if not ((lap > .12) | twin).any(): return 0, 0, 0, 0, 0.
+    m = (lap > .12) | twin; a, b, j, t, d, lap, foot, twin = (v[m] for v in (a, b, j, t, d, lap, foot, twin)); gf = ground(foot[:, 0], foot[:, 1])+.05; T_ = np.zeros((len(P), 2)); np.add.at(T_, S_, SD); np.add.at(T_, S_+1, SD); T_ /= np.maximum(np.hypot(*T_.T), 1e-6)[:, None]; cs = np.abs((SD[b]*T_[a]).sum(1))
     # 나란한 두 길은 곧 만나는 사이일 때만 높이를 맞춘다. 고가 옆의 아랫길까지 끌어 올리지 않는다
     N1 = defaultdict(set)
     for i in I:
@@ -375,42 +428,51 @@ def level(E, rounds=8, inner=25):
     co = other(Y0); dy = Y0[j]*(1-t)+Y0[j+1]*t+co-Y0[a]; ad = np.abs(dy); same = tn[a] == tn[j]
     # 엇갈리는 두 길은 한 덩이로 본다: 한가운데에서 떨어진 만큼으로 만나는 교차로인지 위아래로 지나는지를 정한다
     lo_, hi_ = np.minimum(eid[a], eid[j]), np.maximum(eid[a], eid[j]); key = lo_*len(I)+hi_
-    o = np.lexsort((d-np.where(cs < .9, 100., 0.), key)); kf = np.r_[True, key[o][1:] != key[o][:-1]]; g_ = np.cumsum(kf)-1; c0 = o[kf]; mid = np.empty(len(a), int); mid[o] = c0[g_]; adc = ad[mid]; upc = np.where(eid[a] == eid[a[mid]], dy[mid], -dy[mid]) < 0   # 가운데에서 이 길이 위인지
-    near_ = join & (d < hw[a]*.6+hw[j]*.8); slant = cs < .9; apart_ = slant[mid] & (adc > 1.6); cross = slant & (adc > np.where(join, 1.6, 1.4)) & (d < hw[a]+hw[j]*.8); over = np.where(cross, upc, dy < 0)
+    o = np.lexsort((d-np.where(cs < .9, 100., 0.), key)); kf = np.r_[True, key[o][1:] != key[o][:-1]]; g_ = np.cumsum(kf)-1; c0 = o[kf]; mid = np.empty(len(a), int); mid[o] = c0[g_]; adc = ad[mid]; c0 = np.sort(c0); c0_ = c0   # c0: 쌍마다 한가운데의 줄
+    near_ = join & (d < hw[a]*.6+hw[j]*.8); slant = cs < .9; force, upc = couple(eid[a[c0]], eid[j[c0]], foot[c0], SD[b[c0]], tan[a[c0]], slant[c0], join[c0], dy[c0], br[a[c0]], br[j[c0]] | br[j[c0]+1], OW[a[c0]], OW[j[c0]], NM[a[c0]], NM[j[c0]]); force = force[np.searchsorted(c0_, mid)] if len(c0) else np.zeros(0, bool); upc = upc[np.searchsorted(c0_, mid)]; upc = np.where(eid[a] == eid[a[mid]], upc, ~upc); apart_ = slant[mid] & (adc > 1.6); cross = (slant & (adc > np.where(join, 1.6, 1.4)) | ~slant & ~join & (ad > 2.6) & (lap > 1.)) & (d < hw[a]+hw[j]*.8); cross |= force & (slant | ~join & (lap > 1.)) & (d < hw[a]+hw[j]*.8); over = np.where(cross, upc, dy < 0)
     match = ~cross & (np.where(slant, ad < 1.6, (ad < .35) | (ad < .75) & (lap > .8) | (ad < 1.3) & (lap > 2.5) & (cs > .95) | join & (ad < 1.5) & ~apart_ | near_ & (ad < 3.2) & ~apart_)) & (same | (ad < .5))
-    need = np.where(np.where(over, tn[j] & ~tn[a], tn[a] & ~tn[j]), 6.7, np.where((LK[a] > 0) | (LK[j] > 0), 4.6, 5.0)); cross &= ad < need; own = rk[j] < rk[a]; match &= own | (cs < .7); log("겹친 노면 짝", len(a), "맞출", int(match.sum()), "벌릴", int(cross.sum()))
+    cross &= ~twin; match = np.where(twin, ad < np.where(br[a] | br[j], 3., 8.), match)
+    for x_, z_, r_, nm_, up_ in SPOT:   # 지도의 높이로는 가릴 수 없는 자리
+        m = np.hypot(foot[:, 0]-x_, foot[:, 1]-z_) < r_
+        if not m.any(): continue
+        on_ = np.array([E[i]["nm"] == nm_ and not E[i]["link"] for i in I]); pa, pj = on_[eid[a]], on_[eid[j]]; m &= pa != pj; cross |= m; match &= ~m; over = np.where(m, pa == (up_ > 0), over)
+    need = np.where(np.where(over, tn[j], tn[a]), 6.7, np.where((LK[a] > 0) | (LK[j] > 0), 4.6, 5.0)); cross &= ad < need; own = rk[j] < rk[a]; match &= own | (cs < .7); log("겹친 노면 짝", len(a), "맞은편 차도", int((twin & match).sum()), "맞출", int(match.sum()), "벌릴", int(cross.sum()))
     # 풀 범위: 손댈 자리에서 몇 간선 안
     ed = np.zeros(len(I), bool); w = match & (ad > .02) | cross; ed[eid[a[w]]] = ed[eid[j[w]]] = True; ed[eid[up]] = True; ed |= CUT & np.array([E[i]["k"] <= 3 for i in I]); na = np.array([nid[E[i]["a"]] for i in I]); nb = np.array([nid[E[i]["b"]] for i in I])
     for _ in range(3):
         hot = np.zeros(len(P), bool); hot[na[ed]] = hot[nb[ed]] = True; ed |= hot[na] | hot[nb]
-    on = ed[eid]; w = on[a] & on[j]; a, j, t, co, match, cross, over, need, gfw, tl = a[w], j[w], t[w], co[w], match[w], cross[w], over[w], need[w], gf[w], tl[w]; gf = gfw; ids, col = np.unique(un[on], return_inverse=True); c_ = np.full(len(P), -1); c_[on] = col; N = len(ids); D0 = Y0[ids]; lw_ = np.ones(N, bool); np.logical_and.at(lw_, c_[on], (LOW & ~HELD)[on]); D0 = np.where(lw_, G[ids], D0); Gi, free, Si = G[ids], np.zeros(N, bool), np.full(N, 99.); np.minimum.at(Si, c_[on], SLK[on]); Ui = np.full(N, 0.); np.maximum.at(Ui, c_[on], np.where(FLAT, np.where(K <= 3, 1.2, .8) if CUT else .6, 999.)[on]); np.logical_or.at(free, c_[on], (tn | cut0)[on])
+    on = ed[eid]; w = on[a] & on[j]; a, j, t, co, match, cross, over, need, gfw, tl, twin, lap = a[w], j[w], t[w], co[w], match[w], cross[w], over[w], need[w], gf[w], tl[w], twin[w], lap[w]; gf = gfw; soft = blend(P[a], tan[a], NM[a], np.where(K[a] <= 1, 45., 30.), twin & match); ids, col = np.unique(un[on], return_inverse=True); c_ = np.full(len(P), -1); c_[on] = col; N = len(ids); D0 = Y0[ids]; lw_ = np.ones(N, bool); np.logical_and.at(lw_, c_[on], (LOW & ~HELD)[on]); D0 = np.where(lw_, G[ids], D0); Gi, free, Si = G[ids], np.zeros(N, bool), np.full(N, 99.); np.minimum.at(Si, c_[on], SLK[on]); Ui = np.full(N, 0.); np.maximum.at(Ui, c_[on], np.where(FLAT, np.where(K <= 3, 1.2, .8) if CUT else .6, 999.)[on]); np.logical_or.at(free, c_[on], (tn | cut0)[on])
     stiff = np.array([10., 8., 5., 3.5, 2.2, 2.0, 1.0, .8])[K]*np.where(LK > 0, .35, 1.); seg = np.nonzero(on[S_])[0]; p, q, l = c_[S_[seg]], c_[S_[seg]+1], sl[seg]; sf = stiff[S_[seg]]; L = 45.0
-    s0 = (D0[q]-D0[p])/l; lim = np.maximum(np.where(LK[S_[seg]] > 0, .09, np.array([.06, .07, .08, .09, .13, .13, .17, .20])[K[S_[seg]]]), np.minimum(np.abs(s0)+.01, np.where(LOW[S_[seg]], .60, np.where(FLAT[S_[seg]] & (K[S_[seg]] <= 3), .10, .30))))
+    s0 = (D0[q]-D0[p])/l; Ks, Ls = K[S_[seg]], LK[S_[seg]] > 0; cap = np.where(Ls, np.where(Ks <= 1, .105, np.where(Ks <= 3, .125, .30)), np.array([.065, .075, .10, .135, .18, .22, .30, .30])[Ks])   # 큰길은 거친 지도 높이가 가팔라도 급의 한도를 지킨다
+    lim = np.maximum(np.where(Ls, .09, np.array([.06, .07, .08, .09, .13, .13, .17, .20])[Ks]), np.minimum(np.abs(s0)+.01, np.where(LOW[S_[seg]], .60, np.where(FLAT[S_[seg]] & (Ks <= 3), np.minimum(cap, .10), cap))))
     # 세로 굽이: 이어지는 세 점의 비탈이 갑자기 바뀌지 않게
-    i3 = np.nonzero(on & ~first & ~last & (up | CUT & (K <= 3)))[0]; t3 = [np.c_[i3-1, i3, i3+1]]; x3 = []
+    i3 = np.nonzero(on & ~first & ~last & (up | (K <= 3)))[0]; t3 = [np.c_[i3-1, i3, i3+1]]; x3 = []
     for v, k in inc.items():
-        if len(k) < 2 or not on[k[0][0]] or not any(up[p_] or CUT and K[p_] <= 3 for p_, _ in k): continue
+        if len(k) < 2 or not on[k[0][0]] or not any(up[p_] or K[p_] <= 3 for p_, _ in k): continue
         u_ = np.array([P[r_]-P[p_] for p_, r_ in k]); u_ /= np.maximum(np.hypot(*u_.T), 1e-6)[:, None]; g_ = u_@u_.T; o_ = sorted(range(len(k)), key=lambda c: rk[k[c][0]])
         for c in o_:
             f = int(np.argmin(g_[c]))
-            if g_[c][f] < -.9 and (f > c or int(np.argmin(g_[f])) != c): x3.append((k[c][1], k[c][0], k[f][1]))
+            if g_[c][f] < -.9 and on[k[c][1]] and on[k[f][1]] and (f > c or int(np.argmin(g_[f])) != c): x3.append((k[c][1], k[c][0], k[f][1]))
     if x3: t3.append(np.array(x3))
-    t3 = np.concatenate(t3); l1, l2 = np.maximum(np.hypot(*(P[t3[:, 1]]-P[t3[:, 0]]).T), .3), np.maximum(np.hypot(*(P[t3[:, 2]]-P[t3[:, 1]]).T), .3); w3 = np.where(FLAT[t3[:, 1]] & (K[t3[:, 1]] <= 5), 5., 1.)*stiff[t3[:, 1]]*np.where(LK[t3[:, 1]] > 0, 34., np.array([38., 34., 24., 18., 12., 10., 8., 9.])[K[t3[:, 1]]])**2/((l1+l2)/2); C3 = c_[t3]; k3 = np.c_[1/l1, -1/l1-1/l2, 1/l2]
-    rows = lambda C, V: csr_matrix((V.ravel(), C.ravel(), np.arange(0, C.size+1, C.shape[1])), (len(C), N)); U = D0.copy(); W, WX, WL = 400.0, 60.0, 60.0; mass = np.zeros(N); np.add.at(mass, c_[on & HELD], 2e4); Lq = np.where(LOW[S_[seg]], 14., np.where(FLAT[S_[seg]] & (K[S_[seg]] <= 3) & CUT, 110., L)); np.add.at(mass, p, sf*l/2/Lq**2); np.add.at(mass, q, sf*l/2/Lq**2); Bd = rows(np.c_[p, q], np.c_[-np.sqrt(sf/l), np.sqrt(sf/l)]); base = (Bd.T@Bd+diags(mass)).tocsr(); rhs0 = base@D0; B3 = rows(C3, k3*np.sqrt(w3)[:, None]); base = base+B3.T@B3
+    t3 = np.concatenate(t3); l1, l2 = np.maximum(np.hypot(*(P[t3[:, 1]]-P[t3[:, 0]]).T), .3), np.maximum(np.hypot(*(P[t3[:, 2]]-P[t3[:, 1]]).T), .3); w3 = np.where(FLAT[t3[:, 1]] & (K[t3[:, 1]] <= 5), 5., 1.)*stiff[t3[:, 1]]*np.where(LK[t3[:, 1]] > 0, 34., np.array([62., 54., 32., 21., 13., 10., 8., 9.])[K[t3[:, 1]]])**2/((l1+l2)/2); C3 = c_[t3]; k3 = np.c_[1/l1, -1/l1-1/l2, 1/l2]
+    rows = lambda C, V: csr_matrix((V.ravel(), C.ravel(), np.arange(0, C.size+1, C.shape[1])), (len(C), N)); U = D0.copy(); W, WX, WL = 400.0, 60.0, 60.0; Lo, Hi = Gi-Si, Gi+Ui; fl_ = rails.floor(P[on], T_[on], Y0[on], hw[on], K[on], br[on]); np.maximum.at(Lo, c_[on], fl_); Hi = np.maximum(Hi, Lo); free &= ~(Lo > Gi+3); mass = np.zeros(N); np.add.at(mass, c_[on & HELD], 2e4); Lq = np.where(LOW[S_[seg]], 14., np.where(FLAT[S_[seg]] & (K[S_[seg]] <= 3) & CUT, 110., L)); np.add.at(mass, p, sf*l/2/Lq**2); np.add.at(mass, q, sf*l/2/Lq**2); Bd = rows(np.c_[p, q], np.c_[-np.sqrt(sf/l), np.sqrt(sf/l)]); base = (Bd.T@Bd+diags(mass)).tocsr(); rhs0 = base@D0; B3 = rows(C3, k3*np.sqrt(w3)[:, None])
+    # 제한 속도로 달려도 차가 뜨지 않는 언덕마루: 굽이가 한도를 넘는 자리는 바깥 단계마다 더 뻣뻣하게 한다
+    B0, bend, hard = rows(C3, k3/((l1+l2)/2)[:, None]), np.where(LK[t3[:, 1]] > 0, np.where(K[t3[:, 1]] <= 3, .0070, .03), np.array([.0013, .0024, .0050, .0080, .014, .016, .05, .06])[K[t3[:, 1]]]), np.ones(len(t3))
     M_ = np.nonzero(match)[0]; X_ = np.nonzero(cross)[0]; Bs = lambda k: rows(np.c_[c_[a[k]], c_[j[k]], c_[j[k]+1]], np.c_[np.ones(len(k)), t[k]-1, -t[k]]); BM, BX = Bs(M_), Bs(X_); sx = np.where(over[X_], 1., -1.)
     # 비탈 한도와 벌어질 높이는 '넘지 않으면 자유'인 조건이라, 보조 변수를 두고 번갈아 푼다 (ADMM). 행렬은 바깥 단계마다 한 번만 분해한다
-    gs = np.sqrt(np.maximum(l, 1.))/l; Bg = rows(np.c_[p, q], np.c_[-gs, gs]); gl = gs*l; RG, RX, RL, CG = 60., 60., 20., 300.; top = np.minimum(lim*1.6, np.maximum(lim, .22)); fix = np.where(free, 0., RL); ug, ux, ul = np.zeros(len(p)), np.zeros(len(X_)), np.zeros(N); vg = Bg@U
+    gs = np.sqrt(np.maximum(l, 1.))/l; Bg = rows(np.c_[p, q], np.c_[-gs, gs]); gl = gs*l; RG, RX, RL, CG = 60., 60., 20., 300.; top = np.where((Ks <= 5) & ~LOW[S_[seg]], lim*1.3, np.minimum(lim*1.6, np.maximum(lim, .22))); fix = np.where(free, 0., RL); ug, ux, ul = np.zeros(len(p)), np.zeros(len(X_)), np.zeros(N); vg = Bg@U
     for it in range(rounds+1):
-        Yf = Y0.copy(); Yf[on] = U[c_[on]]; yj = Yf[j]*(1-t)+Yf[j+1]*t; h_ = yj-gf; fl = np.where(h_ > 0, ss(.3, 3.2, h_), ss(.2, 1.6, -h_)); co = np.clip((G[a]-gf)*(1-fl), -tl, tl); gap = Yf[a]-yj-co
-        st = np.abs(U[q]-U[p])/l; e_ = np.abs(gap[M_]); short = np.maximum(need[X_]-sx*gap[X_], 0); z = X_[short > .02]; log(f"  높이 {it}: 5 cm 넘음 {(e_ > .05).sum()} 30 cm 넘음 {(e_ > .3).sum()} 덜 벌어짐 {len(z)} 한도 넘는 비탈 {(l[st > top+.01]).sum()/1000:.2f} km 가장 가파름 {st.max():.2f}")
+        Yf = Y0.copy(); Yf[on] = U[c_[on]]; yj = Yf[j]*(1-t)+Yf[j+1]*t; h_ = yj-gf; fl = np.where(h_ > 0, ss(.3, 3.2, h_), ss(.2, 1.6, -h_)); co = soft(np.clip((G[a]-gf)*(1-fl), -tl, tl)); gap = Yf[a]-yj-co
+        st = np.abs(U[q]-U[p])/l; e_ = np.abs(gap[M_]); short = np.maximum(need[X_]-sx*gap[X_], 0); z = X_[short > .02]; log(f"  높이 {it}: 5 cm 넘음 {(e_ > .05).sum()} 30 cm 넘음 {(e_ > .3).sum()} 덜 벌어짐 {len(z)} 한도 넘는 비탈 {(l[st > top+.01]).sum()/1000:.2f} km 가장 가파름 {st.max():.2f} 굽은 점 {(np.abs(B0@U) > bend*1.3).sum()}")
         if it == rounds: break
         # 서로 어긋나는 요구가 남으면, 끝내 맞지 않는 쪽을 놓아 준다
-        vm = W/(1+(e_/.45)**2)**2 if it >= 3 else np.full(len(M_), W); wx = WX/(1+(short/1.2)**2)**2 if it >= 3 else np.full(len(X_), WX)
-        F = splu((base+BM.T@diags(vm)@BM+RG*(Bg.T@Bg)+RX*(BX.T@BX)+diags(fix)).tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0., options=dict(SymmetricMode=True)); r0 = rhs0+BM.T@(vm*co[M_]); cx = co[X_]
+        vm = W/(1+(e_/.45)**2)**2 if it >= 3 else np.full(len(M_), W); vm = np.where(twin[M_], vm*.4*np.clip((4+lap[M_])/1.5, .05, 1), vm); wx = WX/(1+(short/1.2)**2)**2 if it >= 3 else np.full(len(X_), WX)
+        if it: v = np.abs(B0@U)/bend; hard = np.clip(hard*np.where(v > 1, np.minimum(v, 4.)**1.6, .8), 1, 400)
+        F = splu((base+B3.T@diags(hard)@B3+BM.T@diags(vm)@BM+RG*(Bg.T@Bg)+RX*(BX.T@BX)+diags(fix)).tocsc(), permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0., options=dict(SymmetricMode=True)); r0 = rhs0+BM.T@(vm*co[M_]); cx = co[X_]
         for _ in range(inner if it < rounds-1 else inner*3):
             w = Bg@U+ug; s_ = np.abs(w)/gl; vg = np.sign(w)*np.minimum(np.where(s_ > lim, (RG*s_+CG*lim)/(RG+CG), s_), top)*gl; ug = w-vg
             w = sx*(BX@U-cx)+ux; vx = np.where(w < need[X_], (RX*w+wx*need[X_])/(RX+wx), w); ux = w-vx
-            w = U+ul; vl = np.where(w < Gi-Si, (RL*w+WL*(Gi-Si))/(RL+WL), np.where(w > Gi+Ui, (RL*w+WL*(Gi+Ui))/(RL+WL), w)); ul = np.where(free, 0., w-vl)
+            w = U+ul; vl = np.where(w < Lo, (RL*w+WL*Lo)/(RL+WL), np.where(w > Hi, (RL*w+WL*Hi)/(RL+WL), w)); ul = np.where(free, 0., w-vl)
             U = F.solve(r0+RG*(Bg.T@(vg-ug))+RX*(BX.T@(sx*(vx-ux)+cx))+fix*(vl-ul))
     Y = Y0.copy(); Y[on] = U[c_[on]]; Y = np.where(tn | cut0 | br, Y, np.maximum(Y, G-SLK-.06)); ex = tn & up | br & up | (np.abs(Y-G) > .03)
     if BOX:
@@ -449,7 +511,7 @@ def walkways(E):
         e.update(x=P[:, 0].astype("f4"), z=P[:, 1].astype("f4"), y=np.where(up, y, np.nan).astype("f4"), wv=np.full(len(t), w*2, "f4"), tun=f(e["tun"]), br=f(e["br"]) & up)
     log("차도에 얹힌 나무 길: 내린 점", n[0], "비킨 점", n[1])
 
-def slim(i): e = E[i]; m = thin({k: e[k] for k in ("x", "z", "y", "wv", "tun", "br")}); return {k: e[k][m] for k in ("x", "z", "y", "wv", "tun", "br")}
+def slim(i): e = E[i]; m = thin({k: e[k] for k in ("x", "z", "y", "wv", "tun", "br")}, e["k"] <= 3); return {k: e[k][m] for k in ("x", "z", "y", "wv", "tun", "br")}
 def slimmed(E_):
     global E; E = E_
     for i, v in zip(range(len(E)), pool_map(slim, range(len(E)), 2000)): E[i].update(v)
@@ -457,7 +519,7 @@ def grade(E):
     """땅을 길에 맞춘다: 땅에 붙은 길의 매끈한 높이를 따라 16 m 격자를 깎고 돋운다. 물과, 길에서 먼 땅은 그대로 둔다"""
     global H
     from scipy.sparse import csr_matrix, diags, vstack; from scipy.sparse.linalg import cg
-    WM = np.load(OUT+"wmask.npy").astype(bool); P_, D_, W_ = [], [], []; tp = [np.c_[e["x"], e["z"]][e["tun"].astype(bool)] for e in E if e["k"] <= 7 and e["tun"].any()]; TT = cKDTree(np.concatenate(tp)) if tp else None
+    WM = np.load(OUT+"wmask.npy").astype(bool); P_, D_, W_ = [], [], []; tp = [np.c_[e["x"], e["z"]][e["tun"].astype(bool) & ~(e["y"] < ground(e["x"].astype(float), e["z"].astype(float))-13.)] for e in E if e["k"] <= 7 and e["tun"].any()]; TT = cKDTree(np.concatenate(tp)) if tp else None
     for e in E:
         if e["k"] > 7 or len(e["x"]) < 2: continue
         p = np.c_[e["x"], e["z"]].astype(float); c = cum(p)
@@ -476,7 +538,7 @@ def grade(E):
     for ax in (0, 1):
         x, y = (idn[1:], idn[:-1]) if ax == 0 else (idn[:, 1:], idn[:, :-1]); m = (x >= 0) & (y >= 0); n = int(m.sum()); G_.append(csr_matrix((np.r_[np.ones(n), -np.ones(n)], (np.r_[np.arange(n), np.arange(n)], np.r_[x[m], y[m]])), shape=(n, N)))
     Gd = vstack(G_); M = A.T@diags(W)@A+Gd.T@Gd*.06+diags(np.full(N, .015)); dj = 1/M.diagonal(); x, info = cg(M, A.T@(W*D), rtol=1e-5, maxiter=600, M=diags(dj)); res = A@x-D
-    H = H.copy(); H[near] += x.astype(H.dtype); np.save(OUT+("height_test.npy" if BOX else "height.npy"), H); big = np.abs(D) > .1
+    H = H.copy(); H[near] += x.astype(H.dtype); H = strips(H).astype(H.dtype); np.save(OUT+("height_test.npy" if BOX else "height.npy"), H); big = np.abs(D) > .1
     log("땅 다듬기: 격자", N, "깎은 가장 깊은 곳 %.1f 돋운 곳 %.1f" % (x.min(), x.max()), "0.5 m 넘게 바뀐 격자", int((np.abs(x) > .5).sum()), "길과 어긋남 전 %.2f 후 %.2f (90%%)" % (np.percentile(np.abs(D[big]), 90), np.percentile(np.abs(res[big]), 90)), "cg", info)
     for e in E:   # 새 땅에 붙은 곳은 다시 땅을 따라간다
         if e["k"] > 7: continue
@@ -528,8 +590,26 @@ def sidelong(E):
         w = m.copy(); w[1:] |= m[:-1]; w[:-1] |= m[1:]; w &= ~np.isfinite(e["y"]) & ~e["tun"].astype(bool)
         e["y"] = np.where(w, ground(x, z)+.05, e["y"]).astype("f4"); km += np.hypot(np.diff(x), np.diff(z))[w[1:]].sum()/1000
     log("옆으로 기운 땅의 길을 눕힘 %.1f km" % km)
+def iron(E):
+    """세로로 뾰족하게 꺾인 자리를 편다. 마디는 그대로 두고, 앞뒤 14 m 안에서만 판판하게 다시 놓는다"""
+    from scipy.linalg import solveh_banded
+    n = 0; far = 0.
+    for e in E:
+        if e["k"] > 6 or len(e["x"]) < 4: continue
+        y = e["y"].astype(float); up = np.isfinite(y)
+        if up.sum() < 3: continue
+        s = cum(np.c_[e["x"], e["z"]].astype(float)); y0 = np.where(up, y, ground(e["x"].astype(float), e["z"].astype(float))+.05); lim = .06 if e["k"] <= 3 else .10
+        a, b = np.interp(np.maximum(s-4, 0), s, y0), np.interp(np.minimum(s+4, s[-1]), s, y0); la, lb = np.minimum(4, s), np.minimum(4, s[-1]-s); d = np.abs(y0-(a*lb+b*la)/np.maximum(la+lb, .1)); hot = (d > lim) & (la+lb > 5)
+        if not hot.any(): continue
+        near = np.abs(s[:, None]-s[hot][None]).min(1); w = np.where(up, 1/(1+np.exp((14-near)*.9))+4e-4, 1e4); w[0] = w[-1] = 1e6; h = np.maximum(np.diff(s), .25); m = len(s); Q = np.zeros((3, m)); Q[2] = w
+        for i in range(1, m-1):   # 굽이(두 번 미분)를 줄인다
+            c = np.array([1/h[i-1], -1/h[i-1]-1/h[i], 1/h[i]])*2/(h[i-1]+h[i])*np.sqrt((h[i-1]+h[i])/2)*3.
+            for p in range(3):
+                for q in range(p, 3): Q[2-(q-p), i-1+q] += c[p]*c[q]
+        v = solveh_banded(Q, w*y0); e["y"] = np.where(up, v, y).astype("f4"); n += 1; far = max(far, np.abs(v-y0)[up].max())
+    log("세로로 꺾인 자리를 편 길", n, "가장 크게 %.2f m" % far)
 def finish():
-    overpass(E); sidelong(E); slimmed(E)
+    iron(E); overpass(E); sidelong(E); slimmed(E)
     for n, v in NP.items(): XY[n] = v[0]
     walkways(E)
     log("점", n0, "→", sum(len(e["x"]) for e in E), "옮긴 마디", len(NP)); w = np.concatenate([e["wv"] for e in E if e["k"] in (6, 7)]); log("골목 폭 10/50/90%", np.percentile(w, [10, 50, 90]).round(1))
@@ -592,12 +672,16 @@ if __name__ == "__main__":
         if "wv" not in e: e["wv"] = np.full(len(e["x"]), e["w"], "f4")
         e.pop("idx", None)
     if BOX: pickle.dump(dict(E=[dict(e) for e in E], nodes=XY, ny=R["ny"]), open(OUT+"roads2_pre.pkl", "wb"))
+    # 여기부터 쓰지 않는 큰 자료를 비운다: 높이를 푸는 일꾼들과 함께 메모리에 들어가야 한다
+    KEEP = {"E", "XY", "NP", "NY", "R", "H", "MT", "n0"}
+    for v in [k for k, q in globals().items() if k not in KEEP and (isinstance(q, np.ndarray) and q.nbytes > 1e6 or isinstance(q, (list, dict)) and len(q) > 3000 or isinstance(q, shapely.STRtree))]: del globals()[v]
+    import gc, ctypes; gc.collect(); ctypes.CDLL("libc.so.6").malloc_trim(0); gc.freeze(); log("메모리 비움", int(open("/proc/self/statm").read().split()[1])*4//1024, "MB")
     MID = OUT+"roads2_mid.pkl"
-    apart(E)
+    apart(E); rails.nudge(E, XY, NP, ground, log)
     EXTRA = []; E = sever(E, XY); XY = np.vstack([XY, EXTRA]) if EXTRA else XY
     if BOX: dense(E); CUT = True; level(E); slimmed(E); grade(E); CUT = False; dense(E); level(E); slimmed(E)
     else:
-        CUT = True; solve(E); slimmed(E); grade(E); CUT = False; solve(E); slimmed(E); pickle.dump(dict(E=E, XY=XY, NP=NP, ny=R["ny"], n0=n0), open(MID, "wb")); log("중간 저장", sum(len(e["x"]) for e in E))
+        CUT = True; solve(E); slimmed(E); grade(E); pickle.dump(dict(E=E, XY=XY, NP=NP, ny=R["ny"], n0=n0), open(MID, "wb")); log("중간 저장"); CUT = False; solve(E); slimmed(E); pickle.dump(dict(E=E, XY=XY, NP=NP, ny=R["ny"], n0=n0), open(MID, "wb")); log("중간 저장", sum(len(e["x"]) for e in E))
     apart(E, .3); squeeze(E)
     if not BOX: solve(E); slimmed(E); squeeze(E)   # 비킨 자리에 맞춰 높이를 한 번 더 맞춘다
     finish()

@@ -102,6 +102,10 @@ pub struct World {
     pub glyphs: Glyphs,
     shops: (Vec<(u32, u32)>, Vec<u8>),
     pub heights: Vec<f32>,
+    /// 길가를 노면에 맞춘 4 m 격자 (tools/03c_verge.py): 타일마다 몇 번째 묶음인지와, 묶음마다 128² 칸 (0.5 cm 단위)
+    pub(crate) verge: (Vec<u32>, Vec<i16>),
+    /// 마디 번호(Edge.a, b) → 거기 닿는 노면이 함께 따르는 기울기 (tools/tilt.py). 땅에 그대로 깔린 길이 닿는 마디는 없다
+    pub(crate) tilt: std::collections::HashMap<u32, V2>,
     pub far: Vec<f32>,
     /// 16 m 간격 지표 분류 (먼 지형과 지도용). 타일당 32×32.
     pub cover16: Vec<u8>,
@@ -302,6 +306,8 @@ impl Fill {
         let mut best: Option<(f32, [f32; 3], &[V3; 3])> = None;
         for t in &self.tris {
             let q = t.map(|v| [v[0], v[2]]);
+            // 가는 세모는 변을 늘인 선까지의 거리가 끝을 한참 지나서도 짧다: 먼저 둘레 상자로 거른다
+            if (0..2).any(|k| p[k] < q[0][k].min(q[1][k]).min(q[2][k]) - r || p[k] > q[0][k].max(q[1][k]).max(q[2][k]) + r) { continue }
             let d = cross(sub(q[1], q[0]), sub(q[2], q[0]));
             if d.abs() < 1e-4 { continue }
             let edge = |i: usize| { let (a, b) = (q[(i + 1) % 3], q[(i + 2) % 3]); let c = cross(sub(b, a), sub(p, a)); (c / d, c * d.signum() / len(sub(b, a)).max(1e-3)) };
@@ -497,6 +503,17 @@ impl World {
         let mut heights = undelta(&inflate(&rd("terrain.bin")?)?, meta.nx, 1.0 / 32.0);
         level(&mut heights, &meta, &mut halls);
         meta.landmarks.extend(halls);
+        let verge = rd("verge.bin").ok().and_then(|b| {
+            let n = 4 + (meta.tx1 - meta.tx0) as usize * (meta.tz1 - meta.tz0) as usize * 4;
+            let at = b.get(4..n)?.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            Some((at, inflate(&b[n..]).ok()?.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect()))
+        }).unwrap_or_default();
+        let tilt = rd("tilt.bin").ok().and_then(|b| {
+            let b = inflate(&b).ok()?;
+            let n = u32::from_le_bytes(b.get(..4)?.try_into().ok()?) as usize;
+            let g = |i: usize| i16::from_le_bytes([b[4 + n * 4 + i * 2], b[5 + n * 4 + i * 2]]) as f32 / 32768.0;
+            (b.len() >= 4 + n * 8).then(|| (0..n).map(|i| (u32::from_le_bytes([b[4 + i * 4], b[5 + i * 4], b[6 + i * 4], b[7 + i * 4]]), [g(i * 2), g(i * 2 + 1)])).collect())
+        }).unwrap_or_default();
         let far = undelta(&inflate(&rd("far.bin")?)?, meta.far_n, 1.0 / 8.0);
         let index: Vec<_> = rd("tiles.idx")?
             .chunks_exact(8)
@@ -561,7 +578,7 @@ impl World {
         let brook = rd("stream.json")?;
         let metro = std::sync::Arc::new(crate::metro::Metro::load(dir)?);
         let malls = crate::mall::load(dir)?;
-        let mut w = World { malls, metro, brook: None, places, walls, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, far, cover16, bridges, monuments, campus, index, blob: { let mut b = rd("tiles.bin")?; if let Ok(r) = rd("tiles.bin.2") { b.extend(r) } b }, rims: Default::default() };
+        let mut w = World { malls, metro, brook: None, places, walls, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, verge, tilt, far, cover16, bridges, monuments, campus, index, blob: { let mut b = rd("tiles.bin")?; if let Ok(r) = rd("tiles.bin.2") { b.extend(r) } b }, rims: Default::default() };
         for i in 0..w.monuments.len() {
             let (x, z) = (w.monuments[i].x, w.monuments[i].z);
             let y = w.height(x, z);
@@ -616,14 +633,14 @@ impl World {
             all > 3 && on * 10 >= all * 6
         })
     }
-    /// 스스로 그리는 노선의 땅 위 선로와 겹치는 것을 치운다: 지도의 철길은 지우고, 선로에 붙은 찻길은 열차가 닿지 않게 옆으로 비킨다.
+    /// 스스로 그리는 노선의 땅 위 선로와 겹치는 것을 치운다: 지도의 철길 가운데 우리 선로와 같은 것을 지운다. 찻길은 도로를 만들 때 이미 비켜 두었다 (tools/rails.py).
     fn beside_rails(&self, o: V2, edges: Vec<Edge>) -> Vec<Edge> {
         let near = |p: &crate::util::V3, r: f32| {
             let q = [o[0] + p[0], o[1] + p[2]];
             self.metro.lines.iter().filter(|l| l.own).flat_map(|l| &l.tracks).filter_map(|t| t.above(q, r)).min_by(|a, b| len(sub(a.0, q)).total_cmp(&len(sub(b.0, q)))).map(|(c, y)| (sub(q, c), y))
         };
         let mut out = vec![];
-        for mut e in edges {
+        for e in edges {
             if e.k == 8 {
                 let on: Vec<bool> = e.pts.iter().map(|p| near(p, 5.0).is_some()).collect();
                 if !on.contains(&true) {
@@ -640,19 +657,6 @@ impl World {
                     i = j + 1;
                 }
                 continue;
-            }
-            if e.k < 10 {
-                for (p, w) in e.pts.iter_mut().zip(&e.wide).filter(|p| !p.0[1].is_nan()) {
-                    let clear = w * 0.5 + 2.95;
-                    if let Some((v, y)) = near(p, clear) {
-                        let l = len(v);
-                        if (y - p[1]).abs() < 2.0 && l > 0.3 {
-                            let k = (clear - l) / l;
-                            p[0] += v[0] * k;
-                            p[2] += v[1] * k;
-                        }
-                    }
-                }
             }
             out.push(e);
         }

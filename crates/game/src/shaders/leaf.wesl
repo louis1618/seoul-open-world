@@ -14,7 +14,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 0 느티나무 1 벚나무 2 은행나무 3 소나무
     var spring = vec3(0.128, 0.162, 0.066); var summer = mix(vec3(0.070, 0.092, 0.044), vec3(0.082, 0.094, 0.044), seed); var fall = mix(vec3(0.235, 0.122, 0.052), vec3(0.315, 0.215, 0.064), seed);
     if kind == 1 { spring = mix(vec3(0.80, 0.56, 0.60), vec3(0.90, 0.74, 0.76), t.b); fall = mix(vec3(0.265, 0.078, 0.042), vec3(0.300, 0.165, 0.055), seed); }
-    if kind == 2 { summer = vec3(0.092, 0.122, 0.048); let turn = fract(seed * 5.7 + 0.21); fall = mix(mix(vec3(0.41, 0.285, 0.045), vec3(0.345, 0.275, 0.060), seed), vec3(0.185, 0.200, 0.048), clamp(smoothstep(0.55, 0.95, t.b) * 0.45 + 0.75 * smoothstep(0.62, 1.0, turn) * (1.15 - up), 0.0, 1.0)) * (0.84 + 0.26 * fract(seed * 13.0)); }
+    if kind == 2 { summer = vec3(0.092, 0.122, 0.048); let turn = fract(seed * 5.7 + 0.21); fall = mix(mix(vec3(0.340, 0.246, 0.064), vec3(0.285, 0.238, 0.074), seed), vec3(0.165, 0.182, 0.056), clamp(smoothstep(0.55, 0.95, t.b) * 0.45 + 0.75 * smoothstep(0.62, 1.0, turn) * (1.15 - up), 0.0, 1.0)) * (0.84 + 0.26 * fract(seed * 13.0)); }
     // 산의 참나무는 황토색과 갈색으로 물들고, 아직 푸른 나무도 섞여 있다
     if wild && kind == 0 { fall = mix(mix(vec3(0.175, 0.112, 0.050), vec3(0.245, 0.190, 0.066), fract(seed * 7.0)), vec3(0.120, 0.135, 0.045), step(0.72, seed)); }
     let k = w.season + (seed - 0.5) * 0.35;

@@ -41,6 +41,8 @@ pub struct Rib {
     pub side: V2,
     /// 구간 끝까지, 그리고 땅에 그대로 깔린 길로 바뀌는 자리까지 남은 거리
     pub end: V2,
+    /// 구간의 맨 끝 점에만: 거기서 만나는 길이 함께 따르는 기울기. 끝을 지난 둥근 자리도 이 비탈 위에 놓인다
+    pub plane: Option<V2>,
 }
 impl Rib {
     /// 가운데에서 오른쪽으로 x(m)인 자리와 그 노면 높이.
@@ -62,6 +64,8 @@ pub fn beyond(y: f32, grade: f32, a: f32, ground: f32) -> f32 {
 }
 /// 노면이 가로로 기울 수 있는 한도: 땅이 비스듬해도 큰길일수록 판판하다 (급 0~7). 넘는 만큼은 땅을 깎고 돋운다 (terrain.rs의 graded)
 pub const CAMBER: [f32; 11] = [0.060, 0.070, 0.090, 0.110, 0.160, 0.180, 0.300, 0.350, 0.040, 0.300, 0.040];
+/// 마디에서 이만큼(m)까지는 마디의 기울기 그대로, 이만큼 가면 제 기울기 (tools/tilt.py의 NEAR, FAR와 같게)
+const TILT: (f32, f32) = (6.0, 28.0);
 /// 거리 s에서의 반폭.
 pub fn half_at(rb: &[Rib], s: f32) -> f32 {
     let i = rb.partition_point(|r| r.s < s).clamp(1, rb.len() - 1);
@@ -71,6 +75,8 @@ pub fn ribbon(w: &World, o: V2, e: &Edge, step: f32) -> Vec<Rib> {
     let mut out: Vec<Rib> = Vec::new();
     let n = e.pts.len();
     let gy = |p: V2| w.height(o[0] + p[0], o[1] + p[1]) + ROAD_LIFT;
+    // 노면의 가로 기울기는 길을 놓을 때 본 땅으로 잰다. 길가를 고른 땅으로 재면 맞붙은 길끼리 기울기가 어긋난다
+    let hy = |p: V2| w.hills(o[0] + p[0], o[1] + p[1]) + ROAD_LIFT;
     let mut s = 0.0;
     for i in 0..n {
         let p = [e.pts[i][0], e.pts[i][2]];
@@ -90,11 +96,11 @@ pub fn ribbon(w: &World, o: V2, e: &Edge, step: f32) -> Vec<Rib> {
                 let a = if yq.is_nan() { gy(q) } else { yq };
                 let b = if y.is_nan() { gy(p) } else { y };
                 let ym = if ground { gy(m) } else { lerp(a, b, t) };
-                out.push(Rib { half: lerp(e.wide[i - 1], e.wide[i], t) * 0.5, flat: 0.0, gy: 0.0, lean: [0.0; 2], side: [0.0; 2], end: [99.0; 2], p: m, y: ym, on_ground: false, bare: ground || (j == k && y.is_nan()), n: [0.0; 2], s: s + l * t, vf: e.vflags[i] | if j < k { e.vflags[i - 1] } else { 0 } });
+                out.push(Rib { half: lerp(e.wide[i - 1], e.wide[i], t) * 0.5, flat: 0.0, gy: 0.0, lean: [0.0; 2], side: [0.0; 2], end: [99.0; 2], plane: None, p: m, y: ym, on_ground: false, bare: ground || (j == k && y.is_nan()), n: [0.0; 2], s: s + l * t, vf: e.vflags[i] | if j < k { e.vflags[i - 1] } else { 0 } });
             }
             s += l;
         } else {
-            out.push(Rib { half: e.wide[0] * 0.5, flat: 0.0, gy: 0.0, lean: [0.0; 2], side: [0.0; 2], end: [99.0; 2], p, y: if y.is_nan() { gy(p) } else { y }, on_ground: false, bare: y.is_nan(), n: [0.0; 2], s: 0.0, vf: e.vflags[0] });
+            out.push(Rib { half: e.wide[0] * 0.5, flat: 0.0, gy: 0.0, lean: [0.0; 2], side: [0.0; 2], end: [99.0; 2], plane: None, p, y: if y.is_nan() { gy(p) } else { y }, on_ground: false, bare: y.is_nan(), n: [0.0; 2], s: 0.0, vf: e.vflags[0] });
         }
     }
     let m = out.len();
@@ -106,18 +112,21 @@ pub fn ribbon(w: &World, o: V2, e: &Edge, step: f32) -> Vec<Rib> {
         out[i].n = mul(right(h), 1.0 / c);
         // 땅에 가까운 자리는 땅의 기울기를 따르다가, 뜨거나 묻힐수록 판판해진다
         let mut r = out[i];
-        r.gy = gy(r.p);
+        r.gy = hy(r.p);
         let d = r.y - r.gy;
-        r.on_ground = r.bare || d.abs() < 0.6 && r.vf & 3 == 0;
+        r.on_ground = r.bare || (r.y - gy(r.p)).abs() < 0.6 && r.vf & 3 == 0;
         r.flat = if r.bare { 0.0 } else if r.vf & 2 != 0 { smoothstep(0.1, 1.2, d.abs()) } else if d > 0.0 { smoothstep(0.3, 3.2, d) } else { smoothstep(0.2, 1.6, -d) };
         out[i] = r;
     }
     // 섞는 몫이 옅어질 자리까지의 거리. 마디의 높이가 땅과 같으면 거기서 만나는 길은 땅에 깔린 길이다
     let total = out.last().map_or(0.0, |r| r.s);
     let mut to = f32::MAX;
+    // 마디마다 정해 둔 기울기가 있으면 거기 닿는 길은 모두 높이가 적힌 길이다
+    let tilt = [e.a, e.b].map(|n| w.tilt.get(&n).copied());
+    if m > 0 { out[m - 1].plane = tilt[1]; out[0].plane = tilt[0]; }
     for i in (0..m).chain((0..m).rev()) {
         let r = out[i];
-        if r.bare || (i == 0 || i == m - 1) && r.vf & 3 == 0 && (r.y - r.gy).abs() < 0.06 { to = r.s }
+        if r.bare || (i == 0 && tilt[0].is_none() || i == m - 1 && tilt[1].is_none()) && r.vf & 3 == 0 && (r.y - r.gy).abs() < 0.06 { to = r.s }
         let d = if to == f32::MAX { 99.0 } else { (r.s - to).abs() };
         out[i].end = [r.s.min(total - r.s), out[i].end[1].min(d)];
     }
@@ -125,10 +134,16 @@ pub fn ribbon(w: &World, o: V2, e: &Edge, step: f32) -> Vec<Rib> {
     for r in &mut out {
         let cam = CAMBER[e.k.min(10) as usize].min(if r.vf & 1 != 0 { 0.045 } else { 1.0 });
         let h = r.half.max(0.5);
+        // 마디 가까이에서는 거기 닿는 길이 모두 같은 기울기로 눕는다. 갈라지고 합쳐지는 길이 서로의 위로 판처럼 솟지 않는다
+        let pull = [r.s, total - r.s].map(|s| 1.0 - smoothstep(TILT.0, TILT.1, s));
+        let (wa, wb) = (tilt[0].map_or(0.0, |_| pull[0]), tilt[1].map_or(0.0, |_| pull[1]));
+        let (own, g) = ((1.0 - wa) * (1.0 - wb), dot(add(mul(tilt[0].unwrap_or_default(), wa), mul(tilt[1].unwrap_or_default(), wb)), r.n) / (wa + wb).max(1e-6));
         for (k, x) in [-h, h].into_iter().enumerate() {
             let p = add(r.p, mul(r.n, x));
-            let l = (gy(p) - r.gy) / h * (1.0 - r.flat);
-            r.lean[k] = lerp(l, l.clamp(-cam, cam), smoothstep(0.0, 14.0, r.end[1]));
+            let l = (hy(p) - r.gy) / h * (1.0 - r.flat);
+            // 땅에 그대로 깔린 길과 만나는 끝에서는 길가를 고른 지금의 땅을 따른다
+            let near = if r.end[1] < 14.0 { (gy(p) - gy(r.p)) / h } else { l };
+            r.lean[k] = lerp(near, l.clamp(-cam, cam), smoothstep(0.0, 14.0, r.end[1])) * own + g * x.signum() * (1.0 - own);
         }
         r.side = [r.at(w, o, -r.half)[1], r.at(w, o, r.half)[1]];
     }
@@ -154,9 +169,10 @@ pub fn foot(a: V2, b: V2, na: V2, nb: V2, p: V2) -> Option<(f32, f32)> {
     let n = add(na, mul(dn, t));
     Some((t, dot(sub(w, mul(d, t)), n) / dot(n, n).max(0.2)))
 }
-/// 모퉁이를 메운 면의 높이: 땅에 거의 닿으면 길 가장자리처럼 땅에 붙는다
-pub fn settle(y: f32, g: f32) -> f32 {
-    lerp(g, y, smoothstep(0.35, 0.6, (y - g).abs()))
+/// 모퉁이를 메운 면의 바깥 점 높이: 땅에 거의 닿으면 길 가장자리처럼 땅에 붙는다
+/// moved: 그 자리의 땅을 길가에 맞추느라 옮긴 높이. 옮긴 땅은 이미 노면에 맞춘 것이라 거꾸로 노면이 따라가지 않는다
+pub fn settle(y: f32, g: f32, moved: f32) -> f32 {
+    lerp(g, y, smoothstep(0.35, 0.6, (y - g).abs()).max(smoothstep(0.02, 0.10, moved.abs())))
 }
 /// 높이 차 dy인 두 노면을 섞는 몫. 한계에서 갑자기 꺼지면 그 자리가 턱이 되므로 서서히 옅어진다
 pub fn kin(dy: f32) -> f32 {
@@ -164,8 +180,8 @@ pub fn kin(dy: f32) -> f32 {
 }
 /// 땅에 거의 닿은 노면(y)의 가장자리가 땅(g)에 붙는 몫. side: 노면 가장자리까지 남은 거리.
 /// 가장자리에서만 갑자기 붙으면 몇 cm 턱이 되므로 한 걸음 반 너비에 걸쳐 풀어진다
-pub fn tie(y: f32, g: f32, side: f32) -> f32 {
-    (0.02 + 0.35 * (1.0 - smoothstep(0.5, 1.8, side))) * (1.0 - smoothstep(0.35, 0.6, (y - g).abs()))
+pub fn tie(y: f32, g: f32, side: f32, moved: f32) -> f32 {
+    (0.02 + 0.35 * (1.0 - smoothstep(0.5, 1.8, side))) * (1.0 - smoothstep(0.35, 0.6, (y - g).abs())) * (1.0 - smoothstep(0.02, 0.10, moved.abs()))
 }
 /// 뜬 교차로의 모퉁이 면을 맞닿은 길의 실제 가장자리에 붙인다. 지도에 적힌 높이는 길의 가운데 높이라, 기울거나 땅에 닿은 가장자리와 몇십 cm 어긋난다.
 /// 길에 닿지 않는 바깥 점은 둘레의 닿은 점들이 움직인 만큼 따라간다.
@@ -178,18 +194,23 @@ pub fn mend(w: &World, o: V2, edges: &[Edge], fills: &mut [Fill]) {
             [a[0] - h, a[1] - h, b[0] + h, b[1] + h]
         }).collect()
     };
-    for f in fills.iter_mut() {
+    let near: Vec<Vec<usize>> = fills.iter().map(|f| {
         let (a, b) = crate::collide::bounds(&f.tris.iter().flatten().map(|v| [v[0], v[2]]).collect::<Vec<_>>());
-        let near: Vec<usize> = (0..edges.len()).filter(|i| { let (e, q) = (&edges[*i], boxes[*i]); e.k <= 7 && !e.low() && q[0] <= b[0] && q[2] >= a[0] && q[1] <= b[1] && q[3] >= a[1] }).collect();
-        for i in &near { ribs[*i].get_or_insert_with(|| ribbon(w, o, &edges[*i], 4.0)); }
+        (0..edges.len()).filter(|i| { let (e, q) = (&edges[*i], boxes[*i]); e.k <= 7 && !e.low() && q[0] <= b[0] && q[2] >= a[0] && q[1] <= b[1] && q[3] >= a[1] }).collect()
+    }).collect();
+    for i in near.iter().flatten() { ribs[*i].get_or_insert_with(|| ribbon(w, o, &edges[*i], 4.0)); }
+    // 노면은 겹친 길끼리, 그리고 땅과 섞여 그려진다. 모퉁이 면도 그렇게 섞인 높이에 붙어야 노면 위로 조각이 솟지 않는다
+    let meld = Meld::new(&ribs, |_| true);
+    for (f, near) in fills.iter_mut().zip(&near) {
+        let soil = |p: V3| { let v = w.verge(o[0] + p[0], o[1] + p[2]); (w.hills(o[0] + p[0], o[1] + p[2]) + v + ROAD_LIFT, v) };
         // 점마다 한 번만 잰다
         let key = |p: V3| ((p[0] * 32.0).round() as i32, (p[2] * 32.0).round() as i32);
         let mut at: std::collections::BTreeMap<(i32, i32), (V3, Option<f32>)> = f.tris.iter().flatten().chain(f.rims.iter().flatten()).map(|p| (key(*p), (*p, None))).collect();
         for (v, d) in at.values_mut() {
             let p = [v[0], v[2]];
             let (mut sy, mut sw) = (0.0, 0.0);
-            for i in &near {
-                let mut best: Option<(f32, f32)> = None;
+            for i in near {
+                let mut best: Option<(f32, f32, f32, V2, bool)> = None;
                 for q in ribs[*i].as_ref().unwrap().windows(2) {
                     let Some((t, x)) = foot(q[0].p, q[1].p, q[0].n, q[1].n, p) else { continue };
                     if !(-0.02..=1.02).contains(&t) { continue }
@@ -199,19 +220,27 @@ pub fn mend(w: &World, o: V2, edges: &[Edge], fills: &mut [Fill]) {
                     let side = (x > 0.0) as usize;
                     let mid = lerp(q[0].y, q[1].y, t);
                     let y = mid + (lerp(q[0].side[side], q[1].side[side], t) - mid) * (x.abs() / half.max(0.5)).min(1.0);
-                    if (y - v[1]).abs() < 1.1 { best = Some((x.abs(), y)); sw += 1.0 / (0.01 + out * out); sy += y / (0.01 + out * out) }
+                    if (y - v[1]).abs() < 1.1 { best = Some((x.abs(), y, half, [lerp(q[0].end[0], q[1].end[0], t), lerp(q[0].end[1], q[1].end[1], t)], (q[0].vf | q[1].vf) & 2 != 0)) }
                 }
+                let Some((x, y, half, end, tube)) = best else { continue };
+                let k = 1.0 / (0.01 + (x - half).max(0.0).powi(2));
+                sy += meld.y(p, y, *i, (half - x).max(0.0), end, (!tube).then(|| soil(*v))) * k;
+                sw += k;
             }
             if sw > 0.0 { *d = Some(sy / sw - v[1]) }
         }
         let known: Vec<(V2, f32)> = at.values().filter_map(|(v, d)| d.map(|d| ([v[0], v[2]], d))).collect();
-        if known.is_empty() { continue }
+        let bridge = f.bridge;
         let shift = |p: V3| match at[&key(p)].1 {
-            Some(d) => d,
-            None => { let (s, k) = known.iter().fold((0.0, 0.0), |(s, k), q| { let r = 1.0 / (0.05 + { let v = sub(q.0, [p[0], p[2]]); dot(v, v) }); (s + q.1 * r, k + r) }); s / k }
+            Some(d) => p[1] + d,
+            None => {
+                let (s, k) = known.iter().fold((0.0, 1e-9), |(s, k), q| { let r = 1.0 / (0.05 + { let v = sub(q.0, [p[0], p[2]]); dot(v, v) }); (s + q.1 * r, k + r) });
+                let y = p[1] + s / k;
+                if bridge { y } else { let g = soil(p); settle(y, g.0, g.1) }
+            }
         };
-        for p in f.tris.iter_mut().flatten() { p[1] += shift(*p) }
-        for p in f.rims.iter_mut().flatten() { p[1] += shift(*p) }
+        for p in f.tris.iter_mut().flatten() { p[1] = shift(*p) }
+        for p in f.rims.iter_mut().flatten() { p[1] = shift(*p) }
     }
 }
 /// 한 타일 안에서 겹친 노면들. 바닥(collide.rs)과 그림이 같은 식으로 높이를 섞는다.
@@ -222,26 +251,29 @@ pub struct Meld {
 impl Meld {
     pub fn new(ribs: &[Option<Vec<Rib>>], ok: impl Fn(usize) -> bool) -> Self {
         let mut m = Meld { seg: vec![], grid: Default::default() };
+        // 땅에 그대로 깔린 길이 지나는 칸: 그 길은 높이가 적힌 길과 겹치면 그쪽 노면을 따른다
+        let mut soil = std::collections::HashSet::<(i16, i16)>::new();
         for (i, rb) in ribs.iter().enumerate().filter(|q| ok(q.0)) {
             let Some(rb) = rb else { continue };
             for q in rb.windows(2) {
-                if q[0].bare && q[1].bare { continue }
+                let bare = q[0].bare && q[1].bare;
                 let h = (q[0].half * len(q[0].n)).max(q[1].half * len(q[1].n));
                 let c = |v: f32| (v / 12.0).floor() as i16;
                 for x in c(q[0].p[0].min(q[1].p[0]) - h)..=c(q[0].p[0].max(q[1].p[0]) + h) {
-                    for z in c(q[0].p[1].min(q[1].p[1]) - h)..=c(q[0].p[1].max(q[1].p[1]) + h) { m.grid.entry((x, z)).or_default().push(m.seg.len() as u32) }
+                    for z in c(q[0].p[1].min(q[1].p[1]) - h)..=c(q[0].p[1].max(q[1].p[1]) + h) { if bare { soil.insert((x, z)); } else { m.grid.entry((x, z)).or_default().push(m.seg.len() as u32) } }
                 }
-                m.seg.push((i as u16, q[0], q[1]));
+                if !bare { m.seg.push((i as u16, q[0], q[1])) }
             }
         }
         // 한 길뿐인 칸은 섞을 것이 없다
-        m.grid.retain(|_, v| v.iter().any(|k| m.seg[*k as usize].0 != m.seg[v[0] as usize].0));
+        m.grid.retain(|c, v| soil.contains(c) || v.iter().any(|k| m.seg[*k as usize].0 != m.seg[v[0] as usize].0));
         m
     }
     /// 길 own의 노면 y(p 자리)를 겹친 길들, 그리고 맞닿은 땅 land의 높이와 섞은 높이. side: 노면 가장자리까지, end: 구간 끝까지 남은 거리
-    pub fn y(&self, p: V2, y: f32, own: usize, side: f32, end: V2, land: Option<f32>) -> f32 {
+    pub fn y(&self, p: V2, y: f32, own: usize, side: f32, end: V2, land: Option<(f32, f32)>) -> f32 {
         let mine = share(side, end);
-        let none = |side: f32, sy: f32, sw: f32| { let g = land.map_or(0.0, |g| tie(y, g, side)); (sy + land.unwrap_or(0.0) * g) / (sw + g) };
+        let none = |side: f32, sy: f32, sw: f32| { let g = land.map_or(0.0, |g| tie(y, g.0, side, g.1)); (sy + land.map_or(0.0, |l| l.0) * g) / (sw + g) };
+        let land = land.map(|g| g.0);
         let (mut sy, mut sw, mut wide) = (y * mine, mine, side);
         let Some(l) = self.grid.get(&((p[0] / 12.0).floor() as i16, (p[1] / 12.0).floor() as i16)) else { return none(wide, sy, sw) };
         let mut near: [(u16, f32, f32, f32); 8] = [(u16::MAX, f32::MAX, 0.0, 0.0); 8];
@@ -263,7 +295,7 @@ impl Meld {
                 let q = if t < 0.0 { b } else { a };
                 let l = len(sub(r.p, q.p)).max(0.5);
                 let y = r.level(dot(sub(p, r.p), norm(r.n)), || land.unwrap_or(r.y));
-                let y = land.filter(|_| r.end[1] < 0.5).map_or(y, |g| beyond(y, (r.y - q.y) / l, (dot(sub(p, r.p), sub(r.p, q.p)) / l).max(0.0), g));
+                let y = if let Some(g) = r.plane.filter(|_| !r.bare) { r.y + dot(g, sub(p, r.p)) } else { land.filter(|_| r.end[1] < 0.5).map_or(y, |g| beyond(y, (r.y - q.y) / l, (dot(sub(p, r.p), sub(r.p, q.p)) / l).max(0.0), g)) };
                 near[i] = (*e, d, y, share(r.half - d, r.end));
                 if kin(near[i].2 - y) > 0.5 { wide = wide.max(r.half - d) }
                 continue;
@@ -338,7 +370,8 @@ pub fn build(w: &World, t: &TileData, lod: u8) -> RoadMesh {
         let mut s = MeshBuf::default();
         for (k, p) in &t.corners {
             let col = mat(*k, 0, 1.0, 0);
-            r.road.polygon(&p.rings, |q| w.height(o[0] + q[0], o[1] + q[1]) + ROAD_LIFT + (10 - k) as f32 * 0.004 - 0.003, col);
+            // 긴 세모가 비탈을 뚫고 지나가지 않게 잘게 나누어 땅에 붙인다
+            r.road.drape(&p.rings, 2.5, |q| w.height(o[0] + q[0], o[1] + q[1]) + ROAD_LIFT + (10 - k) as f32 * 0.004 - 0.003, col);
             sync(&mut r.road);
         }
         for p in &t.sidewalks {
@@ -357,8 +390,12 @@ pub fn build(w: &World, t: &TileData, lod: u8) -> RoadMesh {
         runway(w, o, rw, &mut r.road, extra);
     }
     for q in &t.waters {
-        let y = |p: V2| if q.sloped { w.height(o[0] + p[0], o[1] + p[1]) + 0.12 } else { q.level };
-        r.water.polygon(&q.poly.rings, y, [1.0; 4]);
+        // 개천은 땅의 높낮이를 따라 흐른다. 성기게 덮으면 물이 다리 위로 솟는다
+        if q.sloped {
+            r.water.drape(&q.poly.rings, if lod == 0 { 8.0 } else { 24.0 }, |p| w.height(o[0] + p[0], o[1] + p[1]) + 0.12, [1.0; 4]);
+        } else {
+            r.water.polygon(&q.poly.rings, |_| q.level, [1.0; 4]);
+        }
     }
     weir(w, t, o, &mut r, lod);
     crate::brook::floor(w, t, &mut r, if t.tx > 17 { 3 } else { lod });
@@ -388,13 +425,13 @@ fn surface(w: &World, o: V2, e: &Edge, rb: &[Rib], m: &mut MeshBuf, lod: u8, ext
     }
     let nc = cols.len() as u32;
     let base = m.pos.len() as u32;
-    let land = |r: &Rib, p: V2| (r.vf & 2 == 0).then(|| w.height(o[0] + p[0], o[1] + p[1]) + ROAD_LIFT);
+    let land = |r: &Rib, p: V2| (r.vf & 2 == 0).then(|| { let q = add(o, p); let v = w.verge(q[0], q[1]); (w.hills(q[0], q[1]) + v + ROAD_LIFT, v) });
     // 경의선숲길 산책로는 양 끝이 땅속으로 묻힌다
     let sink = |s: f32| if e.k == 9 && e.lane_count() == 14 && (s < 0.1 || s > total - 0.1) { 0.22 } else { 0.0 };
     for r in rb {
         for c in &cols {
             let mut p = r.at(w, o, c * r.half);
-            if e.k <= 7 && lod == 0 && !r.bare { p[1] = meld.y([p[0], p[2]], p[1], me, r.half * (1.0 - c.abs()), r.end, land(r, [p[0], p[2]])); }
+            if e.k <= 7 && lod == 0 { p[1] = meld.y([p[0], p[2]], p[1], me, r.half * (1.0 - c.abs()), r.end, land(r, [p[0], p[2]])); }
             push(m, [p[0], p[1] + pr - sink(r.s), p[2]], [0.0, 1.0, 0.0], [c * r.half, r.s], [r.s - e.trim[0], total - r.s - e.trim[1]], col(r.half));
         }
     }
@@ -416,6 +453,7 @@ fn surface(w: &World, o: V2, e: &Edge, rb: &[Rib], m: &mut MeshBuf, lod: u8, ext
             let grade = (r.y - q.y) / len(sub(r.p, q.p)).max(0.5);
             let gy = |p: V2| {
                 let g = || w.height(o[0] + p[0], o[1] + p[1]) + ROAD_LIFT;
+                if let Some(g) = r.plane.filter(|_| !r.bare) { return r.y + dot(g, sub(p, r.p)) + pr - 0.004 }
                 let y = r.level(dot(sub(p, r.p), nn), g);
                 (if r.bare || r.vf & 2 != 0 || r.end[1] >= 0.5 { y } else { beyond(y, grade, dot(sub(p, r.p), f).max(0.0), g()) }) + pr - 0.004
             };
@@ -425,7 +463,7 @@ fn surface(w: &World, o: V2, e: &Edge, rb: &[Rib], m: &mut MeshBuf, lod: u8, ext
                 let (s, c) = (i as f32 / k as f32 * std::f32::consts::PI).sin_cos();
                 let p = add(r.p, add(mul(nn, c * half), mul(f, s * half)));
                 let y = gy(p);
-                push(m, [p[0], if lod == 0 && !r.bare { meld.y(p, y, me, half * (1.0 - s), r.end, land(&r, p)) } else { y }, p[1]], [0.0, 1.0, 0.0], [c * half, 0.0], [-9.0; 2], col);
+                push(m, [p[0], if lod == 0 { meld.y(p, y, me, half * (1.0 - s), r.end, land(&r, p)) } else { y }, p[1]], [0.0, 1.0, 0.0], [c * half, 0.0], [-9.0; 2], col);
             }
             for i in 0..k {
                 if end == 1 { m.idx.extend([c0, c0 + 1 + i, c0 + 2 + i]) } else { m.idx.extend([c0, c0 + 2 + i, c0 + 1 + i]) }
@@ -717,7 +755,7 @@ fn corner(w: &World, o: V2, f: &Fill, lod: u8, extra: f32, m: &mut MeshBuf) {
         let t = if cross3(sub3(t[1], t[0]), sub3(t[2], t[0]))[1] < 0.0 { [t[0], t[2], t[1]] } else { *t };
         let n = norm3(cross3(sub3(t[1], t[0]), sub3(t[2], t[0])));
         let b = m.pos.len() as u32;
-        for p in t { push(m, [p[0], if f.bridge { p[1] } else { settle(p[1], g(p) + ROAD_LIFT) } + up, p[2]], n, [p[0], p[2]], [0.0; 2], col); }
+        for p in t { push(m, [p[0], p[1] + up, p[2]], n, [p[0], p[2]], [0.0; 2], col); }
         m.idx.extend([b, b + 1, b + 2]);
         if slab {
             let b = m.pos.len() as u32;
@@ -823,7 +861,21 @@ fn crossing(w: &World, o: V2, p: &Point, m: &mut MeshBuf) {
 }
 
 fn sidewalk(w: &World, t: &TileData, o: V2, p: &Poly, m: &mut MeshBuf) {
-    let y = |q: V2| w.height(o[0] + q[0], o[1] + q[1]) + WALK_LIFT;
+    // 높이가 적힌 차도 안으로 들어온 자리는 노면 밑으로 내려 차로 위로 비치지 않게 한다
+    let (lo, hi) = crate::collide::bounds(&p.rings[0]);
+    let decks: Vec<(V2, V2, V2, V2)> = t.edges.iter().filter(|e| e.k <= 7 && !e.low()).flat_map(|e| (1..e.pts.len()).map(move |i| (e, i))).filter_map(|(e, i)| {
+        let (a, b, r) = (e.pts[i - 1], e.pts[i], e.wide[i - 1].max(e.wide[i]) * 0.5);
+        let on = !a[1].is_nan() && !b[1].is_nan() && (e.vflags[i - 1] | e.vflags[i]) & 2 == 0 && a[0].min(b[0]) - r < hi[0] && a[0].max(b[0]) + r > lo[0] && a[2].min(b[2]) - r < hi[1] && a[2].max(b[2]) + r > lo[1];
+        on.then(|| ([a[0], a[2]], [b[0], b[2]], [a[1], b[1]], [e.wide[i - 1] * 0.5, e.wide[i] * 0.5]))
+    }).collect();
+    let y = |q: V2| {
+        let y = w.height(o[0] + q[0], o[1] + q[1]) + WALK_LIFT;
+        decks.iter().fold(y, |v, d| {
+            let (c, f) = closest(d.0, d.1, q);
+            let (h, r) = (lerp(d.2[0], d.2[1], f), lerp(d.3[0], d.3[1], f) - 0.3);
+            if len(sub(q, c)) < r && (h - y).abs() < 1.6 { v.min(h - 0.10) } else { v }
+        })
+    };
     let rings: Vec<Vec<V2>> = p.rings.iter().enumerate().map(|(i, r)| {
         let mut r = densify(r, 4.0);
         if (area(&r) > 0.0) != (i == 0) {

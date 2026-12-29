@@ -4,9 +4,7 @@ import sys, os, json, zlib, pickle, re, collections, numpy as np, shapely, scipy
 from scipy.spatial import cKDTree
 sys.path.insert(0, os.path.dirname(__file__)); from common import *
 H = np.load(OUT+"height.npy"); H = H.reshape(NZ, NX) if H.ndim == 1 else H
-def ground(x, z):
-    u, v = np.clip((np.asarray(x)-X0)/CELL, 0, NX-1.001), np.clip((np.asarray(z)-Z0)/CELL, 0, NZ-1.001); i, j = u.astype(int), v.astype(int); a, b = u-i, v-j
-    return (H[j, i]*(1-a)+H[j, i+1]*a)*(1-b)+(H[j+1, i]*(1-a)+H[j+1, i+1]*a)*b
+ground = Land()
 # 이름, 영어, 색, 지도의 선로 이름들, 량 수, 우측통행, 고리
 LINES = [
  ("1", "1호선", "Line 1", (0, 82, 164), ["서울 지하철 1호선", "경원선", "경부선", "경인선"], 10, False, "의정부 회룡 망월사 도봉산 도봉 방학 창동 녹천 월계 광운대 석계 신이문 외대앞 회기 청량리 제기동 신설동 동묘앞 동대문 종로5가 종로3가 종각 시청 서울역 남영 용산 노량진 대방 신길 영등포 신도림 구로 구일 개봉 오류동 온수 역곡 소사 부천 중동 송내 부개 부평 백운 동암 간석 주안 도화 제물포 도원 동인천 인천"),
@@ -160,8 +158,31 @@ def sag(D, up):
         if len(r) < 8 or s[-1]-s[0] < 120: continue
         q = np.arange(s[0], s[-1], 5.0); v = np.interp(q, s, y); c = grey_closing(np.pad(v, 48, mode="edge"), 48)[48:-48]; e = np.clip(np.minimum(q-q[0], q[-1]-q)/80, 0, 1)
         D["y"][r] = np.interp(s, q, np.maximum(gaussian_filter1d(c, 5), v)*e+v*(1-e))
+def across(l, xy, ty, s, hg, cap, low, RD, RG, rtree):
+    """땅에 깔린 선로가 찻길과 같은 높이로 엇갈리는 자리: 굴 어귀가 가까우면 굴을 길 너머까지 늘이고, 아니면 고가로 넘는다"""
+    G = shapely.linestrings(np.stack([xy[:-1], xy[1:]], 1)); A, B = rtree.query(G, "intersects"); tun = np.nonzero(ty == 2)[0]; o = ty.copy(); done = []
+    for turn, i, e in [(t, i, e) for t in (0, 1) for i, e in zip(A, B)]:   # 위로 지나는 길부터 본다
+        if ty[i] == 2: continue
+        q = shapely.get_geometry(shapely.intersection(G[i], RG[e]), 0)
+        if q.geom_type != "Point": continue
+        r = RD[e]; c = np.r_[0, np.cumsum(np.hypot(np.diff(r["x"].astype(float)), np.diff(r["z"].astype(float))))]; m = RG[e].project(q); j = min(np.searchsorted(c, m), len(c)-1)
+        if np.asarray(r["tun"])[j] or np.asarray(r["tun"])[max(j-1, 0)]: continue
+        y = float(np.interp(m, c, r["y"])); w = float(np.interp(m, c, r["wv"]))/2+5
+        if y > hg[i]+(2.6 if ty[i] == 0 else 4.6):   # 길이 위로 지난다
+            if ty[i] == 0 and turn == 0: cap[np.abs(s-s[i]) < w] = np.fmin(cap[np.abs(s-s[i]) < w], y-5.6)
+            continue
+        if ty[i] == 1 or turn == 0: continue
+        d2 = np.abs(s[tun]-s[i]).min() if len(tun) else 1e9; ov = np.nonzero(ty == 1)[0]; d1 = np.abs(s[ov]-s[i]).min() if len(ov) else 1e9; near = np.abs(s-s[i]) < w
+        t = tun[np.abs(s[tun]-s[i]).argmin()] if len(tun) else 0
+        if d2 < min(d1, 170) or d2 < 600 and np.isfinite(cap[min(i, t):max(i, t)+1]).any():
+            lo, hi = sorted((s[t], s[i]+(w if s[i] > s[t] else -w))); o[(s >= lo) & (s <= hi)] = 2; cap[near] = np.fmin(cap[near], y-5.6); done.append(("굴", *xy[i].round().astype(int).tolist()))
+        else: low[near] = np.fmax(low[near], y+6.2); done.append(("고가", *xy[i].round().astype(int).tolist()))
+    if done: print(l["name"], "찻길과 엇갈리던 자리", len(done), done[:12])
+    return o
 def heights(L):
-    ALL = pickle.load(open(OUT+"roads.pkl", "rb"))["E"]; E = [e for e in ALL if e["k"] == 8]; RD = [e for e in ALL if e["k"] <= 7 and not (np.asarray(e["tun"]) > 0).all()]; RG = [shapely.LineString(np.c_[e["x"], e["z"]]) for e in RD]; rtree = shapely.STRtree(RG); G = [shapely.LineString(np.c_[e["x"], e["z"]]) for e in E]; tree = shapely.STRtree(G); es = [np.r_[0, np.cumsum(np.hypot(np.diff(e["x"]), np.diff(e["z"])))] for e in E]
+    ALL = pickle.load(open(OUT+"roads.pkl", "rb"))["E"]; E = [e for e in ALL if e["k"] == 8]; R2 = pickle.load(open(OUT+"roads2.pkl", "rb"))["E"]; RD = [e for e in R2 if e["k"] <= 7 and len(e["x"]) > 1 and not (np.asarray(e["tun"]) > 0).all()]   # 찻길은 다듬은 뒤의 높이로 본다
+    for e in RD: e["y"] = np.where(np.isfinite(e["y"]), e["y"], ground(e["x"].astype(float), e["z"].astype(float))+.05)
+    RG = [shapely.LineString(np.c_[e["x"], e["z"]]) for e in RD]; rtree = shapely.STRtree(RG); G = [shapely.LineString(np.c_[e["x"], e["z"]]) for e in E]; tree = shapely.STRtree(G); es = [np.r_[0, np.cumsum(np.hypot(np.diff(e["x"]), np.diff(e["z"])))] for e in E]
     lvl = collections.defaultdict(list)
     for p in P:
         l = (p[3] or {}).get("level")
@@ -171,6 +192,8 @@ def heights(L):
         for ti, tr in enumerate(l["tr"]):
             xy, ty = tr[0], tr[1]; n = len(xy); s = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))]; hg = ground(xy[:, 0], xy[:, 1]); fix = np.full(n, np.nan)
             up = np.nonzero(ty != 2)[0]; pt = shapely.points(xy[up]); a, b = tree.query(pt, "dwithin", 1.2)
+            cap = np.full(n, np.nan); low0 = np.full(n, np.nan)
+            if l["id"] in OWN: ty = tr[1] = across(l, xy, ty.copy(), s, hg, cap, low0, RD, RG, rtree)
             low = np.full(n, np.nan)   # 고가의 아래 한계: 밑을 지나는 길 위로 차가 지날 만큼 띄운다
             if l["id"] in OWN:
                 a = b = []; k = np.nonzero(ty == 1)[0]
@@ -179,16 +202,17 @@ def heights(L):
                     A_, B_ = rtree.query(shapely.points(xy[k]), "dwithin", 7.0)
                     for q, e in zip(A_, B_):
                         m = RG[e].project(shapely.Point(xy[k[q]])); c_ = np.r_[0, np.cumsum(np.hypot(np.diff(RD[e]["x"]), np.diff(RD[e]["z"])))]; yr = np.interp(m, c_, RD[e]["y"])
-                        if yr < hg[k[q]]+5.5 and dq[q] > 60: low[k[q]] = max(low[k[q]], yr+6.6)
+                        if yr < hg[k[q]]+5.5 and dq[q] > 25: low[k[q]] = max(low[k[q]], yr+5.4+min(1.2, (dq[q]-25)*.03))
                     # 강을 건너는 곳: 지도에 있던 철길이나 나란한 다리의 상판 높이에 맞춘다. 7호선 청담대교와 공항철도 영종대교는 찻길 아래층이다
                     for q in np.nonzero(hg[k] < 1.0)[0]:
                         c_ = shapely.Point(xy[k[q]]); near = [np.interp(G[e].project(c_), es[e], E[e]["y"])+.4 for e in tree.query(c_, "dwithin", 8.0)] if l["id"] != "7" else []
                         if not near and l["id"] not in ("7", "AR"): near = [np.interp(RG[e].project(c_), np.r_[0, np.cumsum(np.hypot(np.diff(RD[e]["x"]), np.diff(RD[e]["z"])))], RD[e]["y"])+.3 for e in rtree.query(c_, "dwithin", 20.0)]
                         if l["id"] != "7": low[k[q]] = max(low[k[q]], float(np.mean(near)) if near else 17.0)
+            low = np.fmax(low, low0)
             for q, e in zip(a, b):
                 if np.isfinite(fix[up[q]]): continue
                 fix[up[q]] = np.interp(G[e].project(pt[q]), es[e], E[e]["y"])
-            tr[4] = dict(s=s, hg=hg, fix=fix, low=low, loop=tr[4]); X.append((li, ti))
+            tr[4] = dict(s=s, hg=hg, fix=fix, low=low, cap=cap, loop=tr[4]); X.append((li, ti))
     n0 = {}; N = 0
     for li, ti in X: n0[li, ti] = N; N += len(L[li]["tr"][ti][0])
     def solve(extra):
@@ -208,7 +232,8 @@ def heights(L):
             for i in range(n):
                 if ty[i] == 0 and not np.isfinite(fix[i]): row([(o+i, .25)], 1, .25*(hg[i]+.3))
                 if ty[i] == 1 and not np.isfinite(fix[i]): row([(o+i, .3)], 1, .3*max(max(hg[i], 4.5)+9.2, D["low"][i] if np.isfinite(D["low"][i]) else -99))
-                if ty[i] == 2: hard.append((o+i, (hg[i] if hg[i] > .5 else -3.5)-np.clip(dp[i]*.032-.4, 0, 8.2)))
+                if ty[i] == 2: hard.append((o+i, float(np.fmin((hg[i] if hg[i] > .5 else -3.5)-np.clip(dp[i]*.032-.4, 0, 8.2), D["cap"][i]))))
+                elif np.isfinite(D["cap"][i]): hard.append((o+i, float(D["cap"][i])))
             half = l["cars"]*10+15
             for i, nm in stp:
                 if ty[i] != 2:
@@ -257,7 +282,7 @@ def heights(L):
             q = bad & (lab[a] == c); ia, ib = a[q], b[q]; pa, pb = who[ia[0]], who[ib[0]]; ya, yb = y[ia].mean(), y[ib].mean(); low_a = ya < yb-2 or (abs(ya-yb) <= 2 and deep[pa] >= deep[pb]); up_, lo_ = (ib, ia) if low_a else (ia, ib)
             for u, w in zip(up_, lo_): extra.append((w, y[u]-7.6, 2.5+it)); extra.append((u, y[u], 1.0))
     for li, ti in X:
-        o = n0[li, ti]; t = L[li]["tr"][ti]; n = len(t[0]); D = t[4]; D["y"] = np.where(np.isfinite(D["fix"]), D["fix"], y[o:o+n]); sag(D, t[1] == 1) if L[li]["id"] in OWN else None; g_ = np.abs(np.diff(D["y"]))/np.maximum(np.diff(D["s"]), .5)
+        o = n0[li, ti]; t = L[li]["tr"][ti]; n = len(t[0]); D = t[4]; D["y"] = np.where(np.isfinite(D["fix"]), D["fix"], y[o:o+n]); sag(D, t[1] == 1) if L[li]["id"] in OWN else None; t[1] = np.where((t[1] == 0) & (D["y"] > D["hg"]+2.2), 1, t[1]) if L[li]["id"] in OWN else t[1]; g_ = np.abs(np.diff(D["y"]))/np.maximum(np.diff(D["s"]), .5)
         w = np.nonzero((g_ > .045) & ~(np.isfinite(D["fix"][1:]) & np.isfinite(D["fix"][:-1])))[0]
         if len(w): print(L[li]["id"], ti, "가파른 곳", len(w), round(float(g_[w].max()), 3), [tuple(t[0][i].round().astype(int).tolist()) for i in w[:3]])
     return L

@@ -17,6 +17,11 @@ const H_SHOP_PRE: Handle<Shader> = uuid_handle!("5b1f4c02-6d0a-4a3e-9a51-0000000
 pub fn fx() -> u32 {
     std::env::var("SEOUL_FX").ok().and_then(|v| v.parse().ok()).unwrap_or(u32::MAX)
 }
+/// 맑은 낮 그늘의 하늘빛을 돋우는 몫. 사진기가 그늘을 살려 담는 만큼이다 (실제 사진의 그늘진 차도는 볕 든 차도 밝기의 40%쯤). 맞출 때만 `SEOUL_FILL`로 바꾼다
+fn fill() -> f32 {
+    static F: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *F.get_or_init(|| std::env::var("SEOUL_FILL").ok().and_then(|v| v.parse().ok()).unwrap_or(0.9))
+}
 /// 함께 쓰는 조각과 재질의 셰이더를 하나로 묶는다. import 문은 모두 맨 앞에 있어야 한다.
 pub fn compose(src: &str, name: &'static str) -> Shader {
     let (mut head, mut body, mut deep) = (String::new(), String::new(), false);
@@ -257,7 +262,7 @@ impl Plugin for GfxPlugin {
 
 fn upload(s: Res<WorldState>, shared: Res<Shared>, mut images: ResMut<Assets<Image>>) {
     let Some(mut img) = images.get_mut(&shared.par) else { return };
-    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, s.high, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7], s.town, s.more[0], s.more[1], s.more[2], s.rays, s.haze, s.above, 0.0, s.deck[0], s.deck[1], s.deck[2], s.deck[3], s.high_sun.x, s.high_sun.y, s.high_sun.z, s.under, s.glow[0][0] - s.origin.x, s.glow[0][1] - s.origin.y, s.glow[0][2], 0.0, s.glow[1][0] - s.origin.x, s.glow[1][1] - s.origin.y, s.glow[1][2], 0.0];
+    let v = [s.time, s.night, s.wet, s.snow, s.origin.x, s.origin.y, s.season, s.signal, s.rain, s.hour, s.wind, s.lamps, s.sun.x, s.sun.y, s.sun.z, s.cloud, s.amb.x, s.amb.y, s.amb.z, s.high, s.drift.x, s.drift.y, s.drift.z, s.drift.w, s.dash[0], s.dash[1], s.dash[2], s.dash[3], s.dash[4], s.dash[5], s.dash[6], s.dash[7], s.town, s.more[0], s.more[1], s.more[2], s.rays, s.haze, s.above, fill(), s.deck[0], s.deck[1], s.deck[2], s.deck[3], s.high_sun.x, s.high_sun.y, s.high_sun.z, s.under, s.glow[0][0] - s.origin.x, s.glow[0][1] - s.origin.y, s.glow[0][2], 0.0, s.glow[1][0] - s.origin.x, s.glow[1][1] - s.origin.y, s.glow[1][2], 0.0];
     img.data = Some(v.iter().flat_map(|f| f.to_le_bytes()).collect());
 }
 

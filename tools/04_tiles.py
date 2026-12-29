@@ -5,6 +5,7 @@ from rasterio.features import rasterize
 from rasterio.transform import from_origin
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
+from collections import defaultdict
 from common import *
 from runways import runways
 DST = "/home/user/seoul-open-world/assets/world/"; os.makedirs(DST, exist_ok=True)
@@ -12,6 +13,7 @@ t0 = time.time()
 def log(*a): print(f"[{time.time()-t0:5.1f}s]", *a, flush=True)
 H = np.load(OUT+"height.npy"); LV = np.nan_to_num(np.load(OUT+"level.npy"), nan=0); WM = np.load(OUT+"wmask.npy")
 def samp(a, x, z, order=1): return nd.map_coordinates(a, [(np.asarray(z)-Z0)/CELL, (np.asarray(x)-X0)/CELL], order=order, mode="nearest")
+land = Land(); hills = Land(fine=False)   # 길을 놓을 때 본 땅은 hills, 길가를 고른 땅은 land
 def inb(x, z): return (x > X0) & (x < X1) & (z > Z0) & (z < Z1)
 R = pickle.load(open(OUT+"roads2.pkl", "rb")); E = R["E"]; nodes = R["nodes"].tolist()
 def strip_poly(p, h, caps=False):
@@ -139,6 +141,9 @@ for c, g in enumerate(keepg):
     ref = outdir(*(lambda k: (E[k[0]], k[1]))(max(arms, key=lambda k: E[k[0]]["w"]*(1+.8*bool(E[k[0]]["ow"]))-E[k[0]]["k"]*.01-9*bool(E[k[0]]["link"]))))
     for i, q in arms: sg[i, q] = True; axis[i, q] = abs(float(outdir(E[i], q)@ref)) < 0.7
     for m, n in enumerate(g): NID[n] = c << 6 | m
+import tilt   # 마디의 기울기 (tilt.py)
+_t = sorted((int(NID[n]), g) for n, g in tilt.nodes_tilt([{**e, "br": np.asarray(e["br"])} for e in E if e["k"] <= 7], hills).items()); _i = np.array([a for a, _ in _t], "<u4"); _g = np.clip(np.rint(np.array([g for _, g in _t])*32768), -32000, 32000).astype("<i2")
+open(DST+"tilt.bin", "wb").write(zlib.compress(struct.pack("<I", len(_i))+_i.tobytes()+_g.tobytes(), 9)); log("기울기를 정한 마디", len(_i))
 log("신호 교차로", len(keepg), "원본 표시", sum(any(LIT[n] for n in g) for g in keepg), "묶인 점", sum(len(g) for g in keepg))
 log("junctions")
 # 활주로 안전 구역: 위성 판독이 활주로 표시를 건물로 잘못 읽은 것과 연못을 걷어 낸다
@@ -203,7 +208,7 @@ for i, lat, lon, rad, name in LM:
     else: j = None; x, z = map(float, ll(lon, lat))
     if name == "63빌딩" or (j is not None and rad == 0): ring = shapely.get_coordinates(mbr[j]); keep[j] = False; hp[j] = False; keep[near_ll(*to_ll(x, z)[::-1], 14)] = False
     else: ring = np.zeros((0, 2)); keep[near_ll(lat, lon, rad)] = False
-    marks.append(dict(id=i, name=name, x=round(float(x), 2), z=round(float(z), 2), y=round(float(samp(H, [x], [z])[0]), 2), rect=[[round(float(a), 2), round(float(b), 2)] for a, b in ring[:4]]))
+    marks.append(dict(id=i, name=name, x=round(float(x), 2), z=round(float(z), 2), y=round(float(land([x], [z])[0]), 2), rect=[[round(float(a), 2), round(float(b), 2)] for a, b in ring[:4]]))
 log("landmarks", [(m["name"], m["x"], m["z"], m["y"]) for m in marks])
 # 부분 건물
 qa, qg = load("building_part", "true", "building_id bid,height,min_height mh,num_floors nf")
@@ -243,14 +248,39 @@ for j, q in byb.items():
 log("부분 건물의 나머지 몸체", nrest)
 # 차로를 침범한 건물은 길 폭만큼 잘라 낸다. 거의 다 겹치면 길 위로 들어 올리거나(높은 건물) 뺀다
 def open_air(e):
-    g = samp(H, e["x"], e["z"]); return ~(np.isfinite(e["y"]) & (np.nan_to_num(e["y"]) < g-5.4))   # 깊은 굴이 아닌 곳
+    g = land(e["x"], e["z"]); return ~(np.isfinite(e["y"]) & (np.nan_to_num(e["y"]) < g-5.4))   # 깊은 굴이 아닌 곳
 Q_, QG_, QR_ = [], [], []
 for i, e in enumerate(E):
     if e["k"] > 7: continue
-    o = open_air(e) if e["tun"].any() else np.ones(len(e["x"]), bool); q = np.nonzero(o)[0]
+    o = open_air(e) if e["tun"].any() else np.ones(len(e["x"]), bool)
+    if not o.all(): o[1:] |= o[:-1].copy(); o[:-1] |= o[1:].copy()   # 굴 어귀는 한 점 더 안쪽까지
+    q = np.nonzero(o)[0]
     for run in np.split(q, np.nonzero(np.diff(q) > 1)[0]+1):
         if len(run) > 1: Q_.append(i); QR_.append(run); QG_.append(shapely.linestrings(np.column_stack([e["x"][run], e["z"][run]])))
-QB = np.array([strip_poly(shapely.get_coordinates(g), np.maximum(E[i]["wv"][r]/2+(.45 if E[i]["k"] <= 5 else .12), 1.62)) for i, g, r in zip(Q_, QG_, QR_)], object); QT = shapely.STRtree(QB)
+deg_ = {}
+for e in E:
+    if e["k"] <= 7: deg_[e["a"]] = deg_.get(e["a"], 0)+1; deg_[e["b"]] = deg_.get(e["b"], 0)+1
+def strip_(i, g, r):
+    """길이 지나는 자리. 다른 길과 이어지는 끝은 둥글게 둘러, 굽이마다 쐐기 모양으로 남는 틈을 없앤다"""
+    e = E[i]; h = np.maximum(e["wv"][r]/2+(.45 if e["k"] <= 5 else .12), 1.62); o = [strip_poly(shapely.get_coordinates(g), h)]
+    for end, q in ((0, e["a"]), (-1, e["b"])):
+        if r[end] == (0 if end == 0 else len(e["x"])-1) and deg_[q] > 1: o.append(shapely.buffer(shapely.points(shapely.get_coordinates(g)[end]), h[end], quad_segs=4))
+    return shapely.union_all(o)
+QB = np.array([strip_(i, g, r) for i, g, r in zip(Q_, QG_, QR_)], object)
+def corners_():
+    """길모퉁이의 가각: 만나는 두 길 사이의 모서리를 둥글게 비워 차가 돌 자리를 낸다. 가장 큰 길의 자리에 더한다"""
+    arm = {}
+    for q, (i, r) in enumerate(zip(Q_, QR_)):
+        e = E[i]
+        if e["k"] > 6: continue
+        for n, t, u in ((e["a"], r[0] == 0, (0, min(3, len(e["x"])-1))), (e["b"], r[-1] == len(e["x"])-1, (-1, -min(4, len(e["x"]))))):
+            if t: v = np.array([e["x"][u[1]]-e["x"][u[0]], e["z"][u[1]]-e["z"][u[0]]], float); arm.setdefault(n, []).append((q, np.arctan2(v[1], v[0]), e["k"], (float(e["x"][u[0]]), float(e["z"][u[0]]))))
+    N_ = [v for v in arm.values() if len(v) > 1 and (len(v) > 2 or abs(np.cos((v[0][1]-v[1][1])/2)) > .35)]; disc = shapely.buffer(shapely.points([v[0][3] for v in N_]), 15., quad_segs=4); at_ = np.repeat(np.arange(len(N_)), [len(v) for v in N_]); pc = shapely.intersection(QB[[a[0] for v in N_ for a in v]], disc[at_]); o = np.r_[0, np.cumsum([len(v) for v in N_])]; add_ = {}
+    U = np.array([shapely.union_all(pc[a:b]) for a, b in zip(o[:-1], o[1:])], object); R = np.array([(4.2, 4.2, 4.2, 3.6, 2.8, 2.6, 2.2)[min(a[2] for a in v)] for v in N_]); F = shapely.difference(shapely.buffer(shapely.buffer(U, R, quad_segs=2), -R, quad_segs=2), shapely.buffer(U, .01)); F = shapely.intersection(F, shapely.buffer(disc, -2.5)); w = shapely.area(F) > .12
+    for q in np.nonzero(w)[0]: add_.setdefault(min(N_[q], key=lambda a: a[2])[0], []).append(F[q])
+    for q, v in add_.items(): QB[q] = shapely.union_all([QB[q], *[shapely.buffer(f, .03) for f in v]])
+    log("가각을 비운 교차로", int(w.sum()), "/", len(N_))
+corners_(); QT = shapely.STRtree(QB)
 def yield_road(rec):
     """차로를 침범한 만큼 잘라 낸 건물 목록"""
     RP = np.array([shapely.polygons(c[0]) for c in rec]); RP = shapely.make_valid(RP); hits = {}
@@ -259,20 +289,21 @@ def yield_road(rec):
     for i, c in enumerate(rec):
         js = []; thru = False; off_g = 0.
         if i in hits:   # 게임이 1층 바닥으로 삼는 높이 (data.rs와 같은 식)
-            r0 = c[0]; r1 = (r0+np.roll(r0, -1, 0))/2; gg = np.sort(np.r_[samp(H, r0[:, 0], r0[:, 1]), samp(H, r1[:, 0], r1[:, 1])]); low_ = float(samp(H, r0[:, 0], r0[:, 1]).min()); g = float(np.clip(gg[len(gg)*7//10], low_, low_+4))+.12; g_lo = min(low_, g)
+            r0 = c[0]; r1 = (r0+np.roll(r0, -1, 0))/2; gg = np.sort(np.r_[land(r0[:, 0], r0[:, 1]), land(r1[:, 0], r1[:, 1])]); low_ = float(land(r0[:, 0], r0[:, 1]).min()); g = float(np.clip(gg[len(gg)*7//10], low_, low_+4))+.12; g_lo = min(low_, g)
         for j in hits.get(i, []):
             # 겹친 바로 그 자리에서 길과 건물의 위아래를 견준다
             e = E[Q_[j]]; cut_ = QG_[j].intersection(shapely.buffer(RP[i], .3, quad_segs=1)); at_ = cut_.centroid if not cut_.is_empty else shapely.get_point(shapely.shortest_line(QG_[j], RP[i]), 0); r_ = QR_[j]; x0, z0 = at_.x, at_.y
-            sa_ = np.r_[0, np.cumsum(np.hypot(np.diff(e["x"][r_].astype(float)), np.diff(e["z"][r_].astype(float))))]; v_ = QG_[j].project(at_); yy_ = np.where(np.isfinite(e["y"][r_]), e["y"][r_], samp(H, e["x"][r_], e["z"][r_])).astype(float); y = float(np.interp(v_, sa_, yy_))
+            sa_ = np.r_[0, np.cumsum(np.hypot(np.diff(e["x"][r_].astype(float)), np.diff(e["z"][r_].astype(float))))]; v_ = QG_[j].project(at_); yy_ = np.where(np.isfinite(e["y"][r_]), e["y"][r_], land(e["x"][r_], e["z"][r_])).astype(float); y = float(np.interp(v_, sa_, yy_))
             if y-.4 > g+c[3]+2 or y+4.2 < (g+c[4] if c[4] > .1 else g_lo-3): continue
-            off_g = max(off_g, abs(y-float(samp(H, [x0], [z0])[0])))
-            # 진입로는 건물로 들어가는 길이 많다: 모서리만 스칠 때만 다듬는다
-            if e["k"] == 7 and RP[i].intersection(QB[j]).area > RP[i].area*.15: continue
+            off_g = max(off_g, abs(y-float(land([x0], [z0])[0])))
+            # 진입로는 건물로 들어가는 길이 많다: 모서리만 스치거나 꿰뚫고 지나갈 때만 다듬는다
+            if e["k"] == 7 and RP[i].intersection(QB[j]).area > RP[i].area*.15 and not (deg_[e["a"]] > 1 and deg_[e["b"]] > 1 and QG_[j].intersection(RP[i]).length > 1.5 and all(shapely.distance(shapely.get_point(QG_[j], q), RP[i]) > .3 for q in (0, -1))): continue   # 양쪽으로 빠져나가 다른 길과 이어지면 지나는 길이다
             js.append(j)
             # 큰 건물을 꿰뚫고 지나가는 길: 넓이로는 얼마 안 되어도 막히면 안 된다
             thru |= QG_[j].intersection(RP[i]).length > 1.5 and all(shapely.distance(shapely.get_point(QG_[j], q), RP[i]) > 0 or shapely.distance(shapely.get_point(QG_[j], q), RP[i].boundary) < 2.5 for q in (0, -1))
         if not js: out_.append(c); continue
-        left = shapely.make_valid(RP[i].difference(shapely.union_all(QB[js]))); a0, a1 = RP[i].area, left.area
+        left = shapely.make_valid(RP[i].difference(shapely.union_all(QB[js]))); left = left.buffer(-.3, join_style="mitre").buffer(.3, join_style="mitre")   # 가시처럼 남은 조각을 턴다
+        a0, a1 = RP[i].area, left.area
         if a0-a1 < .35 and not thru: out_.append(c); continue
         nthru += a1 > a0*.985
         if a1 < a0*.35:
@@ -314,7 +345,7 @@ GND = [i for i, e in enumerate(E) if e["k"] <= 10 and e["k"] != 9 or e["k"] == 9
 eg = np.array([ln(e) for e in E], object); 
 def flush_(e):   # 땅과 맞닿은 점: 높이가 적혀 있어도 땅에서 1.1 m 안이면 땅 위의 길이다. 굴은 어귀까지만, 파인 길은 전부 바닥을 차지한다
     if e["k"] > 7: return ~np.isfinite(e["y"]) & ~e["tun"].astype(bool)
-    d = np.nan_to_num(e["y"]-samp(H, e["x"], e["z"])); return (d < 1.1) & (~e["tun"].astype(bool) | (d > -1.6))
+    d = np.nan_to_num(e["y"]-land(e["x"], e["z"])); return (d < 1.1) & (~e["tun"].astype(bool) | (d > -1.6))
 FL = [flush_(e) for e in E]; up = np.array([f.mean() < .5 for f in FL]); part = np.array([bool(f.any()) and not f.all() for f in FL])
 def runs(i, h):   # 땅에 닿은 토막들의 모양. h는 점마다의 반폭
     e = E[i]; f = FL[i]; p = np.column_stack([e["x"], e["z"]]).astype(float); c = np.flatnonzero(np.diff(np.r_[False, f, False].astype(int))); o = [strip_poly(p[a:b], h[a:b], caps=True) for a, b in zip(c[::2], c[1::2]) if b-a > 1]; return shapely.union_all(o) if o else shapely.Polygon()
@@ -337,13 +368,31 @@ _ds = shapely.polygons([_a-_d*420, _a+_d*1050, _a+_d*1050+_n*620, _a-_d*420+_n*6
 if len(_hi) == 1 and len(_lo) == 1:
     cut = wpoly[_hi[0]].intersection(_ds); wpoly[_lo[0]] = shapely.union_all([wpoly[_lo[0]], cut.buffer(0.05)]); wpoly[_hi[0]] = wpoly[_hi[0]].difference(_ds); log("수중보 아래로 옮긴 물", round(cut.area))
 else: log("수중보 자리를 찾지 못함", _hi, _lo)
+def dry():
+    """물낯에 잠기는 노면 둘레의 물을 걷어 낸다: 낮은 천변길과 둑길, 다리로 적히지 않은 개천 건널목. 높이 지나는 다리 밑의 물은 그대로 둔다"""
+    T = shapely.STRtree(wpoly); cut = defaultdict(list); n = 0
+    for i in np.unique(T.query(eg, predicate="intersects")[0]):
+        e = E[i]
+        if e["k"] > 7 or len(e["x"]) < 2: continue
+        p = np.c_[e["x"], e["z"]].astype(float); s_ = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+        if s_[-1] < .5: continue
+        t = np.linspace(0, s_[-1], int(s_[-1]/3)+2); q = np.c_[np.interp(t, s_, p[:, 0]), np.interp(t, s_, p[:, 1])]; g = land(q[:, 0], q[:, 1])+.05; y = np.asarray(e["y"], float); y = np.interp(t, s_, np.where(np.isfinite(y), y, land(p[:, 0], p[:, 1])+.05)); w = np.interp(t, s_, e["wv"]); tn = np.interp(t, s_, np.asarray(e["tun"], float)) > .5
+        a, b = T.query(shapely.points(q), "dwithin", distance=w/2+3)
+        for v in np.unique(b):
+            m = np.zeros(len(t), bool); m[a[b == v]] = True; m &= ~tn & (y < (wlev[v]+.45 if wflat[v] else g+.55))
+            if not m.any(): continue
+            m = nd.binary_dilation(m); j = np.nonzero(m[1:] & m[:-1])[0]; n += 1
+            if len(j): cut[v].append(shapely.union_all(shapely.buffer(shapely.linestrings(np.stack([q[j], q[j+1]], 1)), np.maximum(w[j], w[j+1])/2+(3.2 if e["k"] <= 5 else 1.4), quad_segs=2)))
+    for v, c in cut.items(): wpoly[v] = shapely.make_valid(wpoly[v].difference(shapely.union_all(c)))
+    log("물에 잠기던 길 둘레의 물을 걷어 냄: 길", n, "물", len(cut))
+dry()
 WT = shapely.STRtree(wpoly)
 # --- 지도에 빠진 집: 빈 블록을 둘레와 같은 집으로 메운다 (infill.py) ---
 import infill
 from looks import CLEAR as LCLEAR
 sa_, sg_ = load("place", "confidence > 0.35", "id"); sc_ = shapely.get_coordinates(sg_)
 HERO = [(4850.0, -5100.0, 640.0)]   # 사진과 맞춰 둔 광화문~종각
-NEW = infill.run(rec, E, up, SG, SV, wpoly, np.r_[lg, mil], np.r_[lcls, ["military"]*len(mil)].astype(object), sc_, list(LCLEAR)+HERO, lambda x, z: samp(H, x, z), TILE, (TX0, TX1, TZ0, TZ1), log)
+NEW = infill.run(rec, E, up, SG, SV, wpoly, np.r_[lg, mil], np.r_[lcls, ["military"]*len(mil)].astype(object), sc_, list(LCLEAR)+HERO, lambda x, z: land(x, z), TILE, (TX0, TX1, TZ0, TZ1), log)
 n_ = len(NEW); NEW, c_, _ = yield_road(NEW); log("메운 집을 새 길에 맞춤", n_, "→", len(NEW), c_); rec += NEW; bt = np.array([[c[0][:, 0].mean(), c[0][:, 1].mean()] for c in rec]); bti = np.floor(bt/TILE).astype(int); BPOLY = np.array([shapely.polygons(c[0]) for c in rec]); BT = shapely.STRtree(BPOLY); NTR = shapely.STRtree(BPOLY[len(rec)-len(NEW):]) if NEW else None
 log("메운 집", len(NEW), np.bincount([c[1] for c in NEW], minlength=3) if NEW else "")
 print("활주로와 만나는 지상 도로:", [(E[i]["k"], E[i]["nm"], round(shapely.length(shapely.intersection(eg[i], RWC)))) for i in RT.query(RWC, predicate="intersects") if E[i]["k"] != 10 and not up[i]][:40])
@@ -399,18 +448,18 @@ def ras(shapes, ox, oz, w, h, res, fill=0, dtype=np.uint8, at=False):
 # --- 둥근 모퉁이: 두 길이 만나는 구석을 굽은 경계석으로 잇는다 ---
 JN = [n for n, L in inc.items() if len(L) >= 3 and not any(up[i] for i, _ in L)]; JT = {}
 RN = [n for n, L in inc.items() if len(L) >= 3 and all(E[i]["k"] <= 7 for i, _ in L) and any(np.isfinite(E[i]["y"][-q]) for i, q in L) and not any(E[i]["tun"][-q] for i, q in L)]   # 땅에서 뜬 교차로 (고가 끝, 다리목, 비탈)
-def off_(n): return max(abs(E[i]["y"][-q]-float(samp(H, [nodes[n][0]], [nodes[n][1]])[0])-.05) for i, q in inc[n] if np.isfinite(E[i]["y"][-q]))
+def off_(n): return max(abs(E[i]["y"][-q]-float(hills([nodes[n][0]], [nodes[n][1]])[0])-.05) for i, q in inc[n] if np.isfinite(E[i]["y"][-q]))
 NEAR_ = [n for n in RN if off_(n) <= .13]; RN = sorted(set(RN)-set(NEAR_))   # 땅과 거의 같은 높이면 땅 위에 그리는 모퉁이로 넉넉하다
 JN = sorted((set(JN) | set(NEAR_))-set(RN))
 for n in JN+RN: JT.setdefault((int(np.floor(nodes[n][0]/TILE)), int(np.floor(nodes[n][1]/TILE))), []).append(n)
-def lift(n): return max(float(E[i]["y"][-q]-samp(H, [E[i]["x"][-q]], [E[i]["z"][-q]])[0]) if np.isfinite(E[i]["y"][-q]) else 0. for i, q in inc[n])
+def lift(n): return max(float(E[i]["y"][-q]-hills([E[i]["x"][-q]], [E[i]["z"][-q]])[0]) if np.isfinite(E[i]["y"][-q]) else 0. for i, q in inc[n])
 LIFT = {n: lift(n) for n in RN}; log("모퉁이를 이을 교차로", len(JN), "높이가 적힌 교차로", len(RN), "1.1 m 넘게 뜬 것", sum(v > 1.1 for v in LIFT.values()))
 def high(n, P):
     """뜬 교차로의 모퉁이 점들의 높이: 맞닿은 길의 노면을 따르고, 굽은 바깥 변은 두 길 사이를 고르게 잇는다"""
-    S_ = np.zeros(len(P)); W_ = np.zeros(len(P)); gq = samp(H, P[:, 0], P[:, 1])+.05; ss = lambda p, q, v: (lambda u: u*u*(3-2*u))(np.clip((v-p)/(q-p), 0, 1)); k = np.arange(len(P))
+    S_ = np.zeros(len(P)); W_ = np.zeros(len(P)); gq = hills(P[:, 0], P[:, 1])+.05; ss = lambda p, q, v: (lambda u: u*u*(3-2*u))(np.clip((v-p)/(q-p), 0, 1)); k = np.arange(len(P))
     for i, _ in inc[n]:
-        e = E[i]; p = np.column_stack([e["x"], e["z"]]).astype(float); g = samp(H, p[:, 0], p[:, 1])+.05; y = np.where(np.isfinite(e["y"]), e["y"], g).astype(float); a, d = p[:-1], p[1:]-p[:-1]; t = np.clip(((P[:, None]-a)*d).sum(2)/np.maximum((d**2).sum(1), 1e-4), 0, 1); F = a+d*t[..., None]; D = np.hypot(P[:, None, 0]-F[..., 0], P[:, None, 1]-F[..., 1]); j = D.argmin(1); t, F, D = t[k, j], F[k, j], D[k, j]
-        yj = y[j]*(1-t)+y[j+1]*t; gf = samp(H, F[:, 0], F[:, 1])+.05; h_ = yj-gf; fl = np.where(h_ > 0, ss(.3, 3.2, h_), ss(.2, 1.6, -h_)); w = 1/(np.maximum(D-(e["wv"][j]*(1-t)+e["wv"][j+1]*t)/2, 0)+.03)**2; cm = min([.060, .070, .090, .110, .160, .180, .300, .350][min(e["k"], 7)], .045 if e["br"].any() and not e.get("span") else 1.)*D; S_ += w*(yj+np.clip((gq-gf)*(1-fl), -cm, cm)); W_ += w
+        e = E[i]; p = np.column_stack([e["x"], e["z"]]).astype(float); g = hills(p[:, 0], p[:, 1])+.05; y = np.where(np.isfinite(e["y"]), e["y"], g).astype(float); a, d = p[:-1], p[1:]-p[:-1]; t = np.clip(((P[:, None]-a)*d).sum(2)/np.maximum((d**2).sum(1), 1e-4), 0, 1); F = a+d*t[..., None]; D = np.hypot(P[:, None, 0]-F[..., 0], P[:, None, 1]-F[..., 1]); j = D.argmin(1); t, F, D = t[k, j], F[k, j], D[k, j]
+        yj = y[j]*(1-t)+y[j+1]*t; gf = hills(F[:, 0], F[:, 1])+.05; h_ = yj-gf; fl = np.where(h_ > 0, ss(.3, 3.2, h_), ss(.2, 1.6, -h_)); w = 1/(np.maximum(D-(e["wv"][j]*(1-t)+e["wv"][j+1]*t)/2, 0)+.03)**2; cm = min([.060, .070, .090, .110, .160, .180, .300, .350][min(e["k"], 7)], .045 if e["br"].any() and not e.get("span") else 1.)*D; S_ += w*(yj+np.clip((gq-gf)*(1-fl), -cm, cm)); W_ += w
     return S_/W_
 def fills(n, p, ox, oz):
     """뜬 교차로의 모퉁이 하나: 세모로 나눈 면과, 길에 닿지 않는 바깥 변"""
@@ -445,7 +494,7 @@ def corners(n):
         yn = max(E[i]["y"][-q] for i, q in inc[n] if np.isfinite(E[i]["y"][-q]))
         for i in RT.query(f, predicate="intersects"):
             if i in mine or ek[i] > 7: continue
-            e = E[i]; j = int(np.hypot(e["x"]-nodes[n][0], e["z"]-nodes[n][1]).argmin()); y_ = e["y"][j] if np.isfinite(e["y"][j]) else samp(H, [e["x"][j]], [e["z"][j]])[0]
+            e = E[i]; j = int(np.hypot(e["x"]-nodes[n][0], e["z"]-nodes[n][1]).argmin()); y_ = e["y"][j] if np.isfinite(e["y"][j]) else hills([e["x"][j]], [e["z"][j]])[0]
             if abs(y_-yn) < 1.6: f = f.difference(shapely.buffer(RB[i], .02))
     # 길 가장자리를 따라 난 종이처럼 얇은 부스러기는 버린다
     return [shapely.simplify(p, .03) for p in shapely.get_parts(shapely.make_valid(f)) if p.geom_type == "Polygon" and .12 < p.area < 90 and p.buffer(-.12).area > .04]
@@ -477,7 +526,7 @@ def row(tz):
         low.append(np.where(lc[4::8, 4::8] & 128, 20+0*lc[4::8, 4::8], lc[4::8, 4::8] & 63))
         B = GB.get((tx, tz), []); b = [struct.pack("<I", len(B))]
         for i in B:
-            c, k, f, h, m, lab, sd = rec[i]; g = samp(H, c[:, 0], c[:, 1]); base = float(g.min()); h2 = h+min(float(g.max()-g.min()), 6)*0.5
+            c, k, f, h, m, lab, sd = rec[i]; g = land(c[:, 0], c[:, 1]); base = float(g.min()); h2 = h+min(float(g.max()-g.min()), 6)*0.5
             b.append(struct.pack("<BBHhHHBB", k, min(f, 255), min(int(h2*16), 65535), int(base*16), int(m*16), min(lab, 65535), sd, len(c))+ringb(c, ox, oz))
         EE = GE.get((tx, tz), []); b.append(struct.pack("<I", len(EE)))
         for i in EE:
@@ -504,7 +553,7 @@ def row(tz):
             if eti[i][0] == tx and eti[i][1] == tz: continue
             e = E[i]; p = np.column_stack([e["x"]-ox, e["z"]-oz]).astype(float); h = np.maximum(e["wv"][:-1], e["wv"][1:])/2; lo, hi = np.minimum(p[:-1], p[1:])-h[:, None]-3, np.maximum(p[:-1], p[1:])+h[:, None]+3; m = (hi > 0).all(1) & (lo < TILE).all(1); tn_ = e["tun"][:-1] & e["tun"][1:]
             if (m & tn_).any():   # 굴 어귀에서는 덮인 땅이 얇아 노면이 곧 땅이다
-                u_ = np.linspace(0, 1, 9)[None]; xs_, zs_, ys_ = (e[a][:-1, None]*(1-u_)+e[a][1:, None]*u_ for a in ("x", "z", "y")); m &= ~tn_ | (np.nan_to_num(ys_, nan=-1e4) > samp(H, xs_.ravel(), zs_.ravel()).reshape(xs_.shape)-2.6).any(1)
+                u_ = np.linspace(0, 1, 9)[None]; xs_, zs_, ys_ = (e[a][:-1, None]*(1-u_)+e[a][1:, None]*u_ for a in ("x", "z", "y")); m &= ~tn_ | (np.nan_to_num(ys_, nan=-1e4) > land(xs_.ravel(), zs_.ravel()).reshape(xs_.shape)-2.6).any(1)
             y = (e["y"][:-1]+e["y"][1:])/2
             if m.any(): far_.append(np.column_stack([p[:-1]*16, p[1:]*16, h*128, np.where(np.isfinite(y), np.clip(np.nan_to_num(y)*32, -32000, 32000), -32768)])[m])
         far_ = np.concatenate(far_); b.append(struct.pack("<I", len(far_))+np.clip(np.round(far_), -32768, 32767).astype("<i2").tobytes())
@@ -531,5 +580,5 @@ if __name__ == "__main__":
     for n, c, (x, z) in zip(pa["nm"], pa["class"], pc):
         if c == "subway_station" and n and inb(x, z): st.setdefault(n, [n, "역", round(x), round(z)])
     json.dump(dict(tile=TILE, tx0=TX0, tx1=TX1, tz0=TZ0, tz1=TZ1, cell=CELL, nx=NX, nz=NZ, far_n=far.shape[0], far_cell=256, lat0=LAT0, lon0=LON0, landmarks=marks, places=tidy(pl+list(st.values())),
-        runways=[dict(airport=q["ap"], ref=q["ref"], a=[round(float(v), 2) for v in q["a"]], b=[round(float(v), 2) for v in q["b"]], w=q["w"], y=round(float(np.median(samp(H, np.linspace(q["a"][0], q["b"][0], 40), np.linspace(q["a"][1], q["b"][1], 40)))), 2)) for q in RW], names=names), open(DST+"world.json", "w"), ensure_ascii=False, separators=(",", ":"))
+        runways=[dict(airport=q["ap"], ref=q["ref"], a=[round(float(v), 2) for v in q["a"]], b=[round(float(v), 2) for v in q["b"]], w=q["w"], y=round(float(np.median(land(np.linspace(q["a"][0], q["b"][0], 40), np.linspace(q["a"][1], q["b"][1], 40)))), 2)) for q in RW], names=names), open(DST+"world.json", "w"), ensure_ascii=False, separators=(",", ":"))
     log("written", {f: round(os.path.getsize(DST+f)/1e6, 2) for f in sorted(os.listdir(DST))})

@@ -97,6 +97,26 @@ impl MeshBuf {
             self.idx.extend([b, b + 1, b + 2]);
         }
     }
+    /// 다각형을 땅의 높낮이대로 덮는다: 변이 `step`보다 짧아질 때까지 반씩 가른다. 맞닿은 삼각형은 같은 자리에서 갈리므로 틈이 없다.
+    pub fn drape(&mut self, rings: &[Vec<V2>], step: f32, y: impl Fn(V2) -> f32, col: [f32; 4]) {
+        let mut heap = triangulate(rings);
+        while let Some(t) = heap.pop() {
+            let l = [0, 1, 2].map(|i| len(sub(t[(i + 1) % 3], t[i])));
+            let i = (0..3).max_by(|a, b| l[*a].total_cmp(&l[*b])).unwrap();
+            if l[i] > step {
+                let (a, b, c) = (t[i], t[(i + 1) % 3], t[(i + 2) % 3]);
+                let m = mul(add(a, b), 0.5);
+                heap.push([a, m, c]);
+                heap.push([m, b, c]);
+                continue;
+            }
+            let b = self.pos.len() as u32;
+            for p in t {
+                self.v([p[0], y(p), p[1]], [0.0, 1.0, 0.0], p, col);
+            }
+            self.idx.extend([b, b + 1, b + 2]);
+        }
+    }
     pub fn moved(mut self, d: V3) -> Self {
         for p in &mut self.pos {
             *p = [p[0] + d[0], p[1] + d[1], p[2] + d[2]];

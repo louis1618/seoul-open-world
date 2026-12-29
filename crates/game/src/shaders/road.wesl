@@ -86,7 +86,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if m == 6 || m == 7 { c = vec3(0.180, 0.176, 0.168) * mix(vec3(1.0), mix(tex(0, t), tex(15, gp * 0.21), 0.5), 0.85) * (0.7 + 0.6 * old); }
     // 바퀴 자국과 땜질
     let lw = 2.0 * half / max(lanes, 1.0); let lx = (x + half) / lw; let wlx = fx / lw;
-    if big && m != 11 && lanes > 0.0 { c *= 1.0 - 0.16 * smoothstep(0.17, 0.0, abs(abs(fract(lx) - 0.5) - 0.25)) * near; }
+    if big && m != 11 && lanes > 0.0 { let rq = (abs(fract(lx) - 0.5) - 0.25) / 0.10; c *= 1.0 - 0.085 * exp(-rq * rq) * (0.4 + 1.1 * vnoise(vec2(y * 0.07, floor(lx) * 3.0 + seed * 9.0))) * smoothstep(2.0, 16.0, min(sa, sb)) * near; }
     if near > 0.0 { let q = floor(vec2(lx, y / 7.0)); let h = hash1(q + floor(gp / 256.0)); c *= 1.0 - 0.18 * step(0.955, h) * near; }
     var rough_ = 0.88; var flat_n = 1.0; var glint = 0.0;
     if near > 0.0 && m >= 3 && m <= 7 {
@@ -94,8 +94,15 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let q = vec2(x / 3.1 + 11.0, y / 9.0); let id = floor(q) + floor(gp / 512.0); let h = hash2(id); let f = (fract(q) - 0.5) * vec2(3.1, 9.0); let r = vec2(0.35 + 0.65 * h.x, 0.6 + 2.2 * h.y);
         if hash1(id + 7.0) > 0.74 { let d = max(abs(f.x) - r.x, abs(f.y) - r.y); let fw = max(fx, fy); let inn = smoothstep(fw, -fw, d) * near; c = mix(c, c * (0.76 + 0.18 * h.y), inn); c *= 1.0 - 0.28 * smoothstep(0.03 + fw, 0.0, abs(d)) * near; }
         // 실금
-        let wq = gp * 0.55 + (vec2(vnoise(gp * 1.3), vnoise(gp * 1.3 + 9.0)) - 0.5) * 0.9; let cr = abs(vnoise(wq) - 0.5); let where_ = smoothstep(0.52, 0.66, fbm(gp * 0.09 + 5.0));
-        c *= 1.0 - 0.55 * where_ * smoothstep(0.012 + fx * 0.5, 0.0, cr) * near;
+        // 가로로 갈라진 금은 열한 걸음마다 하나꼴, 세로 금은 차로 이음매를 따라간다. 큰길은 검은 때움재로 메웠다
+        let cy = floor(y / 11.0); let ch = hash2(vec2(cy, seed * 31.0 + 2.0)); let wide_ = select(0.007, 0.024, big);
+        let tq = abs(fract(y / 11.0) * 11.0 - 2.7 - 5.6 * ch.x - (vnoise(vec2(x * 0.8 + ch.y * 50.0, 3.0 + cy)) - 0.5) * 1.1 - (vnoise(vec2(x * 4.6, cy * 7.0)) - 0.5) * 0.24);
+        let tcut = step(0.60, ch.y) * smoothstep(0.3, -0.3, select(x + half, half - x, ch.x > 0.5) - half * (0.7 + 1.6 * fract(ch.y * 17.0)));
+        let lk = floor(lx + 0.5); let lo_ = (hash1(vec2(lk, seed * 17.0)) - 0.5) * 0.7;
+        let lq = abs((lx - lk) * lw - lo_ - (vnoise(vec2(y * 0.33, lk * 5.0 + seed * 9.0)) - 0.5) * 0.8 - (vnoise(vec2(y * 2.6, lk * 3.0 + 1.0)) - 0.5) * 0.15);
+        let lcut = smoothstep(0.60, 0.66, vnoise(vec2(y * 0.05 + lk * 7.3, seed * 13.0 + 4.0)));
+        let ck = max(tcut * smoothstep(wide_ + fy, wide_ * 0.6, tq), lcut * smoothstep(wide_ + fx, wide_ * 0.6, lq));
+        c *= 1.0 - select(0.55, 0.44, big) * ck * near; if big { rough_ = mix(rough_, 0.62, ck * near); }
         // 맨홀 뚜껑
         let mq = vec2(x - (hash1(vec2(floor(y / 23.0), seed)) - 0.5) * half * 0.9, (fract(y / 23.0) - 0.5) * 23.0); let mr = length(mq);
         if mr < 0.42 && hash1(vec2(floor(y / 23.0), seed + 3.0)) > 0.35 {
@@ -154,7 +161,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let ln = band(lx + 0.5, 0.5 - 0.075 / lw, 0.5 + 0.075 / lw, wlx) * step(0.5, lx) * step(lx, lanes - 0.5) * min(mid, 1.0);
             white = max(white, ln * dash);
             if bus { // 중앙 버스전용차로
-                blue = stripe(abs(x), lw - 0.075, lw + 0.075, fx); white *= 1.0 - stripe(abs(x), lw - 0.3, lw + 0.3, fx);
+                let bx = select(abs(x), x + half, oneway); blue = stripe(bx, lw - 0.075, lw + 0.075, fx); white *= 1.0 - stripe(bx, lw - 0.3, lw + 0.3, fx);
             }
         }
         // 정지선, 횡단보도, 노면 화살표
