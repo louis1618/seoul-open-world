@@ -145,6 +145,13 @@ fn pave(p: vec2<f32>, size: vec2<f32>) -> Pave {
     let m = fract(q) * size; let c = size - m; let near = 1.0 - smoothstep(0.004, 0.014, max(e.x, e.y)); let edge = (smoothstep(vec2(0.022), vec2(0.008), c) - smoothstep(vec2(0.022), vec2(0.008), m)) * near * select(0.0, 0.30, fx(1u));
     o.n = (h - 0.5) * 0.030 * (1.0 - far) + bump(9, p * 1.7).xy * 0.55 * (1.0 - far) + vec2(edge.x, -edge.y); o.rough = 0.72 + 0.12 * h.x; return o;
 }
+// 공원과 광장의 포장: 자리마다 잿빛 블록, 물 빠지는 콘크리트, 붉은 벽돌 블록. 산책로 노면(road.wesl)도 같은 것을 써서 둘레와 이어진다
+fn park_slab(gp: vec2<f32>) -> Pave {
+    let kind_ = vnoise(gp / 150.0 + 3.0); var o = pave(gp, vec2(0.6, 0.3)); o.c *= vec3(0.86, 0.85, 0.82);
+    if kind_ > 0.66 { o = pave(gp, vec2(0.22, 0.11)); o.c *= vec3(0.92, 0.72, 0.61) * 0.84; }
+    else if kind_ < 0.34 { let pc = tex(5, gp * 0.35); let fine_ = vnoise(gp * 55.0) * (1.0 - smoothstep(0.01, 0.05, fwidth(gp.x) + fwidth(gp.y))); let cut_ = min(abs(fract(gp.x / 1.8) - 0.5), abs(fract(gp.y / 1.8) - 0.5)); let seam_ = (1.0 - smoothstep(0.004, 0.008 + fwidth(gp.x) + fwidth(gp.y), cut_)) * (1.0 - smoothstep(0.05, 0.25, fwidth(gp.x) + fwidth(gp.y))); o.c = vec3(0.172, 0.167, 0.157) * mix(vec3(1.0), pc, 0.28) * (0.92 + 0.20 * fine_) * (0.90 + 0.18 * fbm(gp * 0.11)) * (1.0 - 0.38 * seam_) * (0.95 + 0.10 * hash1(floor(gp / 1.8 + 0.5))); o.n = bump(5, gp * 0.35).xy * 0.5; o.rough = 0.94; }
+    return o;
+}
 // 스캔한 때: R 흘러내린 때(v 0이 위) G 가는 물줄기 B 긁힘과 얼룩
 fn stains(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> { return textureSampleGrad(gcol, gsam, uv, 16, dx, dy).rgb; }
 struct Surf { base: vec3<f32>, rough: f32, metal: f32, refl: f32, glow: vec3<f32>, n: vec3<f32>, occ: f32, h: f32 };

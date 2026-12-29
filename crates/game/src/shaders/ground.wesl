@@ -93,10 +93,18 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         if ext.w < 0.5 && dist < 420.0 {
             // (사람이 낸 길과 잔디밭의 경계는 반듯하므로 여기서는 자리를 거의 흔들지 않는다)
             let q3 = (gp - ext.xy) / ext.z - 0.5 + jit * 0.10; let i3 = floor(q3); let bx = spline(q3.x - i3.x); let by = spline(q3.y - i3.y);
-            for (var n = 0; n < 16; n++) {
+            var wide = false; @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { wide = dist < 180.0; }
+            if wide { // 가까이는 둘레 36칸을 넓게 섞어, 비스듬한 산책로 가장자리가 물결치지 않게 한다 (그래픽 '낮음'에서는 16칸)
+                let fr = q3 - i3; var gx: array<f32, 6>; var gy: array<f32, 6>;
+                for (var n = 0; n < 6; n++) { let d = vec2(f32(n) - 2.0) - fr; let g = exp(-d * d * 0.60); gx[n] = g.x; gy[n] = g.y; }
+                for (var n = 0; n < 36; n++) {
+                    let o = vec2(n % 6, n / 6); let id = cls(vec2<i32>(i3) + o - 2, size); let wt = gx[o.x] * gy[o.y] * select(1.0, 0.004, id == 20u);
+                    for (var k = 0; k < 4; k++) { if ids[k] == id || ids[k] == 99u { ids[k] = id; ws[k] += wt; break; } }
+                }
+            } else { for (var n = 0; n < 16; n++) {
                 let o = vec2(n & 3, n >> 2u); let id = cls(vec2<i32>(i3) + o - 1, size); let wt = bx[o.x] * by[o.y] * select(1.0, 0.004, id == 20u);
                 for (var k = 0; k < 4; k++) { if ids[k] == id || ids[k] == 99u { ids[k] = id; ws[k] += wt; break; } }
-            }
+            } }
             var a1 = 0; for (var k = 1; k < 4; k++) { if ws[k] > ws[a1] { a1 = k; } } var a2 = select(0, 1, a1 == 0); for (var k = 0; k < 4; k++) { if k != a1 && ws[k] > ws[a2] { a2 = k; } }
             let l1 = lay(ids[a1], w.season); let l2 = lay(select(ids[a2], ids[a1], ids[a2] == 99u), w.season); let gap = clamp((ws[a1] - ws[a2]) / max(ws[a1] + ws[a2], 1e-4) + select((vnoise(gp * 0.9) - 0.5) * 0.45, 0.0, l1.slab + l2.slab > 0.5), 0.0, 1.0);
             let e = max(0.05, fwidth(q3.x) + fwidth(q3.y)); let m = 0.5 + 0.5 * clamp(gap / mix(e, max(e, 0.5), step(1.2, l1.green + l2.green)), 0.0, 1.0);
@@ -117,11 +125,9 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         if ext.w > 0.5 && green < 0.5 { c *= 0.75 + 0.5 * vnoise(gp / 23.0); }
     }
     // 바닥 포장: 광화문광장은 밝은 화강석 판, 다른 공원과 광장은 자리마다 잿빛 블록, 물 빠지는 콘크리트, 붉은 벽돌 블록
-    slab = smoothstep(0.42, 0.58, slab); let plaza = 1.0 - smoothstep(620.0, 760.0, length(gp - vec2(4627.0, -5300.0))); let kind_ = vnoise(gp / 150.0 + 3.0); var flag = pave(gp, vec2(0.6, 0.3));
+    slab = smoothstep(0.42, 0.58, slab); let plaza = 1.0 - smoothstep(620.0, 760.0, length(gp - vec2(4627.0, -5300.0))); var flag = pave(gp, vec2(0.6, 0.3));
     if slab > 0.0 && plaza < 0.99 {
-        var o = flag; o.c *= vec3(0.86, 0.85, 0.82);
-        if kind_ > 0.66 { o = pave(gp, vec2(0.22, 0.11)); o.c *= vec3(0.92, 0.72, 0.61) * 0.84; }
-        else if kind_ < 0.34 { let pc = tex(5, gp * 0.35); let fine_ = vnoise(gp * 55.0) * (1.0 - smoothstep(0.01, 0.05, fwidth(gp.x) + fwidth(gp.y))); let cut_ = min(abs(fract(gp.x / 1.8) - 0.5), abs(fract(gp.y / 1.8) - 0.5)); let seam_ = (1.0 - smoothstep(0.004, 0.008 + fwidth(gp.x) + fwidth(gp.y), cut_)) * (1.0 - smoothstep(0.05, 0.25, fwidth(gp.x) + fwidth(gp.y))); o.c = vec3(0.172, 0.167, 0.157) * mix(vec3(1.0), pc, 0.28) * (0.92 + 0.20 * fine_) * (0.90 + 0.18 * fbm(gp * 0.11)) * (1.0 - 0.38 * seam_) * (0.95 + 0.10 * hash1(floor(gp / 1.8 + 0.5))); o.n = bump(5, gp * 0.35).xy * 0.5; o.rough = 0.94; }
+        var o = park_slab(gp);
         o.c = mix(o.c, flag.c, plaza); flag.c = o.c; flag.n = o.n; flag.rough = o.rough;
     }
     let dx = dpdx(gp) * scale; let dy = dpdy(gp) * scale;

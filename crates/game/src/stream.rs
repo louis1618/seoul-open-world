@@ -538,7 +538,7 @@ fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
         b.inst = p.inst;
         b.cars = p.cars;
         b.wild = p.wild;
-        b.cover = Some(footing(&t.cover));
+        b.cover = Some(footing(&rimmed(w, &t)));
         b.slab = Some(Arc::new(seoul_world::bounce::slab(w, &t)));
     }
     if lod == 0 {
@@ -645,7 +645,7 @@ fn stream(
         let ground = match b.cover {
             Some(c) => MeshMaterial3d(grounds.add(Mat {
                 base: StandardMaterial { perceptual_roughness: 0.9, ..default() },
-                extension: Ground { cover: images.add(cover_image(c, 256, 256)), ..Ground::new(&shared, Vec4::new(pos.x as f32, pos.z as f32, 2.0, 0.0)) },
+                extension: Ground { cover: images.add(cover_image(c, 256 + 2 * RIM as u32, 256 + 2 * RIM as u32)), ..Ground::new(&shared, Vec4::new(pos.x as f32 - 2.0 * RIM as f32, pos.z as f32 - 2.0 * RIM as f32, 2.0, 0.0)) },
             })),
             None => mats.ground.clone(),
         };
@@ -928,9 +928,20 @@ fn far_ground(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, mut meshes
     }
 }
 
+/// 땅바닥 그림은 옆 타일의 칸까지 네 칸씩 더 읽는다. 자기 칸만 보면 타일 경계에서 길과 잔디의 가장자리가 어긋난다
+const RIM: usize = 4;
+fn rimmed(w: &World, t: &seoul_world::TileData) -> Vec<u8> {
+    let (n, m) = (256usize, 256 + 2 * RIM);
+    let near: Vec<Option<Vec<u8>>> = (0..9).map(|k| if k == 4 { Some(t.cover.clone()) } else { w.cover_raw(t.tx + k % 3 - 1, t.tz + k / 3 - 1) }).collect();
+    (0..m * m).map(|k| {
+        let (i, j) = (k % m + n - RIM, k / m + n - RIM);
+        let own = |v: usize| (v.clamp(n, 2 * n - 1)) - n;
+        near[j / n * 3 + i / n].as_ref().map_or_else(|| t.cover[own(j) * n + own(i)], |c| c[j % n * n + i % n])
+    }).collect()
+}
 /// 건물 발치 두 칸은 바로 앞의 바닥을 이어받는다. 벽 아래로 다른 바닥이 새어 보이지 않는다.
 fn footing(c: &[u8]) -> Vec<u8> {
-    let n = 256usize;
+    let n = 256 + 2 * RIM;
     let mut out = c.to_vec();
     // 나란한 두 길 사이의 한 칸짜리 틈은 길과 같은 포장으로 잇는다. 두면 칸이 걸리는 데만 동그란 얼룩이 줄지어 남는다
     for j in 1..n - 1 {

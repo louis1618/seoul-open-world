@@ -85,6 +85,10 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let rimg = stripe(half - abs(x), -0.1, 0.10, fx); cg = mix(cg, vec3(0.17, 0.165, 0.155), rimg);
         var sg = surf(cg, rg, ground_normal(N, ng, 1.0)); sg.metal = mg; sg.glow = cg * street_glow(w, 0.0) * 1.2; return shade(vin, front, slush(sg, weather(sg, w, gp, N.y, 0.14 * smoothstep(-1.0, 1.0, x), N), w, gp, 0.5 * smoothstep(0.1, 0.8, half - abs(x))));
     }
+    if m == 9 && (fl & 128u) != 0u { // 이미 포장된 공원 바닥 위의 산책로: 둘레의 포장과 한 장으로 이어진다
+        let f = park_slab(gp); let c9 = pale(f.c, 0.55); var s9 = surf(c9, f.rough, ground_normal(N, f.n, 1.0)); s9.refl = 0.35; s9.glow = c9 * street_glow(w, 0.0) * 0.75;
+        return shade(vin, front, slush(s9, weather(s9, w, gp, N.y, 0.05, N), w, gp, (0.10 + 0.52 * smoothstep(0.34, 0.62, fbm(gp * 0.045) * 0.65 + fbm(gp * 0.23 + 9.0) * 0.35)) * smoothstep(0.98, 0.995, N.y)));
+    }
     if m == 9 || (fl & 64u) != 0u { // 걷는 길: 두 가지 색 블록을 띠로 깐다
         let e9 = half - abs(x); let f = pave(vec2(y, x), vec2(0.6, 0.3)); let edge = stripe(e9, 0.28, 0.58, fx) + band(y / 9.0, 0.0, 0.034, fy / 9.0) * step(0.58, e9); let curb = stripe(e9, -0.1, 0.16, fx);
         let c9 = mix(f.c * mix(vec3(1.0), vec3(0.50, 0.50, 0.51), clamp(edge, 0.0, 1.0)), vec3(0.40, 0.392, 0.375) * (0.8 + 0.3 * fbm(gp * 0.7)), curb);
@@ -173,7 +177,10 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let near_stop = select(0.0, 1.0, (sigB && sb < 45.0 && (oneway || x > 0.0)) || (sigA && !oneway && sa < 45.0 && x < 0.0));
         if lanes >= 2.0 {
             let mid = step(0.6, abs(x)) + f32(oneway);
-            let dash = mix(band(y / select(8.0, 20.0, m <= 1), 0.0, select(0.40, 0.45, m <= 1), fy / 8.0), 1.0, near_stop);
+            // 구간 끝에서 잘려 2 m가 안 남는 토막은 그리지 않는다
+            let per = select(8.0, 20.0, m <= 1); let run = per * select(0.40, 0.45, m <= 1); let into = fract(y / per) * per;
+            let seen = min(sa - into + run, sa + sb - select(0.4, 9.0, sigB)) - max(sa - into, select(0.4, select(9.0, 6.2, oneway), sigA));
+            let dash = mix(band(y / per, 0.0, select(0.40, 0.45, m <= 1), fy / 8.0) * step(2.0, seen), 1.0, near_stop);
             let ln = band(lx + 0.5, 0.5 - 0.075 / lw, 0.5 + 0.075 / lw, wlx) * step(0.5, lx) * step(lx, lanes - 0.5) * min(mid, 1.0);
             white = max(white, ln * dash);
             if bus { // 중앙 버스전용차로

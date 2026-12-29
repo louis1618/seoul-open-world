@@ -1,5 +1,5 @@
 """서울 곳곳에서 바로 알아볼 건물 묶음. 자리와 윤곽은 지도, 치수는 알려진 값과 짐작 (사진과 대조하지 못함). 19_landmarks.py가 같은 이름 공간에서 읽는다"""
-col("disc", .56, .60, .62, 0, 60); col("holew", .58, .575, .555, 0, 61); col("terra", .265, .098, .058, 1, 62); col("terrap", .265, .098, .058, .3, 42); col("clay", .400, .150, .085, .35, 42); col("bronzeg", .060, .042, .026, 0, 5); col("blacks", .030, .030, .032, .45); col("gtg", .070, .165, .175, 0, 12); col("whitep", .60, .59, .565, .30, 3); col("tileb", .040, .200, .240, .5)
+col("disc", .56, .60, .62, 0, 60); col("holew", .58, .575, .555, 0, 61); col("terra", .235, .112, .076, 1, 62); col("terrap", .235, .112, .076, .3, 42); col("clay", .400, .150, .085, .35, 42); col("bronzeg", .060, .042, .026, 0, 5); col("blacks", .030, .030, .032, .45); col("gtg", .070, .165, .175, 0, 12); col("whitep", .60, .59, .565, .30, 3); col("tileb", .040, .200, .240, .5)
 col("beige2", .470, .415, .345, 0, 17); col("domew", .60, .62, .60, .10, 4); col("memb", .66, .66, .64, .15, 3); col("bluesign", .020, .110, .380, .55, 15); col("stnglass", .055, .085, .095, 0, 5); col("whst", .70, .71, .72, .5); col("crim", .45, .035, .040, .55, 15); col("bandg", .050, .110, .160, 0, 10)
 def pick(x, z, area, table="building", r=60.):
     """그 자리에 가장 가까운, 넓이가 맞는 윤곽"""
@@ -188,7 +188,7 @@ def fullgospel():
         t = 2*np.pi*i/32; u = np.array([np.cos(t), np.sin(t)]); f = Frame(u*R, (-u[1], u[0])); loft(p, [(k, np.array(f.ring([(-w, -1.9), (w, -1.9), (w, e), (-w, e)]))) for k, w, e in ((.9, .42, .1), (9.0, .42, .1), (13.5, .60, .5), (16.6, 1.15, 1.1), (H, 2.35, 1.6))], c["whitep"], smooth=30)
         for y0 in (6.2, 11.6): box(d, Frame(u*(R-2.15), (-u[1], u[0])), 0, 0, y0, y0+.7, 2.8, .1, c["whitep"], c["whitep"], c["whitep"])
     u = np.array([.25, .97]); u /= np.hypot(*u); box(p, Frame(u*(R+3), (-u[1], u[0])), 0, 0, 4.6, 5.6, 9, 4.2, c["whitep"], c["whitep"], c["lamp"]); [box(p, Frame(u*(R+6.6), (-u[1], u[0])), x, 0, -2, 4.6, .3, .3, c["whitep"]) for x in (-8, -2.7, 2.7, 8)]; q = u*(R+7.4); letters(p, "여의도순복음교회", (q[0], 6.4, q[1]), [u[1], -u[0]], 1.2, .2, c["letterk"])
-    return dict(at=O, parts={"": p, "_d": d}, id=0, blocks=[([tuple(O+(R+.5)*np.array([np.cos(t), np.sin(t)])) for t in np.arange(24)*np.pi/12], -3, H+3), ([tuple(O+R*.6*np.array([np.cos(t), np.sin(t)])) for t in np.arange(16)*np.pi/8], H, H+9)], gone=[], clear=[tuple(O)])
+    return dict(at=O, parts={"": p, "_d": d}, id=0, blocks=[([tuple(O+(R+.5)*np.array([np.cos(t), np.sin(t)])) for t in np.arange(24)*np.pi/12], -3, H+3), ([tuple(O+R*.6*np.array([np.cos(t), np.sin(t)])) for t in np.arange(16)*np.pi/8], H, H+9)], gone=[], clear=[tuple(O)], annex=[(-143.9, -605.2, 16.0), (-111.7, -546.4, 34.0), (-91.4, -562.6, 14.0), (-32.9, -561.4, 48.0)])
 
 @make
 def peacehall():

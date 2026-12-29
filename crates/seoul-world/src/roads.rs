@@ -436,7 +436,7 @@ pub fn build(w: &World, t: &TileData, lod: u8) -> RoadMesh {
         if rb.len() < 2 {
             continue;
         }
-        surface(w, o, e, rb, &mut r.road, lod, extra, &meld, &tops, i);
+        surface(w, t, o, e, rb, &mut r.road, lod, extra, &meld, &tops, i);
         if lod < 2 {
             structure(w, o, e, rb, t, &ribs, i, lanes.get_or_insert_with(|| crate::props::Lanes::new(w, t)), &mut r.road, lod, &meld, &fences[i]);
         } else if rb.iter().any(|r| r.vf & PIT != 0) {
@@ -452,9 +452,11 @@ pub fn build(w: &World, t: &TileData, lod: u8) -> RoadMesh {
         planks(t, &ribs, &mut r.road);
     }
     if lod == 0 {
-        for p in &t.points {
-            if p.t == 3 {
-                crossing(w, o, p, &mut r.road);
+        if t.points.iter().any(|p| p.t == 3) {
+            let k = |i: u32| (r.road.col[i as usize][0] * 16.0).round() as u8;
+            let tris: Vec<[V3; 3]> = r.road.idx.chunks_exact(3).filter(|q| k(q[0]) <= 7 && r.road.nor[q[0] as usize][1] > 0.7).map(|q| [0, 1, 2].map(|j| r.road.pos[q[j] as usize])).collect();
+            for p in t.points.iter().filter(|p| p.t == 3) {
+                crossing(w, o, p, &tris, &mut r.road);
             }
         }
         let mut s = MeshBuf::default();
@@ -557,11 +559,26 @@ const PAVED: [&str; 12] = ["종로12길", "종로10길", "명동길", "명동8�
 fn top(e: &Edge, i: usize) -> f32 {
     (10 - e.k.min(10)) as f32 * 0.004 - if e.link() { 0.002 } else { 0.0 } + e.lane_count().min(7) as f32 * 0.0002 + (i % 4) as f32 * 0.0001
 }
+/// 산책로의 땅 위 구간 양옆이 거의 다 포장된 바닥인가
+fn paved(t: &TileData, rb: &[Rib]) -> bool {
+    let (mut n, mut hit) = (0, 0);
+    for r in rb.iter().filter(|r| r.vf & 3 == 0) {
+        for d in [-1.0f32, 1.0] {
+            let q = add(r.p, mul(r.n, d * (r.half + 0.3)));
+            let c = t.cover_at(q[0], q[1]);
+            n += 1;
+            hit += (c & 160 == 0 && matches!(c & 31, 6 | 9 | 12)) as u32;
+        }
+    }
+    n > 0 && hit * 10 > n * 6
+}
 #[allow(clippy::too_many_arguments)]
-fn surface(w: &World, o: V2, e: &Edge, rb: &[Rib], m: &mut MeshBuf, lod: u8, extra: f32, meld: &Meld, tops: &[f32], me: usize) {
+fn surface(w: &World, t: &TileData, o: V2, e: &Edge, rb: &[Rib], m: &mut MeshBuf, lod: u8, extra: f32, meld: &Meld, tops: &[f32], me: usize) {
     let total = rb.last().unwrap().s;
     let most = rb.iter().fold(0.0f32, |m, r| m.max(r.half));
     let flags = (e.flags & 3) | (e.signal(0) as u8) << 2 | (e.signal(1) as u8) << 3 | (e.bridge() as u8) << 4 | (e.busway() as u8) << 5 | (e.k >= 3 && PAVED.contains(&w.name(e.name))) as u8 * 64;
+    // 공원 바닥이 이미 포장된 곳의 산책로는 경계석을 두르지 않고 둘레의 포장과 이어 그린다
+    let flags = flags | if e.k == 9 && e.lane_count() != 14 && lod == 0 && paved(t, rb) { 128 } else { 0 };
     let col = |half: f32| mat(e.k, e.lane_count(), half, flags);
     // 큰길 노면이 작은 길 위에 오도록 아주 조금씩 높이를 달리한다
     let pr = extra + tops[me];
@@ -1435,20 +1452,45 @@ fn tunnel(m: &mut MeshBuf, a: Rib, b: Rib, half: f32, i: usize) {
     }
 }
 
-fn crossing(w: &World, o: V2, p: &Point, m: &mut MeshBuf) {
+/// 횡단보도 그림. 겹친 길과 기울어진 교차로에서도 묻히지 않게, 이미 그려진 노면(tris)에 맞춰 잘게 나눠 붙인다
+fn crossing(w: &World, o: V2, p: &Point, tris: &[[V3; 3]], m: &mut MeshBuf) {
     let d = [p.ang.cos(), p.ang.sin()];
     let n = right(d);
     let half = p.par as f32 * 0.5;
     let c = [p.x, p.z];
-    let k = (half / 2.0).ceil().max(1.0) as i32;
+    let r = half.hypot(2.2) + 0.1;
+    let near: Vec<&[V3; 3]> = tris.iter().filter(|t| [0usize, 2].iter().zip(c).all(|(k, v)| t.iter().map(|q| q[*k]).fold(f32::MAX, f32::min) < v + r && t.iter().map(|q| q[*k]).fold(f32::MIN, f32::max) > v - r)).collect();
+    let height = |v: V2| {
+        let g = w.height(o[0] + v[0], o[1] + v[1]) + ROAD_LIFT;
+        let side = |a: V3, b: V3| (b[0] - a[0]) * (v[1] - a[2]) - (b[2] - a[2]) * (v[0] - a[0]);
+        near.iter().filter_map(|t| {
+            let (x, y, z) = (side(t[1], t[2]), side(t[2], t[0]), side(t[0], t[1]));
+            let a = x + y + z;
+            (a.abs() > 1e-6 && x * a >= -1e-4 && y * a >= -1e-4 && z * a >= -1e-4).then(|| (t[0][1] * x + t[1][1] * y + t[2][1] * z) / a)
+        }).filter(|y| (y - g).abs() < 0.9).fold(f32::MIN, f32::max)
+    };
+    let (a, b) = ((half / 0.35).ceil().max(1.0) as i32 * 2, 7);
+    let at = |i: i32, k: i32| [(i as f32 / a as f32 * 2.0 - 1.0) * half, 2.2 - 4.4 * k as f32 / b as f32];
+    let mut y: Vec<f32> = (0..(a + 1) * (b + 1)).map(|q| { let v = at(q % (a + 1), q / (a + 1)); height(add(c, add(mul(n, v[0]), mul(d, v[1])))) }).collect();
+    // 노면이 없는 가장자리는 이웃한 자리의 높이를 잇는다
+    for _ in 0..3 {
+        let old = y.clone();
+        for q in 0..y.len() as i32 {
+            if old[q as usize] > f32::MIN { continue }
+            let (i, k) = (q % (a + 1), q / (a + 1));
+            y[q as usize] = [(-1, 0), (1, 0), (0, -1), (0, 1)].iter().filter(|v| (0..=a).contains(&(i + v.0)) && (0..=b).contains(&(k + v.1))).map(|v| old[((k + v.1) * (a + 1) + i + v.0) as usize]).fold(f32::MIN, f32::max);
+        }
+    }
     let col = mat(M_CROSS, 0, half, 0);
-    for i in 0..k * 2 {
-        let (a, b) = ((i - k) as f32 / k as f32 * half, (i + 1 - k) as f32 / k as f32 * half);
-        let q = |s: f32, l: f32| {
-            let v = add(c, add(mul(n, s), mul(d, l)));
-            [v[0], w.height(o[0] + v[0], o[1] + v[1]) + ROAD_LIFT + 0.055, v[1]]
-        };
-        quad1(m, [q(a, 2.2), q(a, -2.2), q(b, -2.2), q(b, 2.2)], [[a, 2.2], [a, -2.2], [b, -2.2], [b, 2.2]], col);
+    for k in 0..b {
+        for i in 0..a {
+            let q = [(i, k), (i, k + 1), (i + 1, k + 1), (i + 1, k)];
+            let l = q.map(|v| at(v.0, v.1));
+            let h = q.map(|v| y[(v.1 * (a + 1) + v.0) as usize]);
+            if h.iter().any(|v| *v == f32::MIN) { continue }
+            let p = std::array::from_fn(|j| { let v = add(c, add(mul(n, l[j][0]), mul(d, l[j][1]))); [v[0], h[j] + 0.02, v[1]] });
+            quad1(m, p, l, col);
+        }
     }
 }
 

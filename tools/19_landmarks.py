@@ -803,6 +803,7 @@ if __name__ == "__main__":
         e = dict(part=n, x=round(float(r["at"][0]), 2), z=round(float(r["at"][1]), 2), id=r["id"], blocks=[[[[round(float(a), 2), round(float(b), 2)] for a, b in q], y0, y1] for q, y0, y1 in r["blocks"]])
         if r.get("y") is not None: e["y"] = r["y"]
         if r.get("clear"): e["clear"] = [[round(float(a), 2), round(float(b), 2)] for a, b in r["clear"]]
+        if r.get("annex"): e["annex"] = [[round(float(v), 2) for v in q] for q in r["annex"]]
         if r.get("valley"): e["valley"] = r["valley"]
         W.append(e); gone += r["gone"]
     h = json.dumps(head).encode(); h += b" "*((-4-len(h)) % 4); open(OUT+"models/monuments.bin", "wb").write(struct.pack("<I", len(h))+h+blob); json.dump(W, open(OUT+"world/monuments.json", "w"), separators=(",", ":")); print(len(blob)//1024, "KB", len(W), "곳, 지울 건물", gone)

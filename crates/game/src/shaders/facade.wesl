@@ -295,8 +295,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         return shade(vin, front, weather(s, w, gp, N.y, 0.35, N));
     }
     if part == 4 && !special { // 옥탑과 기계실: 건물마다 칠이 다르고 빗물 자국이 흐른다. 한쪽에 철문, 다른 쪽에 환기창
-        let pk = fract(seed * 53.7); var c = pick(vec3(0.47, 0.455, 0.42), vec3(0.335, 0.33, 0.315), vec3(0.42, 0.365, 0.285), vec3(0.40, 0.415, 0.40), pk); var rgh = 0.86; let du = dpdx(vec2(u, v)); let dv = dpdy(vec2(u, v));
-        if pk > 0.80 { let q = vec2(u, -v) * 0.55; c = vec3(0.30, 0.145, 0.10) * texg(6, q, du * vec2(1.0, -1.0) * 0.55, dv * vec2(1.0, -1.0) * 0.55) * 1.15; } else { c *= mix(vec3(1.0), texg(5, vec2(u, -v) * 0.35, du * vec2(1.0, -1.0) * 0.35, dv * vec2(1.0, -1.0) * 0.35), 0.6); }
+        let pk = fract(seed * 53.7) * select(0.79, 1.0, kind <= 2); var c = pick(vec3(0.47, 0.455, 0.42), vec3(0.335, 0.33, 0.315), vec3(0.42, 0.365, 0.285), vec3(0.40, 0.415, 0.40), pk); var rgh = 0.86; let du = dpdx(vec2(u, v)); let dv = dpdy(vec2(u, v));
+        if pk > 0.80 { let q = vec2(u, -v) * 0.55; let bt = texg(6, q, du * vec2(1.0, -1.0) * 0.55, dv * vec2(1.0, -1.0) * 0.55); c = vec3(0.265, 0.155, 0.115) * mix(bt, vec3(dot(bt, vec3(0.3333))), 0.45) * 1.15; } else { c *= mix(vec3(1.0), texg(5, vec2(u, -v) * 0.35, du * vec2(1.0, -1.0) * 0.35, dv * vec2(1.0, -1.0) * 0.35), 0.6); }
         let run = smoothstep(0.42, 0.78, fbm(vec2(u * 2.3 + seed * 40.0, v * 0.16))) * smoothstep(-0.6, 2.4, v); c *= grime * (1.0 - 0.42 * run) * (1.0 - 0.30 * smoothstep(0.45, 0.0, v)); var m = 0.0; var g = 0.0;
         let a = seed * 78.5; let face = dot(N.xz, vec2(cos(a), sin(a))); if vert && L < 4.6 {
             if face > 0.71 { let f = stripe(abs(u - 0.2), -1.0, 0.50, fu) * step(v, 2.06); let d = stripe(abs(u - 0.2), -1.0, 0.44, fu) * step(v, 2.0); c = mix(c, vec3(0.16), f * 0.8); c = mix(c, pick(vec3(0.33, 0.34, 0.34), vec3(0.17, 0.24, 0.30), vec3(0.26, 0.17, 0.12), vec3(0.45, 0.45, 0.43), s2) * (0.8 + 0.3 * vnoise(vec2(u, v) * 3.0)), d); rgh = mix(rgh, 0.45, d); m = 0.3 * d; }

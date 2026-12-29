@@ -141,6 +141,9 @@ pub struct Monument {
     /// 이 점을 덮은 지도의 건물은 모형이 대신한다
     #[serde(default)]
     pub clear: Vec<V2>,
+    /// 이 점을 덮은 지도의 건물은 모형에 딸린 낮은 별관이다: [x, z, 높이]
+    #[serde(default)]
+    pub annex: Vec<[f32; 3]>,
     /// 땅을 파서 낸 길 (이화여대 ECC)
     #[serde(default)]
     pub valley: Option<Valley>,
@@ -683,6 +686,17 @@ impl World {
         }
         out
     }
+    /// 지표 분류만 빨리 읽는다: 옆 타일의 가장자리 칸을 볼 때 쓴다
+    pub fn cover_raw(&self, tx: i32, tz: i32) -> Option<Vec<u8>> {
+        let m = &self.meta;
+        if !self.has_tile(tx, tz) {
+            return None;
+        }
+        let (o, l) = self.index[((tz - m.tz0) * (m.tx1 - m.tx0) + tx - m.tx0) as usize];
+        let mut c = vec![0; COVER * COVER];
+        ZlibDecoder::new(self.blob.get(o as usize..(o + l) as usize)?).read_exact(&mut c).ok()?;
+        Some(c)
+    }
     pub fn tile(&self, tx: i32, tz: i32) -> Option<TileData> {
         let m = &self.meta;
         if !self.has_tile(tx, tz) {
@@ -713,6 +727,12 @@ impl World {
         self.dress(tx, tz, &mut buildings);
         let o = [tx as f32 * TILE, tz as f32 * TILE];
         buildings.retain(|b| b.height > 0.0 && !self.replaced(o, b));
+        for q in self.monuments.iter().flat_map(|m| &m.annex) {
+            for b in buildings.iter_mut().filter(|b| crate::util::inside(&b.pts, sub([q[0], q[1]], o))) {
+                (b.kind, b.height, b.floors) = (7, q[2], (q[2] / 3.9) as u8);
+                b.style = self.looks.pick(7, b.seed);
+            }
+        }
         // 학교·병원·공원 안의 쓰임을 모르는 건물은 간판 달린 상가나 빌라가 아니다
         for i in self.campus.1.get(&(tx, tz)).into_iter().flatten() {
             let ring = &self.campus.0[*i as usize];
