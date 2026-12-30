@@ -50,7 +50,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             s.glow = c * SODIUM * mix(9.0, 60.0, 1.0 - w.night) * (0.65 + 0.35 * cos(x * 0.52)); s.occ = 0.25;
             return shade(vin, front, s);
         }
-        s.glow = c * street_glow(w, 2.0) * 0.6;
+        s.glow = c * (street_glow(w, 2.0) * 0.6 + wash(w, gp));
         return shade(vin, front, weather(s, w, gp, N.y, 0.0, N));
     }
     if m == 12 { // 보도 블록

@@ -155,7 +155,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let day_ = (w.sun.g * 0.012 + dot(w.amb, vec3(0.33)) * 0.55) * (1.0 - w.night); let t2 = select(2.3 / max(abs(ld.z), 0.2), 2.25 / ax, flank); let q2 = lp + ld * t2; let ef = max(length(fwidth(wp)) * 2.0, 0.015);
             let pane = smoothstep(1.24 - ef, 1.24 + ef, q2.y) * (1.0 - smoothstep(2.34 - ef, 2.34 + ef, q2.y)) * smoothstep(0.06, 0.06 + ef, abs(fract(q2.z / 1.34) - 0.5) * -1.34 + 0.67) * step(abs(q2.z), 5.0); let through = day_ * (vec3(0.30, 0.335, 0.33) * pane * (1.0 - dim_) + c * 0.10 + tube_ * 0.05);
             c = mix(c, vec3(0.34, 0.34, 0.33), far_ * 0.6);
-            s.base = vec3(0.010, 0.013, 0.015); s.rough = 0.05; s.refl = 0.65; s.glow = c * (vec3(1.0, 0.98, 0.92) * (9.0 + 16.0 * tube_) * w.lamps * w.night) + through * select(1.0, 0.6, abs(lp.x) < 1.15); }
+            s.base = vec3(0.010, 0.013, 0.015); s.rough = 0.05; s.refl = 0.65; s.glow = c * (vec3(1.0, 0.98, 0.92) * (3.4 + 8.0 * tube_) * w.lamps * w.night) + through * select(1.0, 0.6, abs(lp.x) < 1.15); }
         case 6: { s.base = vec3(0.036, 0.035, 0.034) * (0.85 + 0.3 * grime); s.rough = 0.72; s.occ = 0.6; }
         case 7: { s.base = vec3(0.34, 0.32, 0.29); s.rough = 0.8; s.occ = 0.6; }
         case 8: { s.base = vec3(0.75, 0.78, 0.80); s.rough = 0.12; s.refl = 0.7; s.glow = vec3(1.0, 0.95, 0.86) * select(dim(2600.0, 60.0, w.night), dim(9000.0, 520.0, w.night), low) * select(1.0, 0.0, (tag & 0x100000u) != 0u);

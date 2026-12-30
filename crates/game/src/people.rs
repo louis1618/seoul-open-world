@@ -17,7 +17,8 @@ pub mod bone {
     pub const NECK: usize = 4;
     pub const HEAD: usize = 5;
     pub const L_ARM: usize = 7;
-    pub const R_CLAV: usize = 10;
+    pub const L_CLAV: usize = 6;
+    pub const L_HAND: usize = 9;
     pub const R_ARM: usize = 11;
     pub const R_HAND: usize = 13;
     pub const L_THIGH: usize = 14;
@@ -411,14 +412,14 @@ impl Gait {
         pose
     }
 }
-/// 우산을 든 오른팔.
+/// 우산을 든 왼팔: 원본 동작이 왼손으로 든다.
 pub fn hold_umbrella(p: &People, female: bool, pose: &mut Pose, time: f32) {
     let c = p.clip(female, "umbrella");
-    pose.layer(&c.at(time / c.secs()), bone::R_CLAV..bone::R_HAND + 1, 1.0);
+    pose.layer(&c.at(time / c.secs()), bone::L_CLAV..bone::L_HAND + 1, 1.0);
 }
 /// 우산이 놓일 자리: 손에서 시작해 머리 바로 위로 기울인다. 몸 좌표계.
 pub fn umbrella_at(bones: &[Affine3A; N]) -> Transform {
-    let hand = Vec3::from(bones[bone::R_HAND].translation) + Vec3::Y * 0.05;
+    let hand = Vec3::from(bones[bone::L_HAND].translation) + Vec3::Y * 0.05;
     let head = Vec3::from(bones[bone::HEAD].translation);
     let over = Vec3::new(head.x + (hand.x - head.x) * 0.22, (head.y + 0.47).max(hand.y + 0.70), head.z - 0.06);
     let mut d = over - hand;

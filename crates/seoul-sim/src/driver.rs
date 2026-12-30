@@ -166,10 +166,13 @@ impl Driver {
             }
         }
         let here = l[near][3];
+        // 앞의 신호가 닫혀 있어 줄을 선 것인지
+        let mut queue = false;
         for q in &route.stops {
             let line = q.s - 9.8 - half - here;
+            let st = if q.left { 2 * signal_left(q.node, q.axis, time) as u8 } else { signal_state(q.node, q.axis, time) };
+            queue |= line > -2.0 && line < 80.0 && st != 2;
             if line > -2.0 && line < reach {
-                let st = if q.left { 2 * signal_left(q.node, q.axis, time) as u8 } else { signal_state(q.node, q.axis, time) };
                 if st == 0 || (st == 1 && line > v * v / (2.0 * 3.6 * slow)) {
                     stop = stop.min(line.max(0.0));
                 }
@@ -199,7 +202,7 @@ impl Driver {
         // 신호 대기가 아닌데 오래 제자리면 조금 앞의 빈 차로로 옮겨 달라고 한다
         if near > self.idle.1 + 1 || near < self.idle.1 {
             self.idle = (0.0, near);
-        } else if stop == f32::MAX || stop > 6.0 {
+        } else if !queue && (stop == f32::MAX || stop > 6.0) {
             self.idle.0 += dt;
         }
         self.rescue = None;

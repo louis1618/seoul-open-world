@@ -606,7 +606,9 @@ fn roll(time: Res<Time>, c: Res<Climate>, map: Res<Map>, col: Res<crate::stream:
                 }
                 for i in 0..l.cars {
                     let (pos, rot) = berth(l, tr, r.s, i);
-                    rail.cars.push(Pose { run: r, i, pos, rot, airy: tr.kind_at(net.car_s(&r, i)) != 2 });
+                    // 굴 어귀의 비탈에서 지붕이 땅 위로 나온 칸도 바깥 빛을 받는다
+                    let airy = tr.kind_at(net.car_s(&r, i)) != 2 || (map.0.height(pos.x as f32, pos.z as f32) as f64) < pos.y + 1.8;
+                    rail.cars.push(Pose { run: r, i, pos, rot, airy });
                 }
             }
         }
@@ -701,7 +703,7 @@ fn raise(mut commands: Commands, map: Res<Map>, eye: Res<Eye>, rail: Res<Rail>, 
         let Slot::Busy(t) = slot else { continue };
         let done = if shots.is_some() { Some(block_on(t)) } else { block_on(poll_once(t)) };
         let Some(m) = done else { continue };
-        let airy = match key { Key::Mall(_) => false, Key::Station(i) => net.stations[*i].kind != 2, Key::Way(l, t, k, _) => { let tr = &net.lines[*l as usize].tracks[*t as usize]; let n = (tr.total / 240.0).ceil(); tr.kind_at((*k as f64 + 0.5) * tr.total / n) != 2 } };
+        let airy = match key { Key::Mall(_) => false, Key::Station(i) => net.stations[*i].kind != 2, Key::Way(l, t, k, _) => { let tr = &net.lines[*l as usize].tracks[*t as usize]; let n = (tr.total / 240.0).ceil(); (0..8).filter(|i| tr.kind_at((*k as f64 + (*i as f64 + 0.5) / 8.0) * tr.total / n) != 2).count() >= 3 } };
         let col = match key { Key::Mall(_) => [200, 200, 200], Key::Station(i) => net.lines[net.stations[*i].sites[0].line].color, Key::Way(l, ..) => net.lines[*l as usize].color };
         let tag = hue(col) | (airy as u32) << 16 | (matches!(key, Key::Mall(_)) as u32) << 18;
         let o = DVec3::new(m.o[0] as f64, 0.0, m.o[1] as f64);

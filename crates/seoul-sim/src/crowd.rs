@@ -99,19 +99,51 @@ pub struct Crowd {
     seq: u32,
     rng: Option<Rng>,
     pool: Vec<(EdgeId, f32)>,
+    /// 둘레의 걸을 수 있는 길이 (사람 수를 정한다)
+    paved: f32,
     pool_age: f32,
     fresh: bool,
     ways: Vec<Way>,
+    /// 큰길에 겹친 좁은 길인지 (한 번 재면 적어 둔다)
+    buried: HashMap<EdgeId, bool>,
 }
 pub const FAR: f32 = 190.0;
 
+/// 골목처럼 걷는 좁은 진입로와 단지 안길
+fn lane(e: &NetEdge) -> bool {
+    e.k == 7 && !e.bridge && (1.5..3.6).contains(&e.half)
+}
 fn outside(e: &NetEdge) -> f32 {
     // 보도가 있는 길은 차도 밖, 골목은 길 가장자리
     match e.k {
         9 => 0.0,
-        6 => (e.half - 0.7).max(0.5),
+        6 | 7 => (e.half - 0.7).max(0.5),
+        // 좁은 가게 길은 보도가 1 m 남짓이라 가게 앞으로 바짝 걷는다
+        4 | 5 if e.half < 4.0 => e.half + 0.75,
         _ => e.half + 1.6,
     }
+}
+/// 그 자리에서 옆으로 흩어지는 폭
+fn spread(e: &NetEdge) -> f32 {
+    match e.k {
+        9 => e.half * 0.7,
+        6 | 7 => 0.3,
+        4 | 5 if e.half < 4.0 => 0.55,
+        _ => 1.3,
+    }
+}
+/// 큰길의 차도에 겹쳐 놓인 좁은 길: 사람이 걸으면 차 사이를 걷게 된다
+fn buried(net: &Net, e: &NetEdge) -> bool {
+    e.k >= 6 && [0.25f32, 0.5, 0.75].iter().filter(|u| {
+        let (p, _) = e.at(e.len * **u);
+        net.edges.values().filter(|f| f.k <= 3 && !f.tunnel).any(|f| {
+            let q = f.pts[0];
+            (q[0] - p[0]).hypot(q[2] - p[2]) < f.len + f.half && f.pts.windows(2).any(|q| {
+                let (c, _) = seoul_world::util::closest([q[0][0], q[0][2]], [q[1][0], q[1][2]], [p[0], p[2]]);
+                (c[0] - p[0]).hypot(c[1] - p[2]) < f.half - 0.5 && (q[0][1] - p[1]).abs() < 2.0
+            })
+        })
+    }).count() >= 2
 }
 /// 분리된 큰길의 중앙 쪽에는 보도가 없다.
 fn no_walk(e: &NetEdge, fwd: bool, lat: f32) -> bool {
@@ -121,6 +153,19 @@ fn place(e: &NetEdge, fwd: bool, s: f32, lat: f32) -> Vec3 {
     let (p, d) = e.along(fwd, s);
     let lat = e.shift(fwd, s, lat);
     Vec3::new(p[0] - d[1] * lat, p[1], p[2] + d[0] * lat)
+}
+
+/// 걷는 길이 끝나는 자리: 골목은 큰길 한가운데의 마디까지 이어져 있으므로, 큰길의 가장자리에서 멈춘다
+fn mouth(net: &Net, e: &NetEdge, q: usize) -> f32 {
+    let t = e.trim[q];
+    if e.k <= 5 {
+        return t;
+    }
+    let away = |f: &NetEdge, fw: bool| { let (a, b) = (f.along(fw, 0.0).0, f.along(fw, 12.0f32.min(f.len * 0.5)).0); Vec2::new(b[0] - a[0], b[2] - a[2]).normalize_or_zero() };
+    let d = away(e, q == 0);
+    let wide = net.nodes.get(&e.node[q]).into_iter().flatten().filter_map(|(id, g)| net.edges.get(id).map(|f| (f, *g))).filter(|(f, _)| f.k <= 5 && !f.tunnel)
+        .map(|(f, g)| (f.half + 0.4) / d.perp_dot(away(f, g == 0)).abs().max(0.5)).fold(0.0, f32::max);
+    t.max(wide).min(e.len * 0.42)
 }
 
 /// 둘레의 횡단보도를 찾는다.
@@ -268,20 +313,24 @@ impl Crowd {
             self.pool.clear();
             self.ways = ways(net, col, eye);
             let mut sum = 0.0;
-            let mut ids: Vec<_> = net.edges.iter().filter(|(_, e)| (3..=6).contains(&e.k) || e.k == 9 || (e.k == 2 && !e.bridge)).filter(|(_, e)| !e.tunnel && !e.link && e.len > 10.0).collect();
+            self.paved = 0.0;
+            let mut ids: Vec<_> = net.edges.iter().filter(|(_, e)| (3..=6).contains(&e.k) || lane(e) || e.k == 9 || (e.k == 2 && !e.bridge)).filter(|(_, e)| !e.tunnel && !e.link && e.len > 10.0).collect();
             ids.sort_by_key(|q| *q.0);
             for (id, e) in ids {
                 let (p, _) = e.at(e.len * 0.5);
                 let d = (Vec2::new(p[0], p[2]) - eye).length() - e.len * 0.5;
-                if d < FAR {
-                    sum += e.len * if e.bridge { 0.15 } else { [0.0, 0.0, 0.7, 1.0, 1.2, 1.0, 0.75, 0.0, 0.0, 0.8][e.k as usize] };
+                if d < FAR && !*self.buried.entry(*id).or_insert_with(|| buried(net, e)) {
+                    let l = e.len * if e.bridge { 0.15 } else { [0.0, 0.0, 0.7, 1.0, 1.2, 1.0, 0.75, 0.6, 0.0, 0.8][e.k as usize] };
+                    self.paved += l;
+                    // 골목이 촘촘한 동네에서는 먼 뒷골목보다 눈앞의 길에 사람을 더 둔다
+                    sum += l * (1.0 + 2.4 * (1.0 - d.max(0.0) / 80.0).max(0.0));
                     self.pool.push((*id, sum));
                 }
             }
         }
         let total = self.pool.last().map_or(0.0, |p| p.1);
         let fresh = std::mem::take(&mut self.fresh) || (self.list.is_empty() && total > 0.0);
-        let want = ((total / 7.5 * rush) as usize).min((self.want as f32 * rush.min(1.0)) as usize);
+        let want = ((self.paved / 7.5 * rush) as usize).min((self.want as f32 * rush.min(1.0)) as usize);
         // 자리에 있는 사람
         for (n, p) in posts.iter().enumerate() {
             let d = p.pos - sc.eye;
@@ -313,7 +362,7 @@ impl Crowd {
             let x = rng.f() * total;
             let id = self.pool[self.pool.partition_point(|p| p.1 < x).min(self.pool.len() - 1)].0;
             let Some(e) = net.edges.get(&id) else { continue };
-            let (a, b) = (e.trim[0] + 3.0, e.len - e.trim[1] - 3.0);
+            let (a, b) = (mouth(net, e, 0) + 3.0, e.len - mouth(net, e, 1) - 3.0);
             if b < a {
                 continue;
             }
@@ -325,7 +374,7 @@ impl Crowd {
                 (rng.range(a, b), rng.chance(0.5))
             };
             let side = if rng.chance(0.5) { 1.0 } else { -1.0 };
-            let lat = side * (outside(e) + rng.f() * if e.k == 9 { e.half * 0.7 } else if e.k == 6 { 0.3 } else { 1.3 });
+            let lat = side * (outside(e) + rng.f() * spread(e));
             if no_walk(e, fwd, lat) {
                 continue;
             }
@@ -337,13 +386,13 @@ impl Crowd {
                 continue;
             }
             let g = col.ground(p.x, p.z, p.y + 0.6);
-            if g.surface == Surface::Water || (e.k != 6 && e.k != 9 && g.surface == Surface::Road) || col.push_out(p.x, p.z, g.y, 1.7, 0.35).is_some() {
+            if g.surface == Surface::Water || (e.k < 6 && g.surface == Surface::Road) || col.push_out(p.x, p.z, g.y, 1.7, 0.35).is_some() {
                 continue;
             }
             p.y = g.y;
             let (_, dir) = e.along(fwd, s);
             self.seq += 1;
-            let stand = rng.chance(0.07) && e.k != 6;
+            let stand = rng.chance(0.07) && !matches!(e.k, 6 | 7);
             self.list.push(Ped { id: self.seq, look: rng.below(1 << 24), pos: p, yaw: dir[0].atan2(-dir[1]) + if stand { rng.range(-2.0, 2.0) } else { 0.0 }, v: 0.0, doing: if stand { Doing::Stand } else { Doing::Walk }, travel: rng.f() * 2.0, time: rng.f() * 10.0, pace: rng.range(1.05, 1.55), edge: id, fwd, side, lat, s, path: vec![], next: None, flee: 0.0, flee_dir: Vec2::ZERO, astray: 0.0 });
         }
         if self.list.len() > want + 8 && let Some(k) = self.list.iter().position(|c| (c.pos - sc.eye).length() > 60.0 && (c.pos - sc.eye).dot(sc.look) < 0.0) {
@@ -551,13 +600,13 @@ impl Ped {
                 if self.path.is_empty() && let Some((ne, nf, side, lat)) = self.next.take() {
                     (self.edge, self.fwd, self.side, self.lat) = (ne, nf, side, lat);
                     let Some(q) = net.edges.get(&ne) else { return None };
-                    self.s = q.trim[!nf as usize] + 2.0;
+                    self.s = mouth(net, q, !nf as usize) + 2.0;
                     return Some(place(q, nf, self.s + 1.5, lat));
                 }
                 continue;
             }
             // 길을 따라 걷는다
-            let end = e.len - e.trim[self.fwd as usize] - 2.0;
+            let end = e.len - mouth(net, e, self.fwd as usize) - 2.0;
             // 실제 위치를 길에 비춰 본다
             let (p, d) = e.along(self.fwd, self.s);
             let ds = (self.pos.x - p[0]) * d[0] + (self.pos.z - p[2]) * d[1];
@@ -611,7 +660,7 @@ impl Ped {
         let mut best: Vec<(f32, (EdgeId, bool, f32, f32), Vec<(Vec3, Option<Gate>)>)> = vec![];
         for (id, q) in inc {
             let Some(f) = net.edges.get(id) else { continue };
-            if !((2..=6).contains(&f.k) || f.k == 9) || f.tunnel || f.link || f.len < f.trim[0] + f.trim[1] + 5.0 {
+            if !((2..=6).contains(&f.k) || lane(f) || f.k == 9) || f.tunnel || f.link || f.len < f.trim[0] + f.trim[1] + 5.0 || buried(net, f) {
                 continue;
             }
             let fw = *q == 0;
@@ -619,8 +668,8 @@ impl Ped {
                 if *id == self.edge && (fw != self.fwd) && side == -self.side {
                     continue; // 온 길을 그대로 되돌아가지는 않는다
                 }
-                let lat = side * (outside(f) + rng.f() * if f.k == 9 { f.half * 0.6 } else if f.k == 6 { 0.3 } else { 1.2 });
-                let p = place(f, fw, f.trim[!fw as usize] + 2.0, lat);
+                let lat = side * (outside(f) + rng.f() * spread(f) * 0.9);
+                let p = place(f, fw, mouth(net, f, !fw as usize) + 2.0, lat);
                 if no_walk(f, fw, lat) || (f.k <= 5 && col.cover(p.x, p.z) & 32 != 0) {
                     continue;
                 }
@@ -634,8 +683,8 @@ impl Ped {
                 if let Some((g, gq, ..)) = crossed.first() {
                     // 횡단보도 가운데로 가서 건넌다
                     let gf = *gq == 0;
-                    let along = if g.k <= 5 { g.trim[*gq as usize] + 3.9 } else { g.trim[*gq as usize] + 1.0 };
-                    let off = g.half + if g.k == 6 { 0.4 } else { 1.0 };
+                    let along = if g.k <= 5 { g.trim[*gq as usize] + 3.9 } else { mouth(net, g, *gq as usize) + 1.0 };
+                    let off = g.half + if g.k == 6 || g.k == 7 { 0.4 } else { 1.0 };
                     let (a, b) = (place(g, gf, along.min(g.len * 0.6), off), place(g, gf, along.min(g.len * 0.6), -off));
                     let (near, far) = if (flat(a) - me).length() < (flat(b) - me).length() { (a, b) } else { (b, a) };
                     let sig = g.sig[*gq as usize];
@@ -664,7 +713,7 @@ impl Ped {
         self.fwd = !self.fwd;
         self.side = -self.side;
         self.lat = -self.lat;
-        self.s = e.trim[!self.fwd as usize] + 2.5;
+        self.s = mouth(net, e, !self.fwd as usize) + 2.5;
     }
     /// 앞으로 지날 자리
     pub fn path(&self) -> Option<Vec3> {

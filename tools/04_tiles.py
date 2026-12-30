@@ -73,7 +73,7 @@ for c_ in greenway.lines(gg_, np.array([shapely.linestrings(np.column_stack([e["
     E.append(dict(k=9, a=i_, b=i_+1, x=c_[:, 0].astype("f4"), z=c_[:, 1].astype("f4"), y=np.full(len(c_), np.nan, "f4"), ow=0, nl=0, link=False, nm="경의선숲길", sub="greenway", idx=np.zeros(len(c_), int), n=14, w=6.0, wv=np.full(len(c_), 6.0, "f4"), tun=f_, br=f_.copy(), **{a: f_.copy() for a in PIT}))
 # 잠수교: 반포대교 아래층. 19_landmarks.banpo()의 아랫갑판 높이와 폭에 맞춘다
 for e in E:
-    if e["nm"] == "잠수교" and e["k"] == 9 and e["br"].any() and len(e["x"]) > 20:
+    if e["nm"] == "잠수교" and e["k"] == 9 and e["br"].any():
         s_ = (e["x"]-6356.9)*.3576+(e["z"]-1189.6)*.9339; e["y"] = (5.03+4.2*np.exp(-((s_+20)/62)**4)).astype("f4"); e["w"] = 18.4; e["wv"] = np.full(len(e["x"]), 18.4, "f4")
 assert all(len(e[a]) == len(e["x"]) for e in E for a in ("z", "y", "wv", "tun", "br")+PIT)
 log("숲길", sum(e["sub"] == "greenway" for e in E)); nodes = np.array(nodes)

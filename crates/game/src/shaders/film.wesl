@@ -7,7 +7,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let at = vec2<i32>(vin.position.xy); let z = textureLoad(depth_prepass_texture, at, 0); let e = textureLoad(normal_prepass_texture, at, 0); let N = normalize(e.xyz * 2.0 - 1.0);
         if z <= 0.0 || e.a < 0.5 || N.y < 0.9 { return o; }
         let q = view.world_from_clip * vec4(((vin.position.xy - view.viewport.xy) / view.viewport.zw * 2.0 - 1.0) * vec2(1.0, -1.0), z, 1.0); let p = q.xyz / q.w; let to = view.world_position - p; let d = length(to); let V = to / d;
-        if d < ext.x || d > 320.0 || V.y < 0.004 { return o; }
+        if d < ext.x || d > 320.0 || V.y < 0.004 || p.y < -0.3 { return o; } // 깊이 그림에는 강물 대신 강바닥이 찍힌다: 물 위에 덧그리지 않는다
         let gp = p.xz + w.origin; let was = textureLoad(view_transmission_texture, at, 0).rgb; let lawn = smoothstep(1.06, 1.22, was.g / max(max(was.r, was.b), 1e-5));
         let pool = smoothstep(0.52, 0.66, fbm(gp * 0.21)); let seed = fract(w.time * 61.0) * 37.0; let j = fract(52.9829189 * fract(dot(vin.position.xy + seed, vec2(0.06711056, 0.00583715)))); let h = hash2(vin.position.xy * 0.713 + seed * 3.1);
         // 거친 아스팔트의 물막은 결마다 조금씩 기울어 불빛이 세로로 길게 번진다

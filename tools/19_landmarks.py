@@ -16,7 +16,7 @@ col("gold", .78, .49, .26, 0, 10); col("copperd", .050, .032, .028, 0, 5); col("
 col("shaft", .72, .72, .70, .62, 15); col("deckw", .56, .565, .56, .2); col("obsg", .022, .034, .040, 0, 5); col("roofg", .070, .250, .175, .2); col("plasterw", .52, .51, .48, 0, 3); col("brickd", .235, .135, .095, 0, 1); col("pavb", .290, .225, .190, 0, 17); col("orange", .62, .155, .020, .2)
 col("lotteg", .300, .345, .375, 0, 11); col("fin", .50, .52, .53, .75); col("seamg", .060, .085, .095, 0, 11); col("tradeg", .230, .300, .345, 0, 12); col("panel", .46, .47, .47, .3, 17); col("coexg", .060, .090, .100, 0, 5); col("roofm", .42, .44, .45, .5, 4); col("led", .02, .02, .02, 0, 13); col("signl", .82, .84, .85, .98, 15)
 col("alu", .520, .530, .540, 0, 9); col("aluu", .500, .505, .510, .9, 9); col("grass", .075, .120, .040, 0, 19); col("concw", .40, .395, .38, 0, 3); col("pavw", .36, .355, .345, 0, 17); col("deck", .30, .20, .12, .1); col("glow0", .32, .40, .43, .0, 18); col("glow1", .36, .40, .42, .35, 18); col("glow2", .38, .40, .40, .7, 18)
-col("pier", .43, .45, .475, .2); col("asph", .085, .085, .087, 0, 3); col("redway", .27, .085, .065, 0, 3); col("yel", .70, .42, .03, .1); [col("jet%d" % i, i/12, 0, 0) for i in range(12)]
+col("pier", .43, .45, .475, .2); col("asph", .085, .085, .087, 0, 3); col("pierw", .52, .52, .505, 0, 3); col("redway", .27, .085, .065, 0, 3); col("yel", .70, .42, .03, .1); [col("jet%d" % i, i/12, 0, 0) for i in range(12)]; col("mist", 0, 1, 0)
 col("castle", .60, .555, .480, .55, 3); col("castleb", .46, .40, .33, .45, 1); col("cone", .040, .105, .250, .35, 4); col("gildc", .62, .42, .10, .8); col("rides", .70, .70, .69, .3); col("rider", .50, .045, .035, .3); col("rockm", .245, .205, .170, 0, 2); col("domeg", .30, .34, .33, .4, 4); col("bluer", .125, .330, .470, .35, 4); col("purpr", .300, .210, .400, .35, 4); col("greenr", .110, .270, .200, .35, 4); col("coast", .200, .470, .600, .3); col("water_", .30, .52, .62, .7); col("whitep", .620, .600, .570, .60, 17); col("redgl", .160, .022, .024, 0, 5); col("tealr", .170, .330, .300, .3); col("roofl", .200, .330, .290, .3, 4); col("vault", .060, .085, .085, 0, 5); col("stoneb", .430, .365, .285, .60, 1); col("redl", .72, .035, .035, .98, 15)
 col("awall", .600, .585, .555, .45, 17); col("abronze", .330, .225, .105, 0, 16); col("adome", .385, .560, .490, .16, 4)
 col("weave", .640, .628, .598, .42, 3); col("weaved", .022, .022, .023, .1); col("ribw", .610, .600, .580, .45, 3); col("shell", .560, .565, .570, 0, 9); col("goldg", .390, .275, .150, 0, 10); col("mallg", .040, .062, .062, 0, 5); col("canopy", .060, .190, .150, .0, 5); col("greenst", .110, .310, .230, .5); col("stripw", .60, .595, .57, .30, 17); col("hotelg", .110, .135, .150, 0, 12)
@@ -112,7 +112,7 @@ def assembly():
     for sg in (1, -1):
         g = Frame((0, 0), f.a*sg)
         for i in range(18): box(p, g, 0, hz-2+.38*(17-i)/2+.1, -3, yf-.178*(17-i)-.0, 17.5, .38*(17-i)/2+.3, c["stair"], c["stair"])
-        for s in (-1, 1): box(p, g, s*20.2, hz+2.6, -4, yf+1.0, 2.6, 5.2, c["awall"], c["stair"]); box(p, g, s*20.2, hz+2.6, yf+1.0, yf+1.5, 2.9, 5.5, c["granite"], c["granite"], c["granite"])
+        for s in (-1, 1): box(p, g, s*20.2, hz+2.6, -4, yf+1.0, 2.6, 5.2, c["awall"], c["stair"]); box(p, g, s*20.2, hz+2.6, yf+1.0, yf+1.5, 2.9, 5.5, c["awall"], c["awall"], c["awall"])
     # 벽: 한 칸 3.4, 두 짝 창 2.1 x 2.5, 층 높이 4.75
     lev = [yf+1.5+4.75*i for i in range(6)]
     def win(L, w0=None):
@@ -128,14 +128,15 @@ def assembly():
             for y in np.arange(yf+10.6, yc-1.4, 1.02): q = a+t*(mid[0]+mid[1])/2-o*.62; box(d, Frame(q, t), 0, 0, y, y+.16, (mid[1]-mid[0])/2, .22, c["abronze"], c["abronze"], c["abronze"])
             for x in np.linspace(mid[0], mid[1], 10): q = a+t*x-o*2.9; box(p, Frame(q, t), 0, 0, yf, yf+8.4, .12, .2, c["abronze"])
             q = a+t*L/2-o*2.8; box(p, Frame(q, t), 0, 0, yf+3.2, yf+3.6, 7.4, .3, c["abronze"], c["abronze"], c["abronze"])
-        for x0, x1, *_ in H:   # 창 가운데 살
-            pass
+        for x0, x1, y0, y1, dep, *_ in H:   # 창마다 가운데 세로 살과 위쪽 가로 살
+            if x1-x0 > 3: continue
+            q = a+t*(x0+x1)/2-o*(dep-.05); box(d, Frame(q, t), 0, 0, y0, y1, .045, .06, c["pier"]); box(d, Frame(q, t), 0, 0, y0+1.72, y0+1.80, (x1-x0)/2, .05, c["pier"], c["pier"], c["pier"])
     # 지붕판: 밑은 우물반자, 옆은 위로 벌어진 두 단
     lid(p, rect(f, -hx+1.6, hx-1.6, -hz+1.6, hz-1.6), yc+1.3, c["soffit"], False, f); E = lambda k: np.array(ccw(np.array(rect(f, -hx+k, hx-k, -hz+k, hz-k).exterior.coords)[:-1]))
     for (k0, y0), (k1, y1) in (((1.6, yc), (1.6, yc+.7)), ((1.6, yc+.7), (.25, yc+2.0)), ((.25, yc+2.0), (0, yr)), ((0, yr), (.9, yr)), ((.9, yr), (.9, yr-1.1)), ((2.7, yc), (1.6, yc)), ((2.7, yc+1.3), (2.7, yc))):
         A, B = E(k0), E(k1); s = 0
         for i in range(4):
-            a, b, e, g = A[i], A[(i+1) % 4], B[(i+1) % 4], B[i]; L = np.hypot(*(b-a)); m = (a+b)/2; m = m/np.hypot(*m); dy, dk = y1-y0, k0-k1; out = [m[0]*dy, -dk, m[1]*dy]; quad(p, [a[0], y0, a[1]], [b[0], y0, b[1]], [e[0], y1, e[1]], [g[0], y1, g[1]], c["granite"], [(s, y0-dk), (s+L, y0-dk), (s+L, y1), (s, y1)], out); s += L
+            a, b, e, g = A[i], A[(i+1) % 4], B[(i+1) % 4], B[i]; L = np.hypot(*(b-a)); m = (a+b)/2; m = m/np.hypot(*m); dy, dk = y1-y0, k0-k1; out = [m[0]*dy, -dk, m[1]*dy]; quad(p, [a[0], y0, a[1]], [b[0], y0, b[1]], [e[0], y1, e[1]], [g[0], y1, g[1]], c["awall"], [(s, y0-dk), (s+L, y0-dk), (s+L, y1), (s, y1)], out); s += L
     lid(p, rect(f, -hx+.9, hx-.9, -hz+.9, hz-.9), yr-1.1, c["roofc"], True, f)
     for x in np.arange(-hx+6.3, hx-4, 4.05):
         for s in (-1, 1): box(d, f, x, s*(bz+hz-2.4)/2, yc+.25, yc+1.35, .28, (hz-2.4-bz)/2, c["soffit"], c["soffit"], c["soffit"])
@@ -147,7 +148,7 @@ def assembly():
     cx, cz = hx-4.6, hz-4.6; pos = [(x, s*cz) for x in np.linspace(-cx, cx, 8) for s in (-1, 1)]+[(s*cx, z) for z in np.linspace(-cz, cz, 6)[1:-1] for s in (-1, 1)]
     for x, z in pos:
         oc = lambda r: np.array([f(x+r*np.cos(t), z+r*np.sin(t)) for t in np.arange(8)*np.pi/4+np.pi/8]); a, b = oc(1.85), oc(1.42); L = 0
-        for i in range(8): j = (i+1) % 8; m = (a[i]+a[j])/2-f(x, z); w = np.hypot(*(a[i]-a[j])); v = np.hypot(*(b[i]-b[j])); quad(p, [a[i][0], yf-1.7, a[i][1]], [a[j][0], yf-1.7, a[j][1]], [b[j][0], yc+.4, b[j][1]], [b[i][0], yc+.4, b[i][1]], c["granite"], [(-w/2+.75+i*1.5, 0), (w/2+.75+i*1.5, 0), (v/2+.75+i*1.5, yc-1.5), (-v/2+.75+i*1.5, yc-1.5)], [m[0], 0, m[1]])
+        for i in range(8): j = (i+1) % 8; m = (a[i]+a[j])/2-f(x, z); w = np.hypot(*(a[i]-a[j])); v = np.hypot(*(b[i]-b[j])); quad(p, [a[i][0], yf-1.7, a[i][1]], [a[j][0], yf-1.7, a[j][1]], [b[j][0], yc+.4, b[j][1]], [b[i][0], yc+.4, b[i][1]], c["awall"], [(-w/2+.75+i*1.5, 0), (w/2+.75+i*1.5, 0), (v/2+.75+i*1.5, yc-1.5), (-v/2+.75+i*1.5, yc-1.5)], [m[0], 0, m[1]])
     # 북통과 돔: 살 32개
     lathe(p, (0, 0), [(28.2, yr-1.1), (28.2, yr+.6), (27.2, yr+.6), (27.2, yr+4.2), (28.0, yr+4.4), (28.0, yr+5.2), (25.8, yr+5.4)], c["awall"], 96, 20); R = 25.2; h = 14.8; rr = (R*R+h*h)/(2*h); y0 = yr+5.3
     prof = [(rr*np.sin(t), y0+h-rr+rr*np.cos(t)) for t in np.linspace(np.arcsin(R/rr), 0.012, 22)]; lathe(p, (0, 0), prof, c["adome"], 96, 30)
@@ -427,7 +428,7 @@ def sevit():
 
 @make
 def banpo():
-    """반포대교: 위 갑판은 게임의 실제 차도(녹사평대로·반포대로)의 자리와 높이를 따르고, 교각 간격 25, 아래층 잠수교 폭 18(높이 5, 가운데는 배가 지나게 9로 솟는다), 양쪽 분수 570(노즐 간격 3, 물줄기는 33 밖 강물에 떨어진다)"""
+    """반포대교: 위 갑판은 게임의 실제 차도(녹사평대로·반포대로)의 자리와 높이를 따르고, 교각 간격 25, 아래층 잠수교 폭 18(높이 5, 가운데는 배가 지나게 9로 솟는다), 양쪽 분수 570(노즐 간격 1.8, 물줄기는 33 밖 강물에 떨어진다)"""
     O = np.array([6356.9, 1189.6]); p, d, j = Part(), Part(), Part(); c = C; f = Frame((0, 0), (.3576, .9339)); S0, S1 = -390, 345
     lo = lambda s: 5.0+4.2*np.exp(-((s+20)/62)**4)
     # 두 차도의 바깥 끝(R 오른쪽, L 왼쪽)과 높이, 잠수교의 가운데(M)
@@ -443,10 +444,14 @@ def banpo():
     for s in np.arange(S0, S1, 25.0):
         y1 = dk(s)-2.78; a, b = leg(s, -1), leg(s, 1)
         for q, w in ((-1, a), (1, b)):
-            box(p, f, s, w, -6, y1-1.6, 1.15, 1.25, c["pier"], c["pier"]); box(p, f, s, w, -6, 1.9, 1.9, 2.3, c["concw"], c["concw"])
-            for k in range(4): t = k/4; box(p, f, s, w-q*(1.25+2.6*(1-t)/2), y1-1.6-2.4*(1-t), y1-1.6-2.4*(1-t)+.62, .95, 2.6*(1-t)/2, c["pier"], None, c["pier"])
+            box(p, f, s, w, -6, y1-1.6, 1.15, 1.25, c["pierw"], c["pierw"]); box(p, f, s, w, -6, 1.9, 1.9, 2.3, c["concw"], c["concw"])
+            # 안쪽 어깨: 기둥에서 가로보로 매끈하게 휘어 넘어간다
+            t = np.linspace(0, np.pi/2, 9); a_, h_ = w-q*(1.25+3.4*(1-np.cos(t))), y1-1.6-3.6*(1-np.sin(t)); at = lambda e, a, h: f(np.full(9, s+e), a, h)
+            uv_ = np.stack([np.broadcast_to(np.array([-.95, .95]), (9, 2)), np.stack([h_, h_], 1)], 2)
+            p.grid(np.stack([at(-.95, a_, h_), at(.95, a_, h_)], 1), c["pierw"], flip=q < 0, uv=uv_, smooth=60)
+            for e in (-.95, .95): p.grid(np.stack([at(e, a_, h_), at(e, a_, np.full(9, y1-1.55))], 1), c["pierw"], flip=(q > 0) == (e > 0), uv=np.stack([np.stack([a_, h_], 1), np.stack([a_, np.full(9, y1-1.55)], 1)], 1), smooth=10)
             box(d, f, s-1.18, w, 3, y1-1.2, .06, .35, c["steel"])
-        box(p, f, s, (a+b)/2, y1-1.7, y1, 1.15, (b-a)/2+1.25, c["pier"], c["pier"], c["pier"]); box(p, f, s, M(s), lo(s)-1.6, lo(s)-.75, .9, 9.3, c["pier"], None, c["pier"])
+        box(p, f, s, (a+b)/2, y1-1.7, y1, 1.15, (b-a)/2+1.25, c["pierw"], c["pierw"], c["pierw"]); box(p, f, s, M(s), lo(s)-1.6, lo(s)-.75, .9, 9.3, c["pierw"], None, c["pierw"])
     # 갑판 옆에 매단 분수 관
     for q in (-1, 1): loft_box(p, f, -286, 286, lambda s: rim[q](s)+q*.26, .16, lambda s: dk(s)-.78, lambda s: dk(s)-.46, c["iron"], n=90)
     # 잠수교: 차도, 자전거길의 붉은 칠, 흰 난간
@@ -458,10 +463,15 @@ def banpo():
     # 분수: 노즐마다 포물선 물줄기. uv.x 폭, uv.y 흐른 시간(초), 색 r=차례
     r = np.random.default_rng(3); T_ = np.linspace(0, 2.62, 15)
     for q in (-1, 1):
-        for i, s in enumerate(np.arange(-285, 285, 3.0)):
-            v, th = 14.4*r.uniform(.95, 1.05), np.radians(r.uniform(25, 31)); u = v*np.cos(th)*T_; y = dk(s)-.32+v*np.sin(th)*T_-4.9*T_**2; wd = .09+.26*T_; ss = s+r.normal(0, .02)*u
+        for i, s in enumerate(np.arange(-285, 285, 1.8)):
+            v, th = 14.4*r.uniform(.95, 1.05), np.radians(r.uniform(25, 31)); u = v*np.cos(th)*T_; y = dk(s)-.32+v*np.sin(th)*T_-4.9*T_**2; wd = .12+.52*T_; ss = s+r.normal(0, .02)*u
             for k in (0, 1):
-                v_ = rim[q](s)+q*(.42+u); A, B = (f(ss-wd, v_, y), f(ss+wd, v_, y)) if k == 0 else (f(ss, v_, y-wd), f(ss, v_, y+wd)); j.grid(np.stack([A, B], 1), c["jet%d" % (i // 4 % 12)], uv=np.stack([np.stack([-np.ones(15), T_+i*7.0], 1), np.stack([np.ones(15), T_+i*7.0], 1)], 1), smooth=60)
+                v_ = rim[q](s)+q*(.42+u); A, B = (f(ss-wd, v_, y), f(ss+wd, v_, y)) if k == 0 else (f(ss, v_, y-wd), f(ss, v_, y+wd)); j.grid(np.stack([A, B], 1), c["jet%d" % int((s+285)//12 % 12)], uv=np.stack([np.stack([-np.ones(15), T_+i*7.0], 1), np.stack([np.ones(15), T_+i*7.0], 1)], 1), smooth=60)
+    # 물줄기 사이의 물막: 가운데 궤적을 따라 다리와 나란히 이어진다
+    ss = np.linspace(-288, 288, 193); T2 = np.linspace(0, 2.9, 14); th = np.radians(28)
+    for q in (-1, 1):
+        edge_, deck_ = np.array([rim[q](x) for x in ss], float), np.array([dk(x) for x in ss], float)
+        for v in (14.0, 14.9): j.grid(np.stack([f(ss, edge_+q*(.42+v*np.cos(th)*t), deck_-.32+v*np.sin(th)*t-4.9*t*t) for t in T2], 1), c["mist"], uv=np.stack([np.stack([ss, np.full_like(ss, t)], 1) for t in T2], 1), smooth=60)
     R = lambda a, b, w0, w1: [tuple(np.array(k)+O) for k in f.ring([(a, w0), (b, w0), (b, w1), (a, w1)])]
     return dict(at=O, parts={"": p, "_d": d, "_j": j}, id=0, y=0.0, blocks=[(R(s-1.9, s+1.9, leg(s, q)-2.3, leg(s, q)+2.3), -6, dk(s)-3.2) for s in np.arange(S0, S1, 25.0) for q in (-1, 1)], gone=[])
 

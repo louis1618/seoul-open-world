@@ -69,6 +69,10 @@ pub fn faded(m: &mut MeshBuf) {
         if (20.0..40.0).contains(&k[0]) {
             *c = [1.0, 0.93, 0.80, c[3]];
         }
+        // 처마 끝과 포벽의 석간주도 오래 바래 어둡다
+        if k[0] == 40.0 && c[0] > 0.2 {
+            *c = [c[0] * 0.56, c[1] * 0.50, c[2] * 0.62, c[3]];
+        }
     }
 }
 impl Pen<'_> {
@@ -235,6 +239,20 @@ impl Roof {
         let (hz, e, y) = (self.half()[1], self.ext(t, f), self.eave() + self.rise * drop(t) + self.up(t, f));
         if end { [k * (self.long(t) + e), y, f * (t * hz + e)] } else { [f * (self.long(t) + e), y, k * (t * hz + e)] }
     }
+    /// 평면의 점 위 지붕면의 높이
+    fn under(&self, x: f32, z: f32) -> f32 {
+        let hz = self.half()[1];
+        let t = (z.abs() / hz).min(1.0);
+        let (t, f) = if x.abs() <= self.long(t) || self.mat {
+            (t, x / self.long(t).max(0.1))
+        } else {
+            let hx = self.half()[0];
+            let t = ((x.abs() - self.ridge) / (hx - self.ridge).max(0.1)).clamp(0.0, 1.0);
+            let t = if self.gable { lerp(TG, 1.0, t) } else { t };
+            (t, z / (t * hz).max(0.1))
+        };
+        self.eave() + self.rise * drop(t) + self.up(t, f.clamp(-1.0, 1.0))
+    }
     pub fn top(&self) -> f32 {
         self.eave() + self.rise
     }
@@ -276,6 +294,20 @@ impl Roof {
                     g.tube(p(ti, 0.46, q * 0.97), p(0.955, 0.46, q), 0.085, 0.080, 8, Skin(46.0, ONE, Lay::Flat(0.0)), Some(cell(0)));
                     // 부연: 처마 끝까지 나온 네모난 덧서까래
                     g.stick(p(0.86, 0.34, q), p(0.992, 0.34, q), 0.052, 0.058, row(2, 0.03, 0.22), row(2, 0.03, 0.22), cell(1));
+                }
+            }
+            // 모서리로 갈수록 처마가 들려 포벽 위에 하늘이 비치는 틈이 생긴다: 기둥 줄을 따라 지붕 밑까지 막는다
+            for end in [false, true].into_iter().filter(|e| !(*e && self.mat)) {
+                let (h, o) = if end { (self.w[1], self.w[0]) } else { (self.w[0], self.w[1]) };
+                let at = |u: f32, v: f32| {
+                    let a = (u * 2.0 - 1.0) * h;
+                    let (x, z) = if end { (k * o, a) } else { (a, k * o) };
+                    f.p(x, z, lerp(self.yb - 0.15, (self.under(x, z) - 0.30).max(self.yb - 0.15), v))
+                };
+                let side = if end { f.dir(k, 0.0, 0.0) } else { f.dir(0.0, k, 0.0) };
+                let mut g = Pen { m: &mut s.mono, sky: 0.30, flood };
+                for q in [1.0f32, -1.0] {
+                    g.sheet(24, 1, &at, |u, v| [v * 0.5, u * h * 2.0], side.map(|c| c * q), wood([0.026, 0.050, 0.038]));
                 }
             }
             // 합각
@@ -375,6 +407,65 @@ enum Fill {
     Open,
     Board,
     Lattice,
+    /// 문짝을 하나씩 짠 살창과 교창. 앞뒤 칸, 옆 칸의 열린 문을 비트로 적는다
+    Leaves([u8; 3]),
+}
+/// 궁궐 정전의 짙은 석간주와 살창의 풀빛
+const MAROON: C3 = [0.088, 0.025, 0.021];
+const SASH: C3 = [0.042, 0.106, 0.068];
+/// 기둥과 기둥 사이 한 칸: 머름, 문 네 짝, 문 위의 교창. at은 (가로, 밖으로, 높이)
+fn bay(g: &mut Pen, at: &dyn Fn(f32, f32, f32) -> V3, dir: V2, x: [f32; 2], y: [f32; 2], open: bool) {
+    let (red, net) = (wood(MAROON), Skin(53.0, SASH, Lay::Flat(0.0)));
+    let rim = wood(SASH.map(|v| v * 0.80));
+    let (m, h) = ((x[0] + x[1]) * 0.5, (x[1] - x[0]) * 0.5);
+    let all = y[1] - y[0];
+    let (sill, head) = (y[0] + all * if open { 0.03 } else { 0.13 }, y[0] + all * 0.745);
+    let bar = |g: &mut Pen, a: f32, b: f32, y0: f32, y1: f32, o: f32, t: f32, k: Skin| g.bar(at((a + b) * 0.5, o, y0), dir, (b - a) * 0.5, t, y1 - y0, k, k, k);
+    // 살창 한 짝: 살과 네 귀의 틀
+    let sash = |g: &mut Pen, a: f32, b: f32, y0: f32, y1: f32| {
+        let w = 0.065;
+        bar(g, a + w, b - w, y0 + w, y1 - w, -0.030, 0.012, net);
+        for (a, b, y0, y1) in [(a, a + w, y0, y1), (b - w, b, y0, y1), (a + w, b - w, y0, y0 + w), (a + w, b - w, y1 - w, y1)] {
+            bar(g, a, b, y0, y1, -0.012, 0.034, rim);
+        }
+    };
+    // 문지방과 문 위아래의 인방
+    bar(g, x[0], x[1], head, head + 0.20, 0.0, 0.09, red);
+    bar(g, x[0], x[1], y[1] - 0.10, y[1], 0.0, 0.09, red);
+    if !open {
+        bar(g, x[0], x[1], y[0], sill - 0.10, -0.04, 0.05, wood(LEAF));
+        bar(g, x[0], x[1], sill - 0.12, sill, 0.0, 0.09, red);
+        for i in 1..4 {
+            let a = lerp(x[0], x[1], i as f32 / 4.0);
+            bar(g, a - 0.05, a + 0.05, y[0], sill, 0.0, 0.07, red);
+        }
+    }
+    bar(g, x[0], x[1], y[0], y[0] + 0.08, 0.0, 0.10, red);
+    for i in 0..4 {
+        let e = |i: i32| lerp(x[0], x[1], i as f32 / 4.0);
+        if !open {
+            sash(g, e(i) + 0.015, e(i + 1) - 0.015, sill + 0.01, head - 0.01);
+        }
+    }
+    let n = (h * 2.0 / 1.7).round().max(2.0) as i32;
+    for i in 0..n {
+        let e = |i: i32| lerp(x[0], x[1], i as f32 / n as f32);
+        sash(g, e(i) + 0.03, e(i + 1) - 0.03, head + 0.23, y[1] - 0.13);
+    }
+    if open {
+        // 활짝 젖힌 문: 가운데 두 짝 너비로 어두운 안쪽이 보이고, 문짝의 흰 안쪽 면이 양옆에 붙는다
+        let dark = Skin(0.0, [0.0060, 0.0050, 0.0045], Lay::Flat(0.0));
+        bar(g, x[0], x[1], y[0] + 0.08, head, -0.05, 0.02, dark);
+        for q in [-1.0f32, 1.0] {
+            let (a, b) = (m + q * h * 0.54, m + q * h * 0.97);
+            let (a, b) = (a.min(b), a.max(b));
+            bar(g, a, b, sill + 0.02, head - 0.03, 0.055, 0.026, Skin(0.0, [0.58, 0.565, 0.52], Lay::Flat(0.0)));
+            let hinge = m + q * h * 0.93;
+            for t in [0.12, 0.84] {
+                bar(g, hinge - 0.05, hinge + 0.05, lerp(sill, head, t), lerp(sill, head, t) + 0.09, 0.075, 0.016, Skin(0.0, IRON, Lay::Flat(0.0)));
+            }
+        }
+    }
 }
 /// 기둥과 판벽, 창방·평방, 다포 공포로 된 한 층. y0 바닥, yb 공포 꼭대기
 #[allow(clippy::too_many_arguments)]
@@ -384,7 +475,9 @@ fn storey(s: &mut Shape, f: &Frame, w: V2, y0: f32, yb: f32, nx: i32, nz: i32, f
 /// 다포 한 층. tiers 출목 단수
 #[allow(clippy::too_many_arguments)]
 fn tall(s: &mut Shape, f: &Frame, w: V2, y0: f32, yb: f32, nx: i32, nz: i32, fill: Fill, flood: f32, tiers: i32, lattice_c: C3) {
-    let (open, lattice) = (fill == Fill::Open, fill == Fill::Lattice);
+    let leaves = if let Fill::Leaves(v) = fill { Some(v) } else { None };
+    let (open, lattice) = (fill == Fill::Open, fill == Fill::Lattice || leaves.is_some());
+    let shaft = if leaves.is_some() { MAROON } else { WOOD };
     let mut g = Pen { m: &mut s.mono, sky: 0.55, flood };
     // 공포는 바깥으로 나갈수록 처마가 낮아지므로 지붕 밑에 남는 만큼 내려 세우고, 그 위 빈자리는 포벽이 막는다
     let hb = 1.95 - 0.36 * (4 - tiers) as f32;
@@ -401,14 +494,15 @@ fn tall(s: &mut Shape, f: &Frame, w: V2, y0: f32, yb: f32, nx: i32, nz: i32, fil
     }
     for p in spots {
         let at = |y: f32| f.p(p[0], p[1], y);
-        g.tube(at(y0), at(yc - 0.62), r, r * 0.95, 16, post(WOOD), None);
-        g.tube(at(yc - 0.62), at(yc), r * 0.95, r * 0.94, 16, Skin(47.0, WOOD, Lay::Flat(0.0)), None);
+        g.tube(at(y0), at(yc - 0.62), r, r * 0.95, 16, post(shaft), None);
+        // 오래된 정전의 기둥머리에는 띠를 두르지 않았다
+        g.tube(at(yc - 0.62), at(yc), r * 0.95, r * 0.94, 16, if leaves.is_some() { post(shaft) } else { Skin(47.0, WOOD, Lay::Flat(0.0)) }, None);
         g.tube(at(yc), at(yp), r * 0.94, r * 0.94, 16, post(LEAF), None);
     }
     // 판벽
     if !open {
         g.sky = 0.50;
-        let k = if lattice { Skin(48.0, lattice_c, Lay::Flat(0.0)) } else { Skin(45.0, DARK, Lay::Flat(0.0)) };
+        let k = if leaves.is_some() { wood(MAROON.map(|v| v * 0.7)) } else if lattice { Skin(48.0, lattice_c, Lay::Flat(0.0)) } else { Skin(45.0, DARK, Lay::Flat(0.0)) };
         g.bar(f.p(0.0, 0.0, y0), f.d, w[0] - 0.10, w[1] - 0.10, yp - y0, k, k, k);
     }
     for k in [-1.0f32, 1.0] {
@@ -431,8 +525,22 @@ fn tall(s: &mut Shape, f: &Frame, w: V2, y0: f32, yb: f32, nx: i32, nz: i32, fil
             }
             // 창방: 칸마다 양 끝에 머리초
             let bays = if end { nz } else { nx };
+            if let Some(v) = leaves {
+                let bits = if end { v[2] } else if k > 0.0 { v[0] } else { v[1] };
+                for i in 0..bays {
+                    bay(&mut g, &at, dir, [edge(bays, h, i) + r * 0.96, edge(bays, h, i + 1) - r * 0.96], [y0, yc], bits >> i & 1 == 1);
+                }
+            }
             for i in 0..bays {
-                g.beam(&|a| at(a, 0.0, yc), dir, edge(bays, h, i), edge(bays, h, i + 1), 0.13, 0.40);
+                let (a, b) = (edge(bays, h, i), edge(bays, h, i + 1));
+                g.beam(&|a| at(a, 0.0, yc), dir, a, b, 0.13, 0.40);
+                // 정전의 창방 가운데는 흰 줄을 두른 풀빛 바탕이다
+                let l = (b - a) * 0.5 - 0.96;
+                if leaves.is_some() && l > 0.3 {
+                    let (w, c) = (wood([0.42, 0.41, 0.36]), wood([0.036, 0.098, 0.062]));
+                    g.bar(at((a + b) * 0.5, 0.131, yc + 0.055), dir, l, 0.006, 0.29, w, w, w);
+                    g.bar(at((a + b) * 0.5, 0.134, yc + 0.080), dir, l - 0.03, 0.008, 0.24, c, c, c);
+                }
             }
             for e in [-1.0f32, 1.0] {
                 g.bar(at(e * (h + 0.22), 0.0, yc), dir, 0.22, 0.13, 0.40, row(7, 0.0, 0.1), cell(4), wood(LEAF));
@@ -485,15 +593,16 @@ pub fn gate(s: &mut Shape, f: &Frame, id: u32) {
     stone(s, f, hx, hz, h, &holes, tone, kind);
     let mut pen = Pen { m: &mut s.mono, sky: 0.95, flood: 0.5 };
     // 여장: 검은 전돌 담에 기와를 덮었다. 광화문에는 흰 무늬판이 줄지어 있다
-    let brick = Skin(42.0, if id == 11 { [0.185, 0.158, 0.134] } else { [0.085, 0.082, 0.080] }, Lay::Flat(0.0));
+    let brick = Skin(42.0, if id == 11 { [0.300, 0.268, 0.236] } else { [0.085, 0.082, 0.080] }, Lay::Flat(0.0));
     let tile = Skin(44.0, TILE_D, Lay::Flat(0.0));
     let white = Skin(3.0, [0.50, 0.48, 0.43], Lay::Flat(0.0));
+    let rise = if id == 11 { 1.32 } else { 0.95 };
     for k in [-1.0f32, 1.0] {
         let mut wall = |a: V2, half: f32, end: bool| {
             let d = if end { f.r } else { f.d };
             let at = |t: f32, o: f32, y: f32| if end { f.p(a[0] + k * o, a[1] + t, y) } else { f.p(a[0] + t, a[1] + k * o, y) };
-            pen.bar(at(0.0, 0.0, h), d, half, 0.32, 0.95, brick, brick, brick);
-            pen.bar(at(0.0, 0.0, h + 0.95), d, half + 0.06, 0.40, 0.14, tile, tile, tile);
+            pen.bar(at(0.0, 0.0, h), d, half, 0.32, rise, brick, brick, brick);
+            pen.bar(at(0.0, 0.0, h + rise), d, half + 0.06, 0.40, 0.14, tile, tile, tile);
             let n = if id == 10 { (half / 1.12) as i32 } else { 0 };
             for i in 0..n {
                 let t = ((i as f32 + 0.5) / n as f32 * 2.0 - 1.0) * half;
@@ -552,6 +661,9 @@ pub fn dims(id: u32) -> Gate {
 }
 /// 현판이 걸리는 곳: (앞으로 나온 거리, 가운데 높이)
 pub fn plaque(id: u32) -> (f32, f32) {
+    if id == 9 {
+        return (10.5 * 0.68 + 1.45, 3.0 + 14.1 - 1.25 - 0.8);
+    }
     let g = dims(id);
     let tall = match id { 10 => 1.5, 11 => 2.7, _ => 2.0 };
     (g.up[1] + 1.50, g.h + 4.05 + 5.35 - 1.30 - tall * 0.5)
@@ -591,28 +703,51 @@ pub fn hall(s: &mut Shape, f: &Frame, hx: f32, hz: f32) {
         rail(s, &|t, y| f.p(t, z0 + e, y), f.d, e - w, w - e, y);
     }
     let y = 3.0;
-    storey(s, f, [bx, bz], y, y + 6.6, 5, 5, Fill::Lattice, 0.5);
-    Roof { w: [bx, bz], over: 3.4, yb: y + 6.6, rise: 9.0, lift: 1.5, ridge: bx * 0.6, gable: false, keep: 0.42, ..Roof::default() }.build(s, f, 0.5);
+    // 기단: 기둥 밑을 두른 장대석
+    {
+        let (k, c) = (rock(CARVED), Skin(17.0, CARVED, Lay::Flat(0.0)));
+        Pen { m: &mut s.mono, sky: 0.7, flood: 0.4 }.bar(f.p(0.0, 0.0, y - 0.45), f.d, bx + 1.3, bz + 1.3, 0.46, k, k, c);
+    }
+    // 앞은 가운데와 양 끝 칸, 뒤와 옆은 가운데 칸을 열어 두었다
+    storey(s, f, [bx, bz], y, y + 7.3, 5, 5, Fill::Leaves([0b10101, 0b00100, 0b00100]), 0.5);
+    Roof { w: [bx, bz], over: 3.4, yb: y + 7.3, rise: 9.0, lift: 1.5, ridge: bx * 0.6, gable: false, keep: 0.42, ..Roof::default() }.build(s, f, 0.5);
     let (ux, uz) = (bx * 0.76, bz * 0.68);
-    storey(s, f, [ux, uz], y + 7.4, y + 13.4, 5, 5, Fill::Lattice, 0.5);
-    Roof { w: [ux, uz], over: 3.6, yb: y + 13.4, rise: 7.6, lift: 1.55, ridge: ux * 0.86, gable: true, keep: 1.0, ..Roof::default() }.build(s, f, 0.5);
+    storey(s, f, [ux, uz], y + 8.1, y + 14.1, 5, 5, Fill::Leaves([0; 3]), 0.5);
+    Roof { w: [ux, uz], over: 3.6, yb: y + 14.1, rise: 7.6, lift: 1.55, ridge: ux * 0.86, gable: true, keep: 1.0, ..Roof::default() }.build(s, f, 0.5);
 }
-/// 돌난간 한 줄: 여덟모 돌대와 동자기둥
+/// 돌난간 한 줄: 여덟모 돌란대를 연잎 모양 동자기둥이 받치고, 모서리의 돌기둥에는 돌짐승이 앉는다
 fn rail(s: &mut Shape, at: &dyn Fn(f32, f32) -> V3, d: V2, a: f32, b: f32, y: f32) {
     let mut g = Pen { m: &mut s.mono, sky: 0.9, flood: 0.25 };
-    let n = ((b - a) / 1.9).round().max(1.0) as i32;
     let k = rock(CARVED);
-    g.tube(at(a, y + 0.78), at(b, y + 0.78), 0.095, 0.095, 8, k, Some(k));
-    g.bar(at((a + b) * 0.5, y), d, (b - a) * 0.5, 0.16, 0.14, k, k, k);
-    for i in 0..=n {
-        let t = lerp(a, b, i as f32 / n as f32);
-        // 돌마다 빛깔이 조금 다르다
-        let k = rock(CARVED.map(|v| v * (0.88 + 0.24 * ((i * 7 % 11) as f32 / 10.0))));
-        g.bar(at(t, y), d, 0.13, 0.13, 0.92, k, k, k);
-        g.tube(at(t, y + 0.92), at(t, y + 1.18), 0.13, 0.05, 8, k, Some(k));
-        if i < n {
-            let m = t + (b - a) / n as f32 * 0.5;
-            g.tube(at(m, y + 0.12), at(m, y + 0.72), 0.13, 0.085, 8, k, None);
+    // 돌마다 빛깔이 조금 다르다
+    let tint = |i: i32| rock(CARVED.map(|v| v * (0.86 + 0.26 * ((i * 7 % 11) as f32 / 10.0))));
+    let runs = ((b - a) / 7.5).round().max(1.0) as i32;
+    g.bar(at((a + b) * 0.5, y), d, (b - a) * 0.5, 0.19, 0.16, k, k, k);
+    for q in 0..=runs {
+        let t = lerp(a, b, q as f32 / runs as f32);
+        let (k, end) = (tint(q * 5 + 3), q == 0 || q == runs);
+        g.bar(at(t, y), d, 0.16, 0.16, if end { 1.16 } else { 1.02 }, k, k, k);
+        g.bar(at(t, y + if end { 1.16 } else { 1.02 }), d, 0.20, 0.20, 0.09, k, k, k);
+        if end {
+            // 웅크린 돌짐승: 엉덩이, 몸, 머리
+            g.tube(at(t, y + 1.25), at(t, y + 1.42), 0.17, 0.15, 10, k, None);
+            g.tube(at(t, y + 1.42), at(t, y + 1.58), 0.15, 0.10, 10, k, Some(k));
+            g.tube(at(t + 0.02, y + 1.52), at(t + 0.08, y + 1.74), 0.10, 0.075, 10, k, Some(k));
+        } else {
+            g.tube(at(t, y + 1.11), at(t, y + 1.25), 0.15, 0.05, 10, k, Some(k));
+        }
+        if q == runs {
+            break;
+        }
+        let u = lerp(a, b, (q + 1) as f32 / runs as f32);
+        g.tube(at(t, y + 0.86), at(u, y + 0.86), 0.115, 0.115, 8, tint(q * 3 + 1), None);
+        let n = ((u - t) / 1.15).round().max(1.0) as i32;
+        for i in 0..n {
+            let m = lerp(t, u, (i as f32 + 0.5) / n as f32);
+            let k = tint(q * 7 + i);
+            for (y0, y1, r0, r1) in [(0.16, 0.30, 0.17, 0.155), (0.30, 0.42, 0.155, 0.085), (0.42, 0.56, 0.085, 0.195), (0.56, 0.68, 0.195, 0.205), (0.68, 0.76, 0.205, 0.13)] {
+                g.tube(at(m, y + y0), at(m, y + y1), r0, r1, 10, k, None);
+            }
         }
     }
 }

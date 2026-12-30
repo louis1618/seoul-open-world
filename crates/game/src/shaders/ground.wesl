@@ -145,7 +145,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let b = bumpg(layer, gp * scale, dx, dy);
     let fw = length(fwidth(gp)); wood = smoothstep(0.35, 0.65, wood + (vnoise(gp / 14.0) - 0.5) * 0.5) * select(1.0, 0.12 + 0.78 * smoothstep(60.0, 420.0, dist), ext.w < 0.5); var GN = ground_normal(N, mix(mix(mix(b.xy * 0.7 * near, yn, yard), flag.n, slab), bn, bk), 1.0);
     if wood > 0.0 {
-        let fine = sqrt(length(dpdx(gp)) * length(dpdy(gp))) * 1.3; let q = canopy(gp, w, fine); let e = max(2.5, fine); c = mix(c, q.rgb * select(vec3(1.0), vec3(1.95, 1.90, 1.60), ext.w > 0.5), wood); // 먼 숲은 나무를 세운 가까운 숲과 밝기를 맞춘다
+        let fine = sqrt(length(dpdx(gp)) * length(dpdy(gp))) * 1.3; let q = canopy(gp, w, fine); let e = max(2.5, fine); c = mix(c, q.rgb * select(vec3(1.0), vec3(1.95, 1.90, 1.60), ext.w > 0.5) * mix(1.0, select(0.72, 0.40, ext.w > 0.5), smoothstep(0.4, 1.0, w.cloud)), wood); // 먼 숲은 나무를 세운 가까운 숲과 밝기를 맞춘다
         let g = (vec2(canopy(gp + vec2(e, 0.0), w, fine).w, canopy(gp + vec2(0.0, e), w, fine).w) - q.w) / e; GN = normalize(GN - vec3(g.x, 0.0, g.y) * 9.0 * wood);
     }
     c = pale(c, 0.55 * slab);

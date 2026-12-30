@@ -589,7 +589,10 @@ pub fn board(w: &World, s: &Shop, floor: u8, salt: u32) -> Board {
         let k = Ink { bg: *bg, ink: *ink, font: 0, glow: if bg.iter().all(|c| *c < 60) { LETTERS } else { PANEL }, seed };
         return Board { name: s.name.clone(), sub: "", floor, k, acc: bg.map(|c| (c as f32 * 0.7) as u8), form: 8 * 7 + 7 + form % 2 };
     }
-    let (bg, ink, glow, acc) = SCHEMES[(h >> 16) as usize % SCHEMES.len()];
+    // 검은 판은 셋에 하나만 남기고 나머지는 색 있는 판으로: 종로3가 사진의 간판은 대부분 흰색, 빨강, 노랑, 파랑, 초록이다
+    let i = (h >> 16) as usize % SCHEMES.len();
+    let dark = SCHEMES[i].0.iter().all(|c| *c < 80) && (h >> 23) % 3 != 0;
+    let (bg, ink, glow, acc) = SCHEMES[if dark { (h >> 9) as usize % 9 + if h >> 25 & 1 == 0 { 3 } else { 26 } } else { i }];
     let v = 0.88 + 0.24 * (h >> 4 & 15) as f32 / 15.0;
     let k = Ink { bg: bg.map(|c| (c as f32 * v).min(252.0) as u8), ink, font: face_of(s.trade, h >> 5), glow, seed };
     Board { name: s.name.clone(), sub: sub_of(s.trade, h >> 13), floor, k, acc, form }

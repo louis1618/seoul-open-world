@@ -284,6 +284,8 @@ pub fn scene(c: &Ctx, m: &mut PropMesh) {
             m.solid.quad([at(a, 1.0, h), at(b, 1.0, h), at(b, -1.0, h), at(a, -1.0, h)], [[0.0; 2]; 4], stone(k));
             m.solid.quad([at(a, 1.0, -0.1), at(b, 1.0, -0.1), at(b, 1.0, h), at(a, 1.0, h)], [[0.0; 2]; 4], stone(k * 0.9));
             m.solid.quad([at(b, -1.0, -0.1), at(a, -1.0, -0.1), at(a, -1.0, h), at(b, -1.0, h)], [[0.0; 2]; 4], stone(k * 0.9));
+            m.solid.quad([at(a, -1.0, -0.1), at(a, 1.0, -0.1), at(a, 1.0, h), at(a, -1.0, h)], [[0.0; 2]; 4], stone(k * 0.9));
+            m.solid.quad([at(b, 1.0, -0.1), at(b, -1.0, -0.1), at(b, -1.0, h), at(b, 1.0, h)], [[0.0; 2]; 4], stone(k * 0.9));
             m.solid.uv[from..].fill([1.0, 0.0]);
         };
         for i in 0..l as i32 {
@@ -297,7 +299,9 @@ pub fn scene(c: &Ctx, m: &mut PropMesh) {
         }
         for i in 0..w as i32 {
             for z in [0.05, l - 0.05] {
-                slab([p[0] + i as f32, p[1] + z], [p[0] + i as f32 + 0.992, p[1] + z], 0.36, 0.115, 0.92 + 0.03 * (i % 4) as f32);
+                // 양 끝의 판석은 옆 띠의 바깥까지 이어 모서리를 메운다
+                let (x0, x1) = (if i == 0 { -0.31 } else { i as f32 }, if i == w as i32 - 1 { w + 0.31 } else { i as f32 + 0.992 });
+                slab([p[0] + x0, p[1] + z], [p[0] + x1, p[1] + z], 0.36, 0.115, 0.92 + 0.03 * (i % 4) as f32);
             }
         }
         // 동상을 가리지 않게 횡단보도 앞에는 가로수를 세우지 않는다
@@ -397,7 +401,7 @@ pub fn scene(c: &Ctx, m: &mut PropMesh) {
         }
     }
     // 궁궐과 도성 문의 현판 (오른쪽에서 왼쪽으로 읽는다)
-    for l in c.w.meta.landmarks.iter().filter(|l| (10..=12).contains(&l.id)) {
+    for l in c.w.meta.landmarks.iter().filter(|l| (9..=12).contains(&l.id)) {
         let Some(p) = here(c.t, l.x, l.z) else { continue };
         let (o, h) = crate::palace::plaque(l.id);
         let d = norm(sub(l.rect[1], l.rect[0]));
@@ -412,9 +416,9 @@ pub fn scene(c: &Ctx, m: &mut PropMesh) {
             signs::plate(&mut m.signs, g, f(0.0, 0.0, 0.0), w, t, 0.10, 0.1, "", ink([62, 24, 20], 0));
             signs::plate(&mut m.signs, g, f(0.0, 0.0, 0.08), w - 0.30, t - 0.30, 0.05, 0.1, "", ink([15, 11, 9], 0));
         };
-        if l.id == 10 {
+        if l.id <= 10 {
             board(m, 4.3, 1.5);
-            for (i, ch) in ["門", "化", "光"].iter().enumerate() {
+            for (i, ch) in if l.id == 9 { ["殿", "政", "勤"] } else { ["門", "化", "光"] }.iter().enumerate() {
                 signs::letters(&mut m.letters, g, f(i as f32 * 1.26 - 1.26, 0.0, 0.12), 1.02, ch, signs::Ink { bg: [0; 3], ink: 5, ..ink([0; 3], 5) }, 0.0, 1);
             }
         } else {

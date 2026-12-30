@@ -404,7 +404,7 @@ fn light(rail: Res<crate::metro::Rail>, c: Res<Climate>, pupil: Res<Pupil>, at: 
     }
     ev -= cloud * 1.45 * (1.0 - night);
     // 건물 사이 그늘에서는 눈이 조금 더 열린다
-    let ev = ev - pupil.now * (1.0 - night) * (1.0 - cloud) + pupil.lamp * night;
+    let ev = ev - pupil.now * (1.0 - night) * (1.0 - 0.65 * cloud) + pupil.lamp * night;
     // 역 안에서는 형광등 밝기에 눈이 맞춰진다
     st.under = if rail.deep { 1.0 } else { 0.0 };
     // 땅속에는 하늘의 연무가 없다

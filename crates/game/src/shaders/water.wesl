@@ -54,6 +54,16 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         }
         s.glow += lit * w.lamps * 3.4 * pow(1.0 - max(dot(N, V1), 0.0), 3.0);
     }
+    // 달빛무지개분수가 물에 비친다: 물줄기를 다리에서 26 m 떨어진 빛의 장막으로 보고 되비친 눈길이 닿는 색을 얹는다
+    if !brook && w.night > 0.05 && fountain(w) {
+        let at = on_banpo(p); if abs(at.x) < 900.0 && abs(at.y) < 700.0 {
+            let V1 = V / dist; let R = reflect(-V1, N); let r2 = on_banpo(R.xz + vec2(6356.9, 1189.6)); let to = -r2.y * sign(at.y); let F1 = pow(1.0 - max(dot(N, V1), 0.0), 3.0); var g2 = vec3(0.0);
+            if abs(at.y) > 26.0 && to > 0.02 { let k = (abs(at.y) - 26.0) / to; let hs = at.x + k * r2.x; let hy = k * max(R.y, 0.0); g2 = rainbow((hs + 285.0) / 144.0, w.time) * smoothstep(23.0, 13.0, hy) * smoothstep(300.0, 275.0, abs(hs)) * 8.0 * F1; }
+            // 물줄기가 떨어지는 자리의 물보라
+            g2 += rainbow((at.x + 285.0) / 144.0, w.time) * exp(-abs(abs(at.y) - 40.0) / 7.0) * smoothstep(295.0, 280.0, abs(at.x)) * (0.20 + 0.80 * smoothstep(0.45, 0.8, vnoise(p * 1.7 + w.time * 2.0)));
+            s.glow += g2 * w.night;
+        }
+    }
     // 다리와 건물, 강가의 숲이 비친다
     var got = vec4(0.0); var F = 0.0;
     if dist > select(3.0, 1.2, brook) {
@@ -61,6 +71,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         got = mirror(wp, R, 1.4, fract(52.9829189 * fract(dot(vin.position.xy + fract(w.time * 61.0) * 37.0, vec2(0.06711056, 0.00583715))))); F = min(0.02 + 0.98 * pow(1.0 - max(dot(N, V1), 0.0), 5.0), 0.70);
         F *= 1.0 - 0.85 * smoothstep(0.1, 0.8, foam); s.refl *= 1.0 - got.a;
     }
+    // 강물의 빛깔은 물속에서 흩어져 나온 빛이라 구름 그림자가 또렷한 얼룩으로 지지 않는다
+    let soak = 0.72 * (1.0 - clamp(foam * 1.4, 0.0, 1.0)) * (1.0 - w.night) * select(1.0, 0.0, brook); let Lw = lights.directional_lights[0].direction_to_light; s.glow += s.base * soak * w.sun * max(Lw.y, 0.0) * 0.318 * 0.80 * (1.0 - 0.8 * w.cloud); s.base *= 1.0 - soak * (1.0 - 0.8 * w.cloud);
     s.base = mix(s.base, vec3(0.75, 0.80, 0.85), w.snow * 0.25 * smoothstep(0.55, 0.7, fbm(p * 0.05)));
     var o = shade(vin, front, s); o.color = vec4(veil(w, wp, o.color.rgb + got.rgb * got.a * F * 0.80), o.color.a); return o;
 }

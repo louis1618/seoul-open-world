@@ -509,7 +509,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 진짜 방이 놓인 칸: 24 m 안에서는 그린 방 대신 유리 너머가 비친다
     var clear = 0.0; if ext.w > 6.5 { let mid = wp - T * (pos.x - size.x * 0.5); clear = 1.0 - smoothstep(25.0, 32.0, length(mid.xz - view.world_position.xz)); }
     var see = mix(inside_, cur, cover_ * (1.0 - far) + curtain * 0.5 * far);
-    var pane = glass * select(mix(0.42, 0.8, far), 0.05, store) + see * mix(select(select(0.055, 0.018, store), 0.030, mode >= 2), 0.04, w.night) + cur * cover_ * 0.36 * (1.0 - far); var prough = 0.05; var pmetal = 0.0; var refl = 0.74 + 0.85 * st.mirror; var pn = N;
+    var pane = glass * select(mix(0.42, 0.8, far), 0.05, store) + see * mix(select(select(0.055, 0.018, store), 0.030, mode >= 2), 0.04, w.night) + cur * mix(cover_, curtain * 0.8 * (1.0 - sp), smoothstep(0.08, 0.28, lod)) * 0.36 * (1.0 - 0.6 * far); var prough = 0.05; var pmetal = 0.0; var refl = 0.74 + 0.85 * st.mirror; var pn = N;
     if film > 0.0 { pane = mix(pane, ftone * 0.52, film); see = mix(see, ftone * 0.85, film * 0.9); } // 막은 유리 안쪽에 붙어 겉은 그대로 비친다
     pane = mix(pane, st.acc * tone_, sp); prough = mix(prough, 0.22, sp); refl = mix(refl, 0.5, sp); on *= 1.0 - sp;
     // 가게 유리에 붙은 전단과 색띠, 내려진 셔터
@@ -541,7 +541,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if seen > 0.001 { s.n = normalize(mix(s.n, normalize(pn + T * tilt.x + vec3(0.0, tilt.y, 0.0)), clamp(seen * (1.0 - bar), 0.0, 1.0))); }
     s.occ = mix(s.occ, s.occ * mix(1.0, 0.80, clamp(dep * 2.0, 0.0, 1.0)) * select(1.0, 0.45, mode == 3), seen);
     // 가까이에서는 방 안이 보이도록 눈부심을 줄이고, 멀리서는 불빛 한 점으로 또렷하게
-    let lum = select(select(mix(13.0, 23.0, far), mix(15.0, 27.0, far), office), select(mix(17.0, 42.0, far), 15.0, mode >= 2), mode > 0) * select(mix(0.16, 1.30, pow(fract(r.y * 0.62 + r3 * 0.71), 1.7)) * mix(0.62, 1.18, clamp(q.y / size.y, 0.0, 1.0)), mix(0.45, 1.2, r.y), mode > 0) * mix(1.0, 2.3, smoothstep(350.0, 1300.0, dist)); // 창마다 밝기가 크게 다르고, 천장 등에 가까운 위쪽이 밝다
+    let lum = select(select(mix(13.0, 23.0, far), mix(15.0, 27.0, far), office), select(mix(17.0, 42.0, far), 15.0, mode >= 2), mode > 0) * select(mix(0.16, 1.30, pow(fract(r.y * 0.62 + r3 * 0.71), 1.7)) * mix(0.62, 1.18, clamp(q.y / size.y, 0.0, 1.0)), mix(0.45, 1.2, r.y), mode > 0) * mix(1.0, 2.3, smoothstep(350.0, 1300.0, dist)) * mix(1.0, 2.8, smoothstep(0.9, 3.2, lod)); // 창마다 밝기가 크게 다르고, 천장 등에 가까운 위쪽이 밝다
     let dayin = (day_in * (1.0 - cover_) * (1.0 - film) + vec3(select(0.0, select(0.20, 1.45, store), store || mode >= 2) * (0.35 + 0.65 * il) * dot(w.amb, vec3(0.33)))) * (1.0 - w.night) * (1.0 - shutter); // 낮에도 가게 안은 조명과 하늘빛으로 어렴풋이 보인다
     s.glow = see * (tone * il * lum * on + dayin) * seen * (1.0 - bar) * (1.0 - clear) + s.base * street_glow(w, v) * (1.0 - seen) * (0.72 + 9.0 * far_pool(wp.xz + w.origin, w, dist));
     // 멀어서 따로 세우지 않는 간판의 불빛: 상가 아래쪽에 색색으로 흩어진다

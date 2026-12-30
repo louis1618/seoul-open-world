@@ -61,7 +61,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 밤하늘에 번지는 도시의 불빛
     let dp = dusk_part(w); let glow = mix(night_sky(w, V.y), dusk(w, V) / view.exposure, dp); let va = max(w.night * 0.96, dp) * smoothstep(-0.10, 0.0, V.y);
     // 흐린 낮에는 구름 밑의 뿌연 공기가, 맑은 낮에는 지평선으로 갈수록 두꺼워지는 옅은 먼지층이 하늘 바탕에 깔린다
-    let mk = murk(w); let vy = max(V.y, 0.012); let day = (1.0 - va) * smoothstep(-0.05, 0.0, V.y) * (1.0 - w.night) * exp(-max(eye.y, 0.0) / 1600.0); let ob = over * day; let grey = mk.rgb * mix(1.0, 1.42, smoothstep(0.0, 0.35, V.y));
+    let mk = murk(w); let vy = max(V.y, 0.012); let day = (1.0 - va) * smoothstep(-0.05, 0.0, V.y) * (1.0 - w.night) * exp(-max(eye.y, 0.0) / 1600.0); let ob = over * day; let grey = mk.rgb * mix(1.0 + 0.34 * w.rain * smoothstep(60.0, 260.0, eye.y), 1.42, smoothstep(0.0, 0.35, V.y));
     let dusty = (1.0 - exp(-1500.0 * mk.w / vy)) * (1.0 - over) * day; let pale = (1.0 - exp(-0.075 / max(vy, 0.05))) * smoothstep(3.0, 14.0, w.high) * (1.0 - over) * day * (1.0 - dusty);
     var back = vec4(glow * va + grey * ob + mk.rgb * mix(1.0, 1.12, V.y) * dusty + w.amb * vec3(2.35, 2.20, 2.02) * pale, va + ob + dusty + pale) * open; // 미리 곱한 색
     let clear = mix(21000.0, 34000.0, over) / (1.0 + max(w.haze - 2.7, 0.0) * 0.13); // 구름이 뿌연 공기에 묻히는 거리

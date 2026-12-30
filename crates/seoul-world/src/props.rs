@@ -342,6 +342,7 @@ fn greens(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
     // 8 m 격자마다 지표 종류에 맞는 확률로 심는다
     let n = 64;
     // 궁궐 뜰은 오래된 나무로 빽빽하다
+    let walks = paths(c);
     let court = c.t.buildings.iter().filter(|b| b.kind == 9 && b.height > 3.7).count() > 12;
     for j in 0..n {
         for i in 0..n {
@@ -362,7 +363,7 @@ fn greens(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
                 0 => (0.022, 4.0, 7.5, 0),
                 _ => (0.0, 1.0, 1.0, 0),
             };
-            if a < prob && clear(c, p, 2.5) && c.w.runway_at(c.o[0] + p[0], c.o[1] + p[1]).is_none() && !near_runway(c, p) {
+            if a < prob && !on_path(&walks, p, 1.6) && clear(c, p, 2.5) && c.w.runway_at(c.o[0] + p[0], c.o[1] + p[1]).is_none() && !near_runway(c, p) {
                 tree(c, m, p, lerp(h0, h1, h), kind, rng, detail);
             }
         }
@@ -371,13 +372,14 @@ fn greens(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
 /// 숲: 나무 갓이 서로 맞닿게 6 m마다 한 그루. 수종은 무리 지어 바뀐다.
 fn woods(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
     let n = 86;
+    let walks = paths(c);
     let s = crate::data::TILE / n as f32;
     for j in 0..n {
         for i in 0..n {
             let p = [(i as f32 + rng.range(0.1, 0.9)) * s, (j as f32 + rng.range(0.1, 0.9)) * s];
             let (a, h, r) = (rng.f(), rng.f(), rng.f());
             let v = c.cover(p);
-            if v & 31 != 2 || v & (128 | 32) != 0 || a > 0.94 || !clear(c, p, 2.0) || c.w.runway_at(c.o[0] + p[0], c.o[1] + p[1]).is_some() || near_runway(c, p) {
+            if v & 31 != 2 || v & (128 | 32) != 0 || a > 0.94 || on_path(&walks, p, 0.9) || !clear(c, p, 2.0) || c.w.runway_at(c.o[0] + p[0], c.o[1] + p[1]).is_some() || near_runway(c, p) {
                 continue;
             }
             // 소나무가 많은 자락과 참나무가 많은 자락
@@ -387,6 +389,13 @@ fn woods(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
             tree(c, m, p, lerp(7.5, 14.0, h * h * 0.5 + h * 0.5), kind, rng, detail);
         }
     }
+}
+/// 사람 길(산책로, 데크, 육교)의 토막들: 나무가 길 한가운데를 뚫고 서지 않게 비운다
+fn paths(c: &Ctx) -> Vec<(V2, V2, f32)> {
+    c.t.edges.iter().filter(|e| e.k == 9).flat_map(|e| (1..e.pts.len()).map(move |i| ([e.pts[i - 1][0], e.pts[i - 1][2]], [e.pts[i][0], e.pts[i][2]], e.wide[i - 1].max(e.wide[i]) * 0.5))).collect()
+}
+fn on_path(v: &[(V2, V2, f32)], p: V2, gap: f32) -> bool {
+    v.iter().any(|(a, b, h)| len(sub(closest(*a, *b, p).0, p)) < h + gap)
 }
 fn near_runway(c: &Ctx, p: V2) -> bool {
     let q = add(c.o, p);
@@ -452,7 +461,7 @@ pub fn tree(c: &Ctx, m: &mut PropMesh, p: V2, h: f32, kind: u8, rng: &mut Rng, d
             let b = m.leaf.pos.len() as u32;
             for (s, yy, uu, vv, up) in [(-1.0, y - 0.1, u, 1.0, 0.1), (1.0, y - 0.1, u + 0.25, 1.0, 0.1), (1.0, y + h, u + 0.25, 0.5, 1.0), (-1.0, y + h, u, 0.5, 1.0)] {
                 let nr = norm3([d[0] * s * 0.6, 0.35 + up * 0.8, d[1] * s * 0.6]);
-                m.leaf.v([p[0] + d[0] * w * s, yy, p[1] + d[1] * w * s], nr, [uu, vv], [(kind as f32 + if wood { 0.65 } else { 0.35 }) / 4.0, 1.0, up, seed]);
+                m.leaf.v([p[0] + d[0] * w * s, yy, p[1] + d[1] * w * s], nr, [uu, vv], [(kind as f32 + if wood { 0.82 } else { 0.35 }) / 4.0, 1.0, up, seed]);
             }
             m.leaf.idx.extend([b, b + 1, b + 2, b, b + 2, b + 3]);
         }
@@ -510,15 +519,20 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
         if !detail {
             continue;
         }
+        // 집과 가게가 늘어선 좁은 길에는 가로등 대신 등을 단 전봇대와 전선이 이어진다
+        let wired = major && total > 24.0 && strung(c, e);
+        if wired {
+            poles(c, m, e, &at, &rb, total, rng);
+        }
         if major {
             let step = 32.0;
             let mut s = step * 0.35;
             let mut alt = 1.0f32;
-            while s < total {
+            while s < total && !wired {
                 let (p, d, y, ground, vf) = at(s);
                 let half = half_at(&rb, s);
                 let side = if e.oneway() { 1.0 } else { alt };
-                let mut q = add(p, mul(right(d), side * (half + if ground { 0.7 } else { 0.05 })));
+                let mut q = add(p, mul(right(d), side * (half + if ground { 0.7 } else { 0.26 })));
                 // 곁길이나 넓어진 차로 안에는 세우지 않는다
                 if ground {
                     match c.off_road(q, mul(right(d), side), 0.6) {
@@ -549,7 +563,11 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
                 if c.inside(q) && vf & 2 == 0 && !c.pokes(q, if ground { c.y(q) } else { y }, if e.k <= 3 { 9.7 } else { 7.2 }) && (!ground || (v & (128 | 32) == 0) || half > 5.0 && v & 128 == 0) {
                     c.take(q, 0.8);
                     lit.push(q);
-                    lamp(m, [q[0], if ground { c.y(q) + 0.05 } else { y }, q[1]], mul(right(d), -side), if e.k <= 3 { 9.5 } else { 7.0 });
+                    // 다리에서는 상판 옆으로 내민 콘크리트 받침대 위에 세운다
+                    if !ground {
+                        m.block2([q[0], y - 0.45, q[1]], d, 0.30, 0.24, 1.37, [0.40, 0.395, 0.375, 0.0], [0.43, 0.425, 0.405, 0.0], true);
+                    }
+                    lamp(m, [q[0], if ground { c.y(q) + 0.05 } else { y + 0.92 }, q[1]], mul(right(d), -side), if e.k <= 3 { 9.5 } else { 7.0 });
                     let street = crate::signs::hash(c.w.name(e.name));
                     if ground && (2..=3).contains(&e.k) && e.name != 0 && (street >> 9) % 10 < 7 && c.t.buildings.iter().any(|b| !b.shops.is_empty() && len(sub(b.pts[0], q)) < 60.0) {
                         banner(c, m, [q[0], c.y(q) + 0.05, q[1]], d, street >> 3);
@@ -563,7 +581,7 @@ fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
                     signal_post(c, m, e, end, &at, total, half_at(&rb, if end == 0 { e.trim[0] } else { total - e.trim[1] }));
                 }
             }
-        } else if e.k == 6 && total > 24.0 && !e.bridge() && !e.tunnel() {
+        } else if (e.k == 6 || e.k == 7 && half < 3.6 && strung(c, e)) && total > 24.0 && !e.bridge() && !e.tunnel() {
             poles(c, m, e, &at, &rb, total, rng);
         }
     }
@@ -688,33 +706,43 @@ fn poles(c: &Ctx, m: &mut PropMesh, e: &Edge, at: &At, rb: &[Rib], total: f32, r
     let side = if e.a % 2 == 0 { 1.0 } else { -1.0 };
     let n = (total / 34.0).floor().max(1.0) as i32;
     let mut prev: Option<(V3, V2)> = None;
+    let home = side;
     for i in 0..=n {
-        let s = (total / n as f32 * i as f32).clamp(4.0, total - 4.0);
-        let (p, d, _, ground, _) = at(s);
-        if near_major(c, p) {
-            prev = None;
-            continue;
-        }
-        let r = right(d);
-        let half = half_at(rb, s);
-        // 좁은 골목에서는 차가 지나게 담장에 바짝 붙인다
-        let mut q = add(p, mul(r, side * (half - if half < 2.0 { 0.05 } else { 0.25 })));
-        if half < 2.4 && c.cover(q) & 128 != 0 || c.pokes(q, c.y(p), 11.0) {
-            prev = None;
-            continue;
-        }
-        if !ground || !c.inside(q) || c.cover(q) & 128 != 0 {
-            q = add(p, mul(r, side * (half - 0.9)));
-            if !ground || !c.inside(q) || c.cover(q) & 128 != 0 {
-                prev = None;
-                continue;
+        let s0 = (total / n as f32 * i as f32).clamp(4.0, total - 4.0);
+        // 문 앞이나 건물에 막히면 앞뒤로 조금씩, 그래도 안 되면 맞은편에서 자리를 찾는다
+        let spot = |s: f32, side: f32| -> Option<(V2, V2, V2)> {
+            let (p, d, _, ground, _) = at(s);
+            if !ground || near_major(c, p, if e.k >= 6 { 4 } else { 3 }) {
+                return None;
             }
-        }
-        // 네거리 한가운데나 다른 골목 안에는 서지 않는다
-        if c.kerb(q) < -0.30 {
+            let r = right(d);
+            let half = half_at(rb, s);
+            // 차 한 대 폭의 골목에서는 꺾이는 안쪽과 길 끝에 세우지 않는다: 차가 돌며 긁는 자리다
+            if half < 2.6 {
+                let turn = dot(at((s + 6.0).min(total)).1, right(at((s - 6.0).max(0.0)).1));
+                if !(6.5..=total - 6.5).contains(&s) || turn * side > 0.10 || turn.abs() > 0.45 {
+                    return None;
+                }
+            }
+            // 좁은 골목에서는 차가 지나게 담장에 바짝 붙인다
+            let mut q = add(p, mul(r, side * (half - if e.k < 6 { -0.45 } else if e.k == 7 { -0.10 } else if half < 2.0 { 0.05 } else { 0.25 })));
+            if half < 2.4 && c.cover(q) & 128 != 0 || c.pokes(q, c.y(p), 11.0) || !c.free(q, 0.5) || e.k < 6 && c.on_zebra(q) {
+                return None;
+            }
+            if !c.inside(q) || c.cover(q) & 128 != 0 {
+                q = add(p, mul(r, side * (half - 0.9)));
+                if e.k < 6 || !c.inside(q) || c.cover(q) & 128 != 0 {
+                    return None;
+                }
+            }
+            // 네거리 한가운데나 다른 골목 안에는 서지 않는다
+            (if e.k < 6 { c.kerb(q) >= 0.35 && c.cover(q) & 32 == 0 } else { c.kerb(q) >= if e.k == 7 { 0.0 } else { -0.30 } }).then_some((q, r, d))
+        };
+        let found = [home, -home].into_iter().find_map(|k| [0.0f32, 3.0, -3.0, 6.0, -6.0, 9.0, -9.0].into_iter().filter(|o| (4.0..=total - 4.0).contains(&(s0 + o))).find_map(|o| spot(s0 + o, k).map(|v| (v, k))));
+        let Some(((q, r, d), side)) = found else {
             prev = None;
             continue;
-        }
+        };
         let y = c.y(q);
         let top = [q[0], y + 10.5, q[1]];
         m.put(if rng.chance(0.4) { "pole_t" } else { "pole" }, [q[0], y, q[1]], r);
@@ -788,6 +816,22 @@ fn pylon(c: &Ctx, m: &mut PropMesh, p: V2, ang: f32) {
 }
 
 /// 큰길과 그 보도 위인지.
-fn near_major(c: &Ctx, p: V2) -> bool {
-    c.t.edges.iter().any(|e| (1..=4).contains(&e.k) && !e.tunnel() && e.pts.windows(2).any(|s| len(sub(closest([s[0][0], s[0][2]], [s[1][0], s[1][2]], p).0, p)) < e.width * 0.5 + 6.0))
+/// 전선이 걸린 길인지: 차로가 좁고, 둘레에 아파트나 사옥보다 낮은 상가와 집이 훨씬 많다
+fn strung(c: &Ctx, e: &Edge) -> bool {
+    if !(4..=7).contains(&e.k) || e.width > 10.5 || e.bridge() || e.tunnel() {
+        return false;
+    }
+    let p = e.pts[e.pts.len() / 2];
+    let (mut low, mut tall) = (0, 0);
+    for b in c.t.buildings.iter().filter(|b| len(sub(b.pts[0], [p[0], p[2]])) < 50.0) {
+        match b.kind {
+            0..=2 => low += 1,
+            3..=5 | 10 => tall += 1,
+            _ => {}
+        }
+    }
+    low >= 5 && low >= tall * 3
+}
+fn near_major(c: &Ctx, p: V2, top: u8) -> bool {
+    c.t.edges.iter().any(|e| (1..=top).contains(&e.k) && !e.tunnel() && e.pts.windows(2).any(|s| len(sub(closest([s[0][0], s[0][2]], [s[1][0], s[1][2]], p).0, p)) < e.width * 0.5 + 6.0))
 }

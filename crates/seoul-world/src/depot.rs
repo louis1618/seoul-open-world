@@ -894,7 +894,8 @@ pub fn way(net: &Metro, li: usize, ti: usize, s0: f64, s1: f64, ground: &dyn Fn(
         let d = t.dir(s);
         let (q2, d) = ([q[0] as f32, q[2] as f32], [d[0] as f32, d[1] as f32]);
         let gap = other.and_then(|o| o.beside(q2, q[1] as f32)).map(|v| dot(sub(v, q2), right(d))).filter(|g| g.abs() > 2.6 && g.abs() < 9.0);
-        let half = |x: &Stop| (l.cars as f64 * l.car as f64 * 0.5 + 2.0 - (x.s - s).abs() + if t.round && (x.s - s).abs() > t.total * 0.5 { t.total } else { 0.0 }) > 0.0;
+        let away = |x: &Stop| { let v = (x.s - s).abs(); if t.round { v.min((t.total - v).abs()) } else { v } };
+        let half = |x: &Stop| away(x) < l.cars as f64 * l.car as f64 * 0.5 + 2.0;
         Rib { p: q2, y: q[1] as f32, r: right(d), d, kind: t.kind_at(s), gap, inside: t.stops.iter().any(half), s: s as f32 }
     }).collect();
     for w in ribs.windows(2) {
@@ -1042,9 +1043,9 @@ pub fn way(net: &Metro, li: usize, ti: usize, s0: f64, s1: f64, ground: &dyn Fn(
             let v = sg * 2.66;
             let steel = c(PAINT, 128, 132, 130);
             let w = add(q, mul(r, v));
-            p.cube(w, d, y - 0.4, 0.12, 0.012, 7.2, steel);
-            for z in [-0.11f32, 0.11] {
-                p.cube(add(w, mul(d, z)), d, y - 0.4, 0.010, 0.10, 7.2, steel);
+            p.cube(w, d, y - 0.4, 0.15, 0.015, 7.2, steel);
+            for z in [-0.14f32, 0.14] {
+                p.cube(add(w, mul(d, z)), d, y - 0.4, 0.013, 0.14, 7.2, steel);
             }
             let at = |v: f32, h: f32| p.at(add(q, mul(r, v)), y + h);
             let (a, b, e, g) = (at(v, 6.35), at(0.0, 6.12), at(v, 5.45), at(sg * 0.35, 5.52));
@@ -1055,6 +1056,15 @@ pub fn way(net: &Metro, li: usize, ti: usize, s0: f64, s1: f64, ground: &dyn Fn(
                 let m = |k: f32| [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
                 p.m.tube(m(0.06), m(0.20), 0.062, 0.062, 8, c(PAINT, 120, 66, 44), true);
             }
+            p.mark();
+        }
+        // 멀리서는 기둥과 팔만: 한강 다리 위의 전차선 기둥 줄은 1 km 밖에서도 보인다
+        if far && s >= s0 && s < s1 && open(s) && !inside(s) {
+            let (q, y, d, sg) = outer(s);
+            let r = right(d);
+            let steel = c(PAINT, 128, 132, 130);
+            p.cube(add(q, mul(r, sg * 2.66)), d, y - 0.4, 0.17, 0.17, 7.2, steel);
+            p.m.tube(p.at(add(q, mul(r, sg * 2.66)), y + 6.3), p.at(q, y + 6.1), 0.05, 0.05, 4, steel, false);
             p.mark();
         }
         // 줄 한 칸을 여덟 토막으로 나눠 그린다

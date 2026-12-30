@@ -300,6 +300,12 @@ def heights(L):
             for u, w in zip(up_, lo_): extra.append((w, y[u]-7.6, 2.5+it)); extra.append((u, y[u], 1.0))
     for li, ti in X:
         o = n0[li, ti]; t = L[li]["tr"][ti]; n = len(t[0]); D = t[4]; D["y"] = np.where(np.isfinite(D["fix"]), D["fix"], y[o:o+n]); sag(D, t[1] == 1) if L[li]["id"] in OWN else None; t[1] = np.where((t[1] == 0) & (D["y"] > D["hg"]+2.2), 1, t[1]) if L[li]["id"] in OWN else t[1]; g_ = np.abs(np.diff(D["y"]))/np.maximum(np.diff(D["s"]), .5)
+        # 굴로 들어가는 비탈: 굴이라고 적혔어도 땅 위로 솟은 데까지는 고가와 지상 선로로 그린다. 그러지 않으면 열차가 선로 없이 떠서 캄캄하게 지나간다
+        out = (t[1] == 2) & (D["y"] > D["hg"]-.3); k = np.flatnonzero(out)
+        for q, e in zip(*rtree.query(shapely.points(t[0][k]), "dwithin", 9.0)) if len(k) else ():   # 찻길과 같은 높이로 겹치는 토막은 그대로 둔다: 차도 한가운데에 선로 바닥이 놓이면 안 된다
+            r = RD[e]; c_ = shapely.Point(t[0][k[q]]); m = RG[e].project(c_); u = np.r_[0, np.cumsum(np.hypot(np.diff(r["x"]), np.diff(r["z"])))]
+            if RG[e].distance(c_) < r["w"]/2+1.2 and np.interp(m, u, np.asarray(r["tun"], float)) < .5 and -4.8 < np.interp(m, u, r["y"])-D["y"][k[q]] < 5.0: out[k[q]] = False
+        t[1] = np.where(out, np.where(D["y"] > D["hg"]+2.2, 1, 0), t[1])
         w = np.nonzero((g_ > .045) & ~(np.isfinite(D["fix"][1:]) & np.isfinite(D["fix"][:-1])))[0]
         if len(w): print(L[li]["id"], ti, "가파른 곳", len(w), round(float(g_[w].max()), 3), [tuple(t[0][i].round().astype(int).tolist()) for i in w[:3]])
     return L
