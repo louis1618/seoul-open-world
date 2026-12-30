@@ -547,7 +547,8 @@ fn near(w: &World, t: &seoul_world::data::TileData, b: &mut Built) {
     c.signs.append(&p.signs);
     c.letters.append(&p.letters);
     b.beams = crate::rays::proxy(&[(&c.walls, Sort::Wall), (&c.bays, Sort::Wall), (&r.road, Sort::Road), (&c.signs, Sort::Sign), (&p.solid, Sort::Solid)]);
-    let (c1, r1, p1) = (city::build(w, t, false), roads::build(w, t, 1), props::build(w, t, false));
+    let (mut c1, r1, p1) = (city::build(w, t, false), roads::build(w, t, 1), props::build(w, t, false));
+    c1.letters.append(&p1.letters);
     let v = &mut b.parts;
     for (lod, span, m) in [(0, UptoMid, earth(w, t, 0, &c.shops)), (1, Far, earth(w, t, 1, &[]))] {
         let mut list = split(&m);
@@ -569,6 +570,7 @@ fn near(w: &World, t: &seoul_world::data::TileData, b: &mut Built) {
     v.cells(&pegs, split(&c.signs.sieve(0.11)), Sign, Mid, false);
     v.cells(&pegs, split(&c.signs.sieve(0.32)), Sign, Far, false);
     v.cells(&pegs, split(&c.letters), Letters, UptoMid, false);
+    v.cells(&pegs, split(&c1.letters), Letters, Far, false);
     v.cells(&pegs, split(&p.solid), Solid, Near, false);
     v.cells(&pegs, split(&p.solid.sieve(0.11)), Solid, Mid, true);
     v.cells(&pegs, split(&p1.solid), Solid, Far, true);
