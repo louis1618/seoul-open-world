@@ -483,16 +483,16 @@ fn glyphs(p: &Path) -> Image {
     d.truncate((0..l).map(|i| ((w >> i) * (h >> i) * 4) as usize).sum());
     image(d, w, h, 1, l, false, false)
 }
-/// 외벽 양식표와 간판 글자색을 셰이더가 읽는 정수 텍스처로. 한 줄에 양식 하나, 100번째 줄부터 색.
+/// 외벽 양식표와 간판 글자색을 셰이더가 읽는 정수 텍스처로. 한 줄에 양식 하나, 160번째 줄부터 색.
 fn looks(l: &seoul_world::data::Looks) -> Image {
-    let (w, h) = (10usize, 164usize);
+    let (w, h) = (11usize, 224usize);
     let mut d = vec![0f32; w * h * 4];
     for (i, r) in l.rows.iter().enumerate() {
         d[i * w * 4..i * w * 4 + r.len()].copy_from_slice(r);
     }
     for (i, c) in l.inks.iter().enumerate() {
         for (k, v) in c.iter().enumerate() {
-            d[(100 + i) * w * 4 + k] = (*v as f32 / 255.0).powf(2.2);
+            d[(160 + i) * w * 4 + k] = (*v as f32 / 255.0).powf(2.2);
         }
     }
     let mut i = Image::new(Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 }, TextureDimension::D2, d.iter().flat_map(|f| f.to_bits().to_le_bytes()).collect(), TextureFormat::Rgba32Uint, RenderAssetUsages::RENDER_WORLD);

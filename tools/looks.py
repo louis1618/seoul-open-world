@@ -1,13 +1,13 @@
 """건물 외벽 양식표. 색은 선형 반사율, 길이는 m. 광화문~종각의 이름난 건물은 현장 사진을 보고 하나씩 맞췄다."""
 COLS = ["fh","gf","cw","x0","x1","y0","y1","dep", "wr","wg","wb","layer","scale","rough","jx","jy", "gr","gg","gb","mirror","fr","fg","fb","fw",
-        "nx","ny","lit","office","ar","ag","ab","pat", "s0","s1","top","crown","gtype","ends","metal","col"]
+        "nx","ny","lit","office","ar","ag","ab","pat", "s0","s1","top","crown","gtype","ends","metal","col", "br","bg","bb","mot"]
 BASE = dict(fh=3.6, gf=0, cw=3, x0=.2, x1=.8, y0=.28, y1=.8, dep=.16, wall=(.5,.5,.48), layer=5, scale=.3, rough=.8, jx=0, jy=0, glass=(.03,.036,.042), mirror=.25,
-            frame=(.12,.12,.125), fw=.05, nx=1, ny=1, lit=.42, office=0, acc=(.3,.3,.3), pat=0, s0=0, s1=0, top=.6, crown=0, gtype=0, ends=0, metal=0, col=0)
+            frame=(.12,.12,.125), fw=.05, nx=1, ny=1, lit=.42, office=0, acc=(.3,.3,.3), pat=0, s0=0, s1=0, top=.6, crown=0, gtype=0, ends=0, metal=0, col=0, two=(.3,.3,.3), mot=0)
 STYLES = []; NAME = {}
 def S(name, **k):
     d = {**BASE, **k}; y = max(d["wall"]); d["wall"] = tuple(v*(min(y, .44)+(max(y, .44)-.44)*.5)/y for v in d["wall"])   # 때 탄 외벽은 새 칠보다 어둡다
     r = [d[c] for c in COLS[:8]]+list(d["wall"])+[d["layer"], d["scale"], d["rough"], d["jx"], d["jy"]]+list(d["glass"])+[d["mirror"]]+list(d["frame"])+[d["fw"]]
-    r += [d["nx"], d["ny"], d["lit"], d["office"]]+list(d["acc"])+[d["pat"], d["s0"], d["s1"], d["top"], d["crown"], d["gtype"], d["ends"], d["metal"], d["col"]]
+    r += [d["nx"], d["ny"], d["lit"], d["office"]]+list(d["acc"])+[d["pat"], d["s0"], d["s1"], d["top"], d["crown"], d["gtype"], d["ends"], d["metal"], d["col"]]+list(d["two"])+[d["mot"]]
     assert len(r) == len(COLS); NAME[name] = len(STYLES); STYLES.append([float(v) for v in r])
 # pat: 1 창 안쪽에 스팬드럴 판(s0~s1) 2 기둥 띠를 둘째 색으로 3 층 띠를 둘째 색으로 4 가로 루버 5 도톰한 정사각 창
 # gtype: 0 창 그대로 1 가게 유리 2 높은 로비 유리 3 돌기둥과 그늘진 회랑. crown: 0 벽 1 둘째 색 2 설비 루버
@@ -117,6 +117,34 @@ S("curtain_teal", wall=(.42,.45,.45), rough=.32, metal=.7, fh=4.0, gf=4.8, cw=1.
 S("curtain_deepblue", wall=(.34,.38,.42), rough=.32, metal=.7, fh=4.0, gf=4.8, cw=1.5, x0=.025, x1=.975, y0=0, y1=1, dep=.07, glass=(.012,.050,.135), mirror=.62, pat=1, s0=.76, s1=.99, acc=(.020,.075,.190), office=1, gtype=2, lit=.5, top=2.2, crown=1)
 S("stone_red", wall=(.300,.128,.094), layer=9, scale=1.15, rough=.40, fh=3.8, gf=4.6, cw=2.4, x0=.16, x1=.84, y0=.24, y1=.86, dep=.24, nx=2, jx=1.2, jy=.95, mirror=.35, office=1, gtype=1, lit=.45, ends=.9, top=2.4)
 S("ribbon_green", wall=(.74,.74,.71), layer=5, scale=.15, rough=.42, fh=3.7, gf=4.2, cw=1.6, x0=0, x1=1, y0=.38, y1=.92, dep=.12, glass=(.018,.095,.080), mirror=.5, nx=1, fw=.05, office=1, gtype=1, lit=.45, ends=.7, jx=1.6, top=2.0)
+# --- 아파트 단지 (3, 10): 지은 때마다 다른 옷. two = 단지의 색, mot = 칠하는 자리의 합 ---
+TOP, LINE, CORE, BASE_, FIVE, MOSAIC, STRIPE, CROWN_, WAVE, FULL, HALL = (1 << i for i in range(11))   # 꼭대기 두 층, 집 사이 세로띠, 가운데 덩어리, 아래 돌 기단, 다섯 층마다 가로줄, 흩은 판, 측벽: 세로 두 줄, 머리, 물결, 전체, 복도식 뒷면
+ROOF = lambda k: k*2048   # 옥상: 0 평지붕과 옥탑, 1 박공 장식, 2 테를 두른 옥탑, 3 얇은 차양
+APT_OLD, APT_MID, APT_NEW, APT_TALL = [], [], [], []
+def Apt(group, name, wall, acc, two, mot, **k):
+    S(name, **{**dict(wall=wall, acc=acc, two=two, mot=mot, layer=5, scale=.18, fh=2.85, cw=4.1, x0=.045, x1=.955, y0=.37, y1=.90, dep=.30, glass=(.030,.038,.044), nx=4, fw=.055, frame=(.56,.56,.55), pat=3, lit=.55, ends=.2, top=1.2), **k}); [g.append(name) for g in group]
+al = dict(frame=(.10,.10,.105), fw=.06)   # 짙은 창틀
+Apt([APT_OLD], "old_cream", (.74,.67,.53), (.62,.55,.42), (.300,.150,.085), HALL|STRIPE|FIVE, cw=4.0)
+Apt([APT_OLD], "old_blue", (.76,.76,.74), (.60,.62,.63), (.090,.215,.420), HALL|TOP|CROWN_, cw=4.2)
+Apt([APT_OLD], "old_pink", (.72,.585,.50), (.60,.46,.38), (.400,.125,.090), LINE|STRIPE, cw=3.9)
+Apt([APT_OLD], "old_green", (.75,.75,.70), (.58,.60,.54), (.075,.260,.160), HALL|TOP|STRIPE, cw=4.1)
+Apt([APT_OLD], "old_sky", (.64,.66,.66), (.52,.55,.56), (.210,.430,.560), WAVE|FIVE, cw=4.3)
+Apt([APT_OLD], "old_ochre", (.77,.69,.48), (.64,.55,.36), (.560,.290,.060), CORE|CROWN_, cw=4.0)
+Apt([APT_OLD], "old_white", (.76,.755,.73), (.61,.60,.57), (.360,.350,.335), HALL|STRIPE, cw=4.2)
+Apt([APT_MID], "mid_brown", (.72,.655,.545), (.58,.51,.41), (.205,.105,.062), LINE|BASE_|STRIPE|ROOF(1), cw=4.1)
+Apt([APT_MID], "mid_orange", (.77,.75,.70), (.62,.59,.53), (.600,.225,.070), TOP|CROWN_|ROOF(1), cw=4.0)
+Apt([APT_MID], "mid_teal", (.75,.74,.68), (.59,.59,.54), (.070,.290,.290), LINE|WAVE|ROOF(1), cw=4.2)
+Apt([APT_MID], "mid_navy", (.67,.68,.68), (.53,.545,.555), (.045,.085,.215), CORE|STRIPE|ROOF(2), cw=4.0)
+Apt([APT_MID], "mid_pinkgrey", (.70,.64,.60), (.56,.51,.48), (.310,.255,.245), LINE|FIVE|CROWN_|ROOF(1), cw=3.9)
+Apt([APT_MID], "mid_olive", (.74,.70,.58), (.59,.555,.44), (.235,.270,.105), TOP|STRIPE|BASE_|ROOF(2), cw=4.1)
+Apt([APT_NEW], "new_char", (.68,.68,.665), (.50,.50,.49), (.062,.066,.074), LINE|BASE_|CROWN_|ROOF(2), cw=3.9, y0=.24, y1=.92, dep=.16, nx=2, mirror=.35, **al)
+Apt([APT_NEW], "new_brown", (.71,.665,.585), (.53,.49,.42), (.118,.074,.050), CORE|LINE|BASE_|STRIPE|ROOF(2), cw=4.0, y0=.22, y1=.92, dep=.18, nx=3, mirror=.35, **al)
+Apt([APT_NEW], "new_copper", (.60,.60,.59), (.44,.44,.43), (.360,.165,.070), MOSAIC|BASE_|WAVE|ROOF(2), cw=3.7, y0=.22, y1=.93, dep=.16, nx=2, mirror=.35, **al)
+Apt([APT_NEW], "new_white", (.80,.80,.785), (.56,.565,.57), (.215,.225,.240), MOSAIC|BASE_|FULL|ROOF(3), cw=3.8, y0=.18, y1=.93, dep=.14, nx=2, mirror=.4, **al)
+Apt([APT_TALL], "tall_glass", (.44,.465,.49), (.30,.325,.35), (.74,.74,.73), LINE|BASE_|STRIPE|ROOF(3), fh=2.95, cw=3.4, rough=.45, metal=.35, y0=.10, y1=.95, dep=.10, glass=(.020,.034,.046), nx=2, mirror=.55, **al)
+Apt([APT_TALL], "tall_dark", (.150,.155,.165), (.095,.10,.108), (.66,.655,.63), LINE|TOP|STRIPE|ROOF(3), fh=2.95, cw=3.6, y0=.14, y1=.94, dep=.12, glass=(.022,.032,.040), nx=2, mirror=.5, **al)
+Apt([APT_TALL], "tall_white", (.79,.79,.775), (.55,.555,.56), (.085,.090,.100), MOSAIC|LINE|BASE_|CROWN_|ROOF(2), fh=2.95, cw=3.6, y0=.15, y1=.94, dep=.12, nx=2, mirror=.45, **al)
+Apt([APT_TALL], "tall_bronze", (.58,.53,.45), (.40,.36,.30), (.165,.110,.068), CORE|LINE|BASE_|STRIPE|ROOF(2), fh=2.95, cw=3.5, y0=.14, y1=.94, dep=.12, nx=2, mirror=.45, **al)
 # 종류별로 고를 수 있는 양식
 KINDS = {0: ["shop_tile_white","shop_teal","shop_ivory","shop_brick","shop_orange","shop_white_red","shop_granite","shop_brick_deep","shop_steel_grid","shop_black","shop_sky_tile","shop_ribbon","shop_white_yellow","shop_tile_brown","shop_pink_stone","shop_blue","shop_glass","shop_copper","shop_mint_tile","shop_metal","shop_green","shop_ivory","shop_conc_dark"], 1: ["villa_red","villa_granite","villa_yellow","villa_granite","villa_dark"], 2: ["house_red","house_stucco","villa_yellow","house_stucco"],
     3: ["apt_white","apt_beige","apt_grey","apt_white"], 4: ["curtain_blue","curtain_teal","curtain_dark","curtain_fin","curtain_deepblue","curtain_green","curtain_grid"], 5: ["stone_beige","stone_red","stone_white","ribbon_green","stone_grey","ribbon_white","pier_brown","ribbon_beige","conc_old"],

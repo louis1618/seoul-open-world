@@ -194,6 +194,9 @@ pub fn build_far(t: &TileData, min_h: f32) -> MeshBuf {
         let n = m.pos.len();
         m.uv1.resize(n - 12, [pack(b.style, hx * 2.0), b.height]);
         m.uv1.resize(n - 4, [pack(b.style, hz * 2.0), b.height]);
+        if matches!(b.kind, 3 | 10) && hx > hz * 1.55 {
+            m.col[n - 12..n - 4].fill(code(b.kind, BLANK, b.seed, b.height, hz * 2.0));
+        }
         m.uv1.resize(n, [0.0; 2]);
     }
     m
@@ -304,7 +307,7 @@ fn building(world: &World, t: &TileData, b: &Building, lanes: &Lanes, detail: bo
             let c4 = code(b.kind, PLANT, b.seed, b.height, q.len);
             w.quad([[r[0], top, r[1]], [l[0], top, l[1]], [l[0], top + parapet, l[1]], [r[0], top + parapet, r[1]]], [[0.0, 0.0], [q.len, 0.0], [q.len, parapet], [0.0, parapet]], c4);
         }
-        if detail && part == BLANK && b.label > 0 && b.height > 15.0 && q.len > 6.0 {
+        if part == BLANK && b.label > 0 && b.height > 15.0 && q.len > 6.0 {
             number(&mut m.letters, world, b, &q, top);
         }
         if part == SHOP {
@@ -384,7 +387,10 @@ fn building(world: &World, t: &TileData, b: &Building, lanes: &Lanes, detail: bo
         // 멀리서는 난간 안쪽이 보이지 않는다: 지붕을 난간 높이까지 올려 윤곽만 맞춘다
         w.polygon(std::slice::from_ref(&b.pts), |_| if detail { top } else { top + parapet }, code(b.kind, ROOF, b.seed, b.height, 0.0));
         if detail && b.lift < 0.1 {
-            roof_props(w, b, c, d, hx, hz, top, slab, fill, &mut rng);
+            roof_props(w, b, c, d, hx, hz, top, fill, &mut rng);
+        }
+        if matches!(b.kind, 3 | 10) && b.lift < 0.1 && b.height > 14.0 && fill > 0.35 && !(b.kind == 10 && b.height > 75.0 && b.seed % 4 != 3) {
+            attic(world, w, b, c, d, hx, hz, if detail { top } else { top + parapet - 0.02 }, slab, detail);
         }
     }
     if b.kind == 8 && detail {
@@ -560,8 +566,78 @@ fn roof_pitched(w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y
     }
 }
 
+/// 아파트 옥상: 계단실과 승강기 옥탑, 그 위에 지은 때마다 다른 머리 장식. 하늘을 등진 윤곽이라 먼 타일에도 세운다.
 #[allow(clippy::too_many_arguments)]
-fn roof_props(w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y: f32, slab: bool, fill: f32, rng: &mut Rng) {
+fn attic(world: &World, w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y: f32, slab: bool, detail: bool) {
+    let n = right(d);
+    let at = |a: f32, s: f32, h: f32| [c[0] + d[0] * a + n[0] * s, y + h - 0.02, c[1] + d[1] * a + n[1] * s];
+    let ok = |a: f32, s: f32| inside(&b.pts, [c[0] + d[0] * a + n[0] * s, c[1] + d[1] * a + n[1] * s]);
+    let form = world.looks.rows[b.style as usize].get(43).map_or(0, |v| *v as u32) >> 11;
+    let (plain, two) = ([pack(b.style, 0.0), 1.0], [pack(b.style, 0.0), -1.0]);
+    let plant = |k: f32| code(b.kind, PLANT, b.seed, 3.0, k);
+    let roof = code(b.kind, ROOF, b.seed, 3.0, 0.0);
+    w.uv1.resize(w.pos.len(), [0.0; 2]);
+    let cores = if slab { ((hx * 2.0 / 27.0).round() as i32).max(1) } else { 1 };
+    let (cx, cz) = (3.3f32.min(hx * 0.5), (hz * 0.55).min(3.5));
+    let tall = if b.kind == 10 || form >= 2 { 5.6 } else { 4.4 };
+    for i in 0..cores {
+        let a = ((i as f32 + 0.5) / cores as f32 * 2.0 - 1.0) * hx;
+        if !ok(a, 0.0) {
+            continue;
+        }
+        w.block2(at(a, hz * 0.05, 0.0), d, cx, cz, tall, plant(6.8), roof, false);
+        w.uv1.resize(w.pos.len(), plain);
+        match form {
+            1 => {
+                // 박공: 옥탑 위의 뾰족지붕
+                let (rx, rz, rise) = (cx + 0.7, cz + 0.6, 2.6);
+                let p = |u: f32, s: f32, h: f32| at(a + u, hz * 0.05 + s, tall + h);
+                for k in [1.0f32, -1.0] {
+                    w.quad([p(-rx * k, rz * k, 0.0), p(rx * k, rz * k, 0.0), p(rx * k, 0.0, rise), p(-rx * k, 0.0, rise)], [[-rx, 0.0], [rx, 0.0], [rx, rz], [-rx, rz]], plant(20.0));
+                    let (l, r, t) = (p(rx * k, rz * k, 0.0), p(rx * k, -rz * k, 0.0), p(rx * k, 0.0, rise));
+                    let o = w.pos.len() as u32;
+                    for (q, uv) in [(l, [-rz, 0.0]), (r, [rz, 0.0]), (t, [0.0, rise])] {
+                        w.v(q, [d[0] * k, 0.0, d[1] * k], uv, plant(20.0));
+                    }
+                    w.idx.extend([o, o + 1, o + 2]);
+                }
+                w.uv1.resize(w.pos.len(), two);
+            }
+            2 => {
+                // 옥탑 양옆에 선 벽과 이를 잇는 테
+                let (rx, rz, h) = (cx + 2.6, (cz + 1.2).min(hz * 0.94), tall + 2.4);
+                if ok(a + rx, 0.0) && ok(a - rx, 0.0) {
+                    for k in [1.0f32, -1.0] {
+                        w.block2(at(a + rx * k, hz * 0.05, 0.0), d, 0.28, rz, h, plant(20.0), plant(20.0), false);
+                        w.block2(at(a, hz * 0.05 + (rz - 0.35) * k, h - 0.9), d, rx, 0.35, 0.9, plant(20.0), plant(20.0), true);
+                    }
+                    w.uv1.resize(w.pos.len(), two);
+                }
+            }
+            3 => {
+                // 얇고 넓은 차양
+                let (rx, rz) = (cx + 3.4, (cz + 2.0).min(hz * 0.96));
+                if ok(a + rx, 0.0) && ok(a - rx, 0.0) {
+                    w.block2(at(a, hz * 0.05, tall + 0.6), d, rx, rz, 0.42, plant(20.0), plant(20.0), true);
+                    w.uv1.resize(w.pos.len(), two);
+                    for (u, s) in [(1.0f32, 1.0f32), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].into_iter().take(if detail { 4 } else { 0 }) {
+                        w.block2(at(a + (rx - 0.4) * u, hz * 0.05 + (rz - 0.4) * s, 0.0), d, 0.16, 0.16, tall + 0.6, plant(20.0), plant(20.0), false);
+                    }
+                    w.uv1.resize(w.pos.len(), plain);
+                }
+            }
+            _ => {}
+        }
+        if detail {
+            let p = at(a, 0.0, 0.0);
+            w.tube([p[0], y + tall - 0.4, p[2]], [p[0], y + tall + 5.0, p[2]], 0.06, 0.03, 4, code(b.kind, METAL, b.seed, 1.0, 0.1), false);
+            w.uv1.resize(w.pos.len(), [0.0; 2]);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn roof_props(w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y: f32, fill: f32, rng: &mut Rng) {
     if hx * hz < 9.0 || fill < 0.35 || b.height < 5.5 {
         return;
     }
@@ -627,17 +703,6 @@ fn roof_props(w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y: 
             }
             let p = at(0.0, 0.0);
             w.tube([p[0], y + tall - 0.1, p[2]], [p[0], y + tall + 11.0, p[2]], 0.16, 0.04, 6, metal(0.1), false);
-        }
-        3 | 10 => {
-            // 계단실·승강기 옥탑
-            let cores = if slab { ((hx * 2.0 / 26.0).round() as i32).max(1) } else { 1 };
-            for i in 0..cores {
-                let a = ((i as f32 + 0.5) / cores as f32 * 2.0 - 1.0) * hx;
-                if ok(a, 0.0) {
-                    w.block2(at(a, hz * 0.05), d, 3.4, (hz * 0.55).min(3.6), if b.kind == 10 { 6.5 } else { 4.6 }, plant(6.8), code(b.kind, ROOF, b.seed, 3.0, 0.0), false);
-                    w.tube([at(a, 0.0)[0], y + 4.0, at(a, 0.0)[2]], [at(a, 0.0)[0], y + 9.5, at(a, 0.0)[2]], 0.06, 0.03, 4, code(b.kind, METAL, b.seed, 1.0, 0.1), false);
-                }
-            }
         }
         0 | 1 | 2 | 5 | 7 => {
             let a = rng.range(-0.45, 0.45) * hx;
@@ -1192,7 +1257,20 @@ fn homely<'a>(w: &World, b: &Building, lay: &Layout, sides: impl Iterator<Item =
 
 /// 아파트 측벽의 동 번호.
 fn number(s: &mut MeshBuf, w: &World, b: &Building, q: &Wall, top: f32) {
+    let r = &w.looks.rows[b.style as usize];
+    let mot = r.get(43).map_or(0, |v| *v as u32);
+    // 짙게 칠한 벽에는 흰 글자, 밝은 벽에는 단지 색이나 짙은 회색
+    let dark = |c: &[f32]| c[0] * 0.21 + c[1] * 0.72 + c[2] * 0.07 < 0.30;
+    let over = mot & 128 != 0 || mot & 512 != 0 || mot & 256 != 0;
+    let ink = if dark(if over { &r[40..43] } else { &r[8..11] }) { 12 } else { 11 };
+    let ink = |k: f32| Ink { bg: [0, 0, 0], ink, font: 0, glow: signs::DARK, seed: k };
     let txt = b.label.to_string();
-    let em = (q.len * 0.72 / w.glyphs.width(&txt, 0)).min(2.9);
-    signs::letters(s, &w.glyphs, q.face(0.0, top - 5.5, 0.0), em, &txt, Ink { bg: [0, 0, 0], ink: 11, font: 0, glow: signs::DARK, seed: 0.0 }, 0.02, 1);
+    let em = (q.len * 0.74 / w.glyphs.width(&txt, 0)).min(3.9);
+    let name = w.estate(b);
+    let named = name.chars().count() > 1 && q.len > 7.0 && b.height > 30.0;
+    signs::letters(s, &w.glyphs, q.face(0.0, top - if named { 8.0 } else { 5.6 }, 0.0), em, &txt, ink(0.0), 0.02, 1);
+    if named {
+        let em = (q.len * 0.70 / w.glyphs.width(name, 0)).min(2.3);
+        signs::letters(s, &w.glyphs, q.face(0.0, top - 3.0, 0.0), em, name, ink(0.0), 0.02, 1);
+    }
 }

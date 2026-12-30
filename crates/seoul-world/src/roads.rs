@@ -1517,7 +1517,7 @@ fn sidewalk(w: &World, t: &TileData, o: V2, p: &Poly, m: &mut MeshBuf) {
         }
         r
     }).collect();
-    m.polygon(&rings, y, mat(M_WALK, 0, 1.0, 0));
+    m.settle(&rings, 0.02, y, mat(M_WALK, 0, 1.0, 0));
     sync(m);
     for r in &rings {
         edging(r, t, &y, m);

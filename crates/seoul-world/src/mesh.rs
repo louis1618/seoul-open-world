@@ -117,6 +117,23 @@ impl MeshBuf {
             self.idx.extend([b, b + 1, b + 2]);
         }
     }
+    /// 다각형을 가까운 점끼리 이은 세모로 덮고, 변의 가운데가 땅과 `tol`보다 어긋나는 자리에만 점을 더한다.
+    pub fn settle(&mut self, rings: &[Vec<V2>], tol: f32, y: impl Fn(V2) -> f32, col: [f32; 4]) {
+        let mut tin = Tin::new(triangulate(rings), y);
+        tin.relax();
+        for _ in 0..4 {
+            if tin.refine(tol) == 0 { break }
+            tin.relax();
+        }
+        for t in &tin.tris {
+            let b = self.pos.len() as u32;
+            for v in t {
+                let p = tin.pts[*v as usize];
+                self.v([p[0], tin.high[*v as usize], p[1]], [0.0, 1.0, 0.0], p, col);
+            }
+            self.idx.extend([b, b + 1, b + 2]);
+        }
+    }
     pub fn moved(mut self, d: V3) -> Self {
         for p in &mut self.pos {
             *p = [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
@@ -372,4 +389,125 @@ pub fn triangulate(rings: &[Vec<V2>]) -> Vec<[V2; 3]> {
             }
         })
         .collect()
+}
+
+/// 이웃을 아는 세모 그물. 모든 세모는 같은 쪽으로 돈다.
+struct Tin<F> {
+    pts: Vec<V2>,
+    high: Vec<f32>,
+    tris: Vec<[u32; 3]>,
+    /// 변(점 번호 작은 쪽부터)의 양쪽 세모
+    side: std::collections::HashMap<(u32, u32), [u32; 2]>,
+    y: F,
+}
+const NONE: u32 = u32::MAX;
+impl<F: Fn(V2) -> f32> Tin<F> {
+    fn new(list: Vec<[V2; 3]>, y: F) -> Self {
+        let mut at = std::collections::HashMap::new();
+        let (mut pts, mut tris) = (vec![], Vec::with_capacity(list.len()));
+        for t in list {
+            let q = t.map(|p| *at.entry(p.map(f32::to_bits)).or_insert_with(|| { pts.push(p); pts.len() as u32 - 1 }));
+            tris.push(q);
+        }
+        let high = pts.iter().map(|p| y(*p)).collect();
+        let mut s = Tin { pts, high, tris, side: Default::default(), y };
+        for i in 0..s.tris.len() {
+            for (a, b) in edges(s.tris[i]) { s.join(a, b, i as u32); }
+        }
+        s
+    }
+    fn join(&mut self, a: u32, b: u32, t: u32) {
+        let e = self.side.entry((a.min(b), a.max(b))).or_insert([NONE; 2]);
+        // 셋 이상이 한 변에 모인 자리(겹친 구멍)는 건드리지 않게 비워 둔다
+        if e[0] == NONE { e[0] = t } else if e[1] == NONE { e[1] = t } else { e[1] = NONE - 1 }
+    }
+    fn swap(&mut self, a: u32, b: u32, from: u32, to: u32) {
+        if let Some(e) = self.side.get_mut(&(a.min(b), a.max(b))) { for v in e { if *v == from { *v = to; return } } }
+    }
+    fn turn(&self, a: u32, b: u32, c: u32) -> f32 {
+        let (a, b, c) = (self.pts[a as usize], self.pts[b as usize], self.pts[c as usize]);
+        cross(sub(b, a), sub(c, a))
+    }
+    /// 변 하나를 사이에 둔 두 세모: (변의 두 점, 마주 보는 두 점, 두 세모). 테두리면 없다.
+    fn pair(&self, e: (u32, u32)) -> Option<([u32; 4], [u32; 2])> {
+        let s = *self.side.get(&e)?;
+        if s[1] >= NONE - 1 || s[0] >= NONE - 1 { return None }
+        let (t, r) = (self.tris[s[0] as usize], self.tris[s[1] as usize]);
+        let i = (0..3).find(|i| t[*i] != e.0 && t[*i] != e.1)?;
+        let d = *r.iter().find(|v| **v != e.0 && **v != e.1)?;
+        // t = (c, a, b) 차례로 돈다
+        Some(([t[(i + 1) % 3], t[(i + 2) % 3], t[i], d], s))
+    }
+    /// 가까운 점끼리 이어지도록 마주 보는 변을 바꾼다 (들로네)
+    fn relax(&mut self) {
+        let mut todo: Vec<(u32, u32)> = self.side.iter().filter(|e| e.1[1] != NONE).map(|e| *e.0).collect();
+        todo.sort_unstable();
+        let mut left = todo.len() * 12 + 64;
+        while let Some(e) = todo.pop() {
+            if left == 0 { break }
+            left -= 1;
+            let Some(([a, b, c, d], [t, r])) = self.pair(e) else { continue };
+            let v = |i: u32| self.pts[i as usize];
+            // 마주 보는 두 각의 합이 180도를 넘으면 바꾼다
+            let (p, q) = ((sub(v(a), v(c)), sub(v(b), v(c))), (sub(v(a), v(d)), sub(v(b), v(d))));
+            let (cp, cq) = (dot(p.0, p.1) as f64, dot(q.0, q.1) as f64);
+            let (sp, sq) = (cross(p.0, p.1).abs() as f64, cross(q.0, q.1).abs() as f64);
+            if sp * cq + cp * sq > -1e-6 * (1.0 + sp * sq) { continue }
+            // 새 세모 (c, a, d), (c, d, b)도 같은 쪽으로 돌아야 한다
+            let s = self.turn(c, a, b).signum();
+            if self.turn(c, a, d) * s < 1e-3 || self.turn(c, d, b) * s < 1e-3 { continue }
+            let n = (c.min(d), c.max(d));
+            if self.side.contains_key(&n) { continue }
+            self.tris[t as usize] = [c, a, d];
+            self.tris[r as usize] = [c, d, b];
+            self.side.remove(&e);
+            self.side.insert(n, [t, r]);
+            self.swap(a, d, r, t);
+            self.swap(b, c, t, r);
+            todo.extend([(a.min(c), a.max(c)), (b.min(c), b.max(c)), (a.min(d), a.max(d)), (b.min(d), b.max(d))]);
+        }
+    }
+    /// 땅과 어긋난 안쪽 변의 가운데에 점을 놓는다. 놓은 점의 수.
+    fn refine(&mut self, tol: f32) -> usize {
+        let mut bad: Vec<(f32, (u32, u32))> = self.side.iter().filter(|e| e.1[1] < NONE - 1).filter_map(|(e, _)| {
+            let (a, b) = (e.0 as usize, e.1 as usize);
+            let (p, q) = (self.pts[a], self.pts[b]);
+            let l = len(sub(q, p));
+            if l < 3.0 { return None }
+            let n = if l > 16.0 { 5 } else if l > 6.0 { 3 } else { 1 };
+            (1..=n).any(|i| { let f = i as f32 / (n + 1) as f32; ((self.y)(add(p, mul(sub(q, p), f))) - lerp(self.high[a], self.high[b], f)).abs() > tol }).then_some((l, *e))
+        }).collect();
+        bad.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let mut used = vec![false; self.tris.len()];
+        let mut n = 0;
+        for (_, e) in bad {
+            let Some(([a, b, c, d], [t, r])) = self.pair(e) else { continue };
+            // 한 번에 한 세모는 한 번만 가른다
+            if [t, r].iter().any(|v| used.get(*v as usize).is_none_or(|u| *u)) { continue }
+            used[t as usize] = true;
+            used[r as usize] = true;
+            let p = mul(add(self.pts[a as usize], self.pts[b as usize]), 0.5);
+            let m = self.pts.len() as u32;
+            self.pts.push(p);
+            self.high.push((self.y)(p));
+            // (c,a,b) → (c,a,m), (c,m,b) / (d,b,a) → (d,m,a), (d,b,m)
+            let (t2, r2) = (self.tris.len() as u32, self.tris.len() as u32 + 1);
+            self.tris[t as usize] = [c, a, m];
+            self.tris[r as usize] = [d, m, a];
+            self.tris.push([c, m, b]);
+            self.tris.push([d, b, m]);
+            self.side.remove(&e);
+            self.side.insert((a, m), [t, r]);
+            self.side.insert((b, m), [t2, r2]);
+            self.side.insert((c, m), [t, t2]);
+            self.side.insert((d, m), [r, r2]);
+            self.swap(b, c, t, t2);
+            self.swap(b, d, r, r2);
+            n += 1;
+        }
+        n
+    }
+}
+fn edges(t: [u32; 3]) -> [(u32, u32); 3] {
+    [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
 }

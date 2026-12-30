@@ -117,6 +117,8 @@ pub struct World {
     pub malls: Vec<crate::mall::Mall>,
     pub brook: Option<crate::brook::Brook>,
     pub metro: std::sync::Arc<crate::metro::Metro>,
+    /// 아파트 단지마다 외벽 양식과 외벽에 쓰는 이름, 동의 자리(타일과 첫 꼭짓점) → 단지 번호 (tools/34_estates.py)
+    estates: (Vec<(u8, String)>, std::collections::HashMap<(i32, i32, i16, i16), u16>),
     index: Vec<(u32, u32)>,
     blob: Vec<u8>,
     /// 타일 밖으로 걸치는 길 (terrain.rs의 rims)
@@ -201,6 +203,8 @@ pub struct Building {
     pub pts: Vec<V2>,
     /// 외벽 양식 번호
     pub style: u8,
+    /// 아파트 단지 번호
+    pub estate: Option<u16>,
     /// 사진을 보고 따로 맞춘 건물인가
     pub hero: bool,
     pub shops: Vec<Shop>,
@@ -460,6 +464,24 @@ fn front(pts: &[V2], cover: &[u8], ground: impl Fn(V2) -> f32) -> Option<f32> {
     }
     best.1
 }
+/// 단지 표를 읽는다.
+#[allow(clippy::type_complexity)]
+fn estates(dir: &Path, looks: &Looks) -> Result<(Vec<(u8, String)>, std::collections::HashMap<(i32, i32, i16, i16), u16>), String> {
+    #[derive(serde::Deserialize)]
+    struct Raw {
+        e: Vec<(String, String)>,
+        t: std::collections::HashMap<String, Vec<i32>>,
+    }
+    let b = std::fs::read(dir.join("estates.json.z")).map_err(|e| e.to_string())?;
+    let raw: Raw = serde_json::from_slice(&inflate(&b).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let names = raw.e.into_iter().map(|(s, t)| (looks.names.get(&s).copied().unwrap_or(0), t)).collect();
+    let mut at = std::collections::HashMap::new();
+    for (k, v) in raw.t {
+        let Some((x, z)) = k.split_once(',').and_then(|(x, z)| Some((x.parse().ok()?, z.parse().ok()?))) else { continue };
+        at.extend(v.chunks_exact(3).map(|c| ((x, z, c[0] as i16, c[1] as i16), c[2] as u16)));
+    }
+    Ok((names, at))
+}
 impl Looks {
     /// 이름 없는 건물은 종류 안에서 난수로 고른다.
     fn pick(&self, kind: u8, seed: u8) -> u8 {
@@ -520,6 +542,10 @@ fn undelta(b: &[u8], w: usize, s: f32) -> Vec<f32> {
 }
 
 impl World {
+    /// 단지 외벽에 쓰는 이름
+    pub fn estate(&self, b: &Building) -> &str {
+        b.estate.map_or("", |e| &self.estates.0[e as usize].1)
+    }
     pub fn load(dir: &Path) -> Result<World, String> {
         let rd = |f: &str| std::fs::read(dir.join(f)).map_err(|e| format!("{}: {e}", dir.join(f).display()));
         let mut meta: Meta = serde_json::from_slice(&rd("world.json")?).map_err(|e| e.to_string())?;
@@ -602,7 +628,8 @@ impl World {
         let brook = rd("stream.json")?;
         let metro = std::sync::Arc::new(crate::metro::Metro::load(dir)?);
         let malls = crate::mall::load(dir)?;
-        let mut w = World { malls, metro, brook: None, places, walls, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, verge, tilt, far, cover16, bridges, monuments, campus, index, blob: { let mut b = rd("tiles.bin")?; if let Ok(r) = rd("tiles.bin.2") { b.extend(r) } b }, rims: Default::default() };
+        let estates = estates(dir, &looks)?;
+        let mut w = World { estates, malls, metro, brook: None, places, walls, meta, looks, glyphs, shops: (at, sb[n * 8..].to_vec()), heights, verge, tilt, far, cover16, bridges, monuments, campus, index, blob: { let mut b = rd("tiles.bin")?; if let Ok(r) = rd("tiles.bin.2") { b.extend(r) } b }, rims: Default::default() };
         for i in 0..w.monuments.len() {
             let (x, z) = (w.monuments[i].x, w.monuments[i].z);
             let y = w.height(x, z);
@@ -721,7 +748,8 @@ impl World {
                 let base = g.get(g.len() * 7 / 10).copied().unwrap_or(low).clamp(low, low + 4.0) + 0.12;
                 // 길에 면한 가게와 사무실은 큰길 쪽 앞땅이 1층 바닥이다. 뒤쪽 언덕을 따라 올라앉으면 길에서는 민짜 기단만 보인다
                 let base = if matches!(kind, 0 | 4 | 5 | 10) && lift == 0 { front(&pts, &cover, |p| self.height(o[0] + p[0], o[1] + p[1])).map_or(base, |y| base.min(y + 0.14).max(low)) } else { base };
-                Building { kind, floors, height: h as f32 / 16.0, base, low: low.min(base), lift: lift as f32 / 16.0, open: 0.0, label, seed, pts, style: self.looks.pick(kind, seed), hero: false, shops: vec![], marks: vec![] }
+                let estate = if matches!(kind, 3 | 10) { pts.first().and_then(|p| self.estates.1.get(&(tx, tz, (p[0] * 32.0) as i16, (p[1] * 32.0) as i16)).copied()) } else { None };
+                Building { kind, floors, estate, height: h as f32 / 16.0, base, low: low.min(base), lift: lift as f32 / 16.0, open: 0.0, label, seed, pts, style: estate.map_or_else(|| self.looks.pick(kind, seed), |e| self.estates.0[e as usize].0), hero: false, shops: vec![], marks: vec![] }
             })
             .collect();
         self.dress(tx, tz, &mut buildings);

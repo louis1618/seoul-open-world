@@ -75,6 +75,22 @@ fn canopy(p: vec2<f32>, w: World, fine: f32) -> vec4<f32> {
     return vec4(c * mix(0.46, 0.37, smoothstep(0.4, 1.0, w.cloud)) * (0.30 + 1.4 * smoothstep(0.05, 0.95, h)) * (0.8 + 0.4 * t), h);
 }
 fn spline(t: f32) -> vec4<f32> { let u = 1.0 - t; return vec4(u * u * u, 3.0 * t * t * t - 6.0 * t * t + 4.0, 3.0 * u * u * u - 6.0 * u * u + 4.0, t * t * t) / 6.0; }
+// 잔디밭: 마르고 우거진 자리, 토끼풀, 밟혀 드러난 흙, 기계로 깎은 결이 섞인다. 멀어도 큰 얼룩은 남는다
+struct Mead { c: vec3<f32>, n: vec2<f32>, bare: f32 };
+fn mead(p: vec2<f32>, c0: vec3<f32>, season: f32, fw: f32) -> Mead {
+    var o: Mead; let f1 = 1.0 - smoothstep(0.015, 0.07, fw); let f2 = 1.0 - smoothstep(0.08, 0.45, fw); let f3 = 1.0 - smoothstep(0.8, 5.0, fw);
+    // 멀어서 보이지 않는 잔결은 셈하지 않는다
+    var wp_ = p; var clump = 0.5; var tuft = 0.5; if f2 > 0.0 { wp_ += (vec2(vnoise(p * 0.31), vnoise(p * 0.31 + 19.0)) - 0.5) * 1.6; clump = vnoise(wp_ * 2.9); } if f1 > 0.0 { tuft = vnoise(p * 9.0 + clump * 2.0); } let mid = vnoise(p * 0.75 + 5.0);
+    let dry = smoothstep(0.47, 0.68, fbm(p * 0.075 + 4.0) + (mid - 0.5) * 0.26 * f3); let lush = smoothstep(0.48, 0.66, fbm(p * 0.13 + 27.0) + (clump - 0.5) * 0.24 * f2); var clover = 0.0; if f2 > 0.0 { clover = smoothstep(0.585, 0.635, fbm(p * 0.36 + 61.0) + (tuft - 0.5) * 0.12 * f2) * f2; }
+    o.bare = smoothstep(0.560, 0.655, fbm(p * 0.050 + 43.0) * 0.72 + 0.28 * mid + (tuft - 0.5) * 0.16 * f2 + (clump - 0.5) * 0.10 * f2) * 0.85;
+    let warm = 1.0 - smoothstep(2.2, 2.8, season); var c = mix(c0, c0 * vec3(1.62, 1.30, 1.05), dry * 0.62); c = mix(c, c0 * vec3(0.76, 0.86, 0.74), lush * 0.75 * mix(0.4, 1.0, warm)); c = mix(c, c0 * vec3(0.72, 0.95, 0.86), clover * 0.70 * warm);
+    let row = sin((p.x * 0.834 + p.y * 0.552) * 2.05); c *= 1.0 + 0.055 * clamp(row * 4.0, -1.0, 1.0) * (1.0 - smoothstep(0.25, 1.1, fw)) * smoothstep(0.40, 0.60, vnoise(p * 0.012 + 3.0));
+    c *= mix(1.0, 0.66 + 0.68 * clump, 0.75 * f2) * mix(1.0, 0.70 + 0.60 * tuft, 0.8 * f1);
+    c = mix(c, vec3(0.168, 0.132, 0.094) * (0.72 + 0.56 * tuft) * (0.80 + 0.4 * mid), o.bare);
+    // 토끼풀꽃과 민들레
+    if f1 > 0.0 && season < 1.7 { let g = p / 0.23; let h = hash2(floor(g)); let r = length((fract(g) - 0.5 - (h - 0.5) * 0.7) * 0.23); c = mix(c, select(vec3(0.62, 0.62, 0.56), vec3(0.62, 0.42, 0.03), h.y > 0.72), (1.0 - smoothstep(0.010, 0.010 + 0.007 + fw, r)) * step(hash1(floor(g) + 5.0), 0.05 + 0.50 * clover) * f1 * (1.0 - o.bare)); }
+    let e = 0.09; o.n = vec2(0.0); if f2 > 0.05 { o.n = (vec2(vnoise(wp_ * 2.9 + vec2(e * 2.9, 0.0)), vnoise(wp_ * 2.9 + vec2(0.0, e * 2.9))) - clump) * vec2(-1.0) * 1.35 * f2 * (1.0 - 0.6 * o.bare); } o.c = c; return o;
+}
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let N = normalize(vin.world_normal); let wp = vin.world_position.xyz; let gp = wp.xz + w.origin;
@@ -130,10 +146,10 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         if ext.w > 0.5 && green < 0.5 { c *= 0.75 + 0.5 * vnoise(gp / 23.0); }
     }
     // 바닥 포장: 광화문광장은 밝은 화강석 판, 다른 공원과 광장은 자리마다 잿빛 블록, 물 빠지는 콘크리트, 붉은 벽돌 블록
-    slab = smoothstep(0.42, 0.58, slab); let plaza = 1.0 - smoothstep(620.0, 760.0, length(gp - vec2(4627.0, -5300.0))); var flag = pave(gp, vec2(0.6, 0.3));
-    if slab > 0.0 && plaza < 0.99 {
-        var o = park_slab(gp);
-        o.c = mix(o.c, flag.c, plaza); flag.c = o.c; flag.n = o.n; flag.rough = o.rough;
+    slab = smoothstep(0.42, 0.58, slab); let plaza = 1.0 - smoothstep(620.0, 760.0, length(gp - vec2(4627.0, -5300.0))); var flag: Pave; flag.c = vec3(0.24); flag.n = vec2(0.0); flag.rough = 0.8;
+    if slab > 0.0 { // 포장이 있는 자리에서만 무늬를 셈한다
+        if plaza > 0.01 { flag = pave(gp, vec2(0.6, 0.3)); }
+        if plaza < 0.99 { var o = park_slab(gp); o.c = mix(o.c, flag.c, plaza); flag.c = o.c; flag.n = o.n; flag.rough = o.rough; }
     }
     let dx = dpdx(gp) * scale; let dy = dpdy(gp) * scale;
     var t = texg(layer, gp * scale, dx, dy); var t2 = texg(layer, gp.yx * scale * 0.23 + 0.37, dx.yx * 0.23, dy.yx * 0.23);
@@ -141,14 +157,17 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     t = mix(t, vec3(dot(t, vec3(0.333))), 0.70 * green); t2 = mix(t2, vec3(dot(t2, vec3(0.333))), 0.85 * green);
     c *= mix(vec3(1.0), t, 0.35 + 0.4 * near) * mix(vec3(1.0), t2, 0.5);
     c *= 0.72 + 0.56 * fbm(gp * 0.021); c = mix(c, c * vec3(1.10, 1.01, 0.80), green * smoothstep(0.45, 0.75, fbm(gp * 0.06 + 9.0)) * mix(0.7, 0.25, clamp(w.season - 2.0, 0.0, 1.0)));
+    let fine_ = length(fwidth(gp)); let lawn = clamp(green * 1.7 - 0.7, 0.0, 1.0) * (1.0 - wood) * select(1.0, 0.0, ext.w > 1.5); var mn = vec2(0.0); if lawn > 0.01 { let m = mead(gp, c, w.season, fine_); c = mix(c, m.c, lawn); mn = m.n * lawn; rough = mix(rough, 0.95, m.bare * lawn); }
     // 발밑의 잔디는 잎 하나하나가 드러난다
     let leafy = clamp(green * 1.5 - 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.010, 0.045, length(fwidth(gp)))); c *= mix(1.0, 0.58 + 0.84 * mix(vnoise(gp * vec2(62.0, 31.0)), vnoise(gp.yx * vec2(97.0, 48.0) + 7.0), 0.5), leafy);
     var yn = vec2(0.0); if yard > 0.02 && w.town > 0.0 && ext.w < 0.5 && dist < 520.0 { let y = lot(gp); let k = yard * y.k * w.town * (1.0 - smoothstep(380.0, 520.0, dist)); c = mix(c, y.c, k); rough = mix(rough, y.rough, k); yn = y.n * k; yard = k; } else { yard = 0.0; }
     c = mix(c, flag.c * mix(1.0, 1.10, plaza), slab); rough = mix(rough, 0.98, slab);
+    if ext.w < 0.5 && dist < 150.0 { let firm = max(slab, yard); if firm > 0.02 { c *= mix(1.0, trodden(gp, fine_), firm * (1.0 - smoothstep(100.0, 150.0, dist))); } }
     c = mix(c, vec3(0.31, 0.305, 0.29) * (0.80 + 0.3 * hash1(floor(gp / 1.0))), edge);
+    if ext.w < 0.5 && dist < 320.0 && w.season > 1.4 { let l = litter(gp, w.season, fine_, mix(0.42, 0.85, clamp(green, 0.0, 1.0)) * (1.0 - 0.8 * pitch)); c = mix(c, l.rgb, l.a); rough = mix(rough, 0.85, l.a); }
     var bn = vec2(0.0); var bk = 0.0; if ext.w < 0.5 && wp.y < 6.9 && dist < 900.0 { let q = bank(gp, wp.y, N, c); bk = q.k; c = mix(c, q.c, bk); rough = mix(rough, q.rough, bk); bn = q.n * (1.0 - smoothstep(80.0, 260.0, dist)); }
     let b = bumpg(layer, gp * scale, dx, dy);
-    let fw = length(fwidth(gp)); wood = smoothstep(0.35, 0.65, wood + (vnoise(gp / 14.0) - 0.5) * 0.5) * select(1.0, 0.12 + 0.78 * smoothstep(60.0, 420.0, dist), ext.w < 0.5); var GN = ground_normal(N, mix(mix(mix(b.xy * 0.7 * near, yn, yard), flag.n, slab), bn, bk), 1.0);
+    let fw = length(fwidth(gp)); wood = smoothstep(0.35, 0.65, wood + (vnoise(gp / 14.0) - 0.5) * 0.5) * select(1.0, 0.12 + 0.78 * smoothstep(60.0, 420.0, dist), ext.w < 0.5); var GN = ground_normal(N, mix(mix(mix(b.xy * 0.7 * near + mn, yn, yard), flag.n, slab), bn, bk), 1.0);
     if wood > 0.0 {
         let fine = sqrt(length(dpdx(gp)) * length(dpdy(gp))) * 1.3; let q = canopy(gp, w, fine); let e = max(2.5, fine); c = mix(c, q.rgb * select(vec3(1.0), vec3(1.95, 1.90, 1.60), ext.w > 0.5) * mix(1.0, select(0.72, 0.40, ext.w > 0.5), smoothstep(0.4, 1.0, w.cloud)), wood); // 먼 숲은 나무를 세운 가까운 숲과 밝기를 맞춘다
         let g = (vec2(canopy(gp + vec2(e, 0.0), w, fine).w, canopy(gp + vec2(0.0, e), w, fine).w) - q.w) / e; GN = normalize(GN - vec3(g.x, 0.0, g.y) * 9.0 * wood);
@@ -158,7 +177,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     s.refl = 0.35;
     let town = (1.0 - clamp(green, 0.0, 1.0)) * (1.0 - smoothstep(0.025, 0.10, 1.0 - N.y));
     s.glow = c * street_glow(w, 0.0) * select(0.75 * town + 0.22 * (1.0 - smoothstep(0.025, 0.10, 1.0 - N.y)), 0.03, ext.w > 1.5) * (1.0 - 0.95 * wood);
-    s.glow += c * lamp_hue(gp) * town * (1.0 - 0.95 * wood) * (1.0 - 0.96 * pitch) * far_pool(gp, w, dist) * 42.0; // 밤의 운동장은 불이 꺼져 있다
+    s.glow += c * lamp_hue(gp) * town * (1.0 - 0.95 * wood) * (1.0 - 0.96 * pitch) * far_pool(gp, w, dist) * 27.0; // 밤의 운동장은 불이 꺼져 있다
     // 먼 시가지의 불빛 알갱이
     if ext.w > 0.5 && ext.w < 1.5 && w.night > 0.0 { s.glow += lamp_hue(gp) * town * (1.0 - wood) * (1.0 - smoothstep(0.004, 0.02, 1.0 - N.y)) * w.night * step(0.84, hash1(floor(gp / 14.0))) * 22.0 * smoothstep(1200.0, 5000.0, dist); }
     return shade(vin, front, slush(s, weather(s, w, gp, N.y, mix(-0.2, 0.05, slab), N), w, gp, (0.10 + 0.52 * smoothstep(0.34, 0.62, fbm(gp * 0.045) * 0.65 + fbm(gp * 0.23 + 9.0) * 0.35)) * slab * smoothstep(0.98, 0.995, N.y)));

@@ -31,7 +31,7 @@ pub fn patch(w: &World, t: &mut TileData) {
                 }
             }
         }
-        t.buildings.push(Building { kind: 5, floors: (e.h / 4.1) as u8, height: e.h, base, low: base - 0.5, lift: e.lift, open: 0.0, label: 0, seed: 90, pts, style: e.s, hero: true, shops: vec![], marks });
+        t.buildings.push(Building { estate: None, kind: 5, floors: (e.h / 4.1) as u8, height: e.h, base, low: base - 0.5, lift: e.lift, open: 0.0, label: 0, seed: 90, pts, style: e.s, hero: true, shops: vec![], marks });
     }
     // 이순신 장군 동상 앞의 네모난 잔디밭
     if let Some(p) = here(t, LAWN[0], LAWN[1]) {

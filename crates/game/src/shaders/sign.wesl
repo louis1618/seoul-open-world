@@ -3,7 +3,7 @@ import bevy_pbr::render::pbr_bindings::{base_color_texture, base_color_sampler, 
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let wp = vin.world_position.xyz; let gp = wp.xz + w.origin; let N = normalize(vin.world_normal); let mode = i32(round(vin.uv_b.x)); let r = vin.uv_b.y; let cut = ext.x > 0.5;
-    let code = i32(round(vin.color.a * 255.0)); let font = code / 64; let ink = bitcast<vec4<f32>>(textureLoad(cover, vec2<i32>(0, 100 + code % 64), 0)).rgb;
+    let code = i32(round(vin.color.a * 255.0)); let font = code / 64; let ink = bitcast<vec4<f32>>(textureLoad(cover, vec2<i32>(0, 160 + code % 64), 0)).rgb;
     let t = textureSample(base_color_texture, base_color_sampler, vin.uv); let photo = textureSample(emissive_texture, emissive_sampler, vin.uv).rgb;
     let m = vin.uv * 8.0; let fm = max(max(fwidth(m.x), fwidth(m.y)), 1e-4); let fu = vec2(length(dpdx(vin.uv)), length(dpdy(vin.uv)));
     // 때: 위에서 흘러내린 물자국과 가장자리에 낀 먼지

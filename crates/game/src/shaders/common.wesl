@@ -145,12 +145,37 @@ fn pave(p: vec2<f32>, size: vec2<f32>) -> Pave {
     let m = fract(q) * size; let c = size - m; let near = 1.0 - smoothstep(0.004, 0.014, max(e.x, e.y)); let edge = (smoothstep(vec2(0.022), vec2(0.008), c) - smoothstep(vec2(0.022), vec2(0.008), m)) * near * select(0.0, 0.30, fx(1u));
     o.n = (h - 0.5) * 0.030 * (1.0 - far) + bump(9, p * 1.7).xy * 0.55 * (1.0 - far) + vec2(edge.x, -edge.y); o.rough = 0.72 + 0.12 * h.x; return o;
 }
-// 공원과 광장의 포장: 자리마다 잿빛 블록, 물 빠지는 콘크리트, 붉은 벽돌 블록. 산책로 노면(road.wesl)도 같은 것을 써서 둘레와 이어진다
+// 공원과 광장의 포장: 자리마다 화강석 판, 세 빛깔을 섞은 작은 블록, 물 빠지는 콘크리트, 붉은 벽돌 블록. 산책로 노면(road.wesl)도 같은 것을 써서 둘레와 이어진다
 fn park_slab(gp: vec2<f32>) -> Pave {
-    let kind_ = vnoise(gp / 150.0 + 3.0); var o = pave(gp, vec2(0.6, 0.3)); o.c *= vec3(0.86, 0.85, 0.82);
-    if kind_ > 0.66 { o = pave(gp, vec2(0.22, 0.11)); o.c *= vec3(0.92, 0.72, 0.61) * 0.84; }
-    else if kind_ < 0.34 { let pc = tex(5, gp * 0.35); let fine_ = vnoise(gp * 55.0) * (1.0 - smoothstep(0.01, 0.05, fwidth(gp.x) + fwidth(gp.y))); let cut_ = min(abs(fract(gp.x / 1.8) - 0.5), abs(fract(gp.y / 1.8) - 0.5)); let seam_ = (1.0 - smoothstep(0.004, 0.008 + fwidth(gp.x) + fwidth(gp.y), cut_)) * (1.0 - smoothstep(0.05, 0.25, fwidth(gp.x) + fwidth(gp.y))); o.c = vec3(0.172, 0.167, 0.157) * mix(vec3(1.0), pc, 0.28) * (0.92 + 0.20 * fine_) * (0.90 + 0.18 * fbm(gp * 0.11)) * (1.0 - 0.38 * seam_) * (0.95 + 0.10 * hash1(floor(gp / 1.8 + 0.5))); o.n = bump(5, gp * 0.35).xy * 0.5; o.rough = 0.94; }
+    let kind_ = vnoise(gp / 150.0 + 3.0); let civic = 1.0 - smoothstep(190.0, 230.0, length(gp - vec2(4690.0, -4440.0))); let fw = fwidth(gp); let fine = length(fw); var o: Pave;
+    if civic > 0.5 || (kind_ > 0.42 && kind_ <= 0.56) { // 서울광장과 큰 광장: 밝은 화강석 판 사이로 짙은 돌띠가 지나간다
+        o = pave(gp, vec2(0.9, 0.6)); let q = gp / vec2(9.0, 7.2); let e = fw / vec2(9.0, 7.2); let belt = max(band(q.x, 0.0, 0.05, e.x), band(q.y, 0.0, 0.042, e.y)); o.c *= mix(vec3(1.24, 1.215, 1.165), vec3(0.62, 0.62, 0.64), belt * 0.85);
+    } else if kind_ > 0.66 { o = pave(gp, vec2(0.22, 0.11)); o.c *= vec3(0.92, 0.72, 0.61) * 0.84; let q = gp / 5.5; let e = fw / 5.5; o.c = mix(o.c, o.c * vec3(1.16, 1.42, 1.62), max(band(q.x, 0.0, 0.040, e.x), band(q.y, 0.0, 0.040, e.y))); }
+    else if kind_ < 0.34 { let pc = tex(5, gp * 0.35); let g1 = vnoise(gp * 55.0) * (1.0 - smoothstep(0.01, 0.05, fine)); let q = gp / vec2(2.4, 1.8); let e = fw / vec2(2.4, 1.8); let seam_ = max(band(q.x, 0.0, 0.0035, e.x), band(q.y, 0.0, 0.0045, e.y)); let far = smoothstep(0.3, 1.0, max(e.x, e.y)); let h = mix(hash1(floor(q)), 0.5, far);
+        o.c = vec3(0.222, 0.214, 0.198) * mix(vec3(1.0), pc, 0.45) * (0.90 + 0.20 * g1) * (0.84 + 0.30 * fbm(gp * 0.11)) * (1.0 - 0.55 * seam_) * (0.92 + 0.16 * h); o.n = bump(5, gp * 0.35).xy * 0.5; o.rough = 0.94; }
+    else { // 짙은 돌빛, 옅은 돌빛, 모래빛 블록을 섞어 깔았다
+        o = pave(gp, vec2(0.30, 0.15)); let row = floor(gp.y / 0.15); let id = vec2(floor(gp.x / 0.30 + 0.5 * abs(row - 2.0 * floor(row * 0.5))), row); let far = smoothstep(0.25, 0.9, max(fw.x / 0.30, fw.y / 0.15)); let h = hash1(id * 1.3 + 41.0); let mixc = select(select(vec3(0.92, 0.915, 0.90), vec3(1.10, 1.02, 0.88), h > 0.52), vec3(0.60, 0.605, 0.62), h > 0.80); o.c *= mix(mixc, vec3(0.92, 0.89, 0.85), far); }
     return o;
+}
+// 길에 떨어진 잎: 가을에는 은행·느티·단풍이 나무마다 한 빛깔로 모이고, 겨울에는 마른 갈색이 구석에 남는다. rgb=색, a=덮는 정도. fw=화소 하나의 크기(m)
+fn litter(p: vec2<f32>, season: f32, fw: f32, thick: f32) -> vec4<f32> {
+    let t = smoothstep(1.45, 1.95, season) * (1.0 - 0.70 * smoothstep(2.45, 2.95, season)) * thick; if t <= 0.005 { return vec4(0.0); }
+    let den = t * smoothstep(0.36, 0.74, fbm(p * 0.17 + 70.0) * 0.72 + 0.28 * vnoise(p * 1.1 + 4.0)); let hue = vnoise(p * 0.045 + 11.0); let dead = smoothstep(2.3, 2.9, season);
+    let a = mix(select(select(vec3(0.225, 0.070, 0.026), vec3(0.260, 0.120, 0.035), hue < 0.60), vec3(0.400, 0.265, 0.042), hue < 0.43), vec3(0.135, 0.085, 0.050), dead); let b = mix(vec3(0.150, 0.082, 0.040), vec3(0.100, 0.070, 0.046), dead);
+    let far = smoothstep(0.012, 0.05, fw); var o = vec4(mix(a, b, 0.4) * 0.92, den * 0.42 * far); if far > 0.99 { return o; }
+    for (var i = 0; i < 2; i++) {
+        let z = 0.135 + 0.055 * f32(i); let c0 = 0.8 + 0.7 * f32(i); let g = vec2(p.x * cos(c0) - p.y * sin(c0), p.x * sin(c0) + p.y * cos(c0)) / z; let id = floor(g) + f32(i) * 57.0; let h = hash2(id); let h2 = hash2(id * 1.7 + 9.0);
+        let q = (fract(g) - 0.5 - (h - 0.5) * 0.45) * z; let an = h2.x * 6.2832; let r = vec2(q.x * cos(an) - q.y * sin(an), q.x * sin(an) + q.y * cos(an)) / (mix(0.020, 0.040, h2.y) * vec2(1.25, 0.85 + 0.30 * sin(an * 3.0)));
+        let l = length(r) + 0.16 * sin(atan2(r.y, r.x) * 5.0 + h.x * 6.0); let e = fw / 0.03; let k = (1.0 - smoothstep(0.92 - e, 1.0 + e, l)) * step(hash1(id + 3.0), den * 1.15) * (1.0 - far); let c = mix(a, b, step(0.62, h.y) * 0.85) * (0.62 + 0.62 * h.x) * mix(0.80, 1.06, smoothstep(-0.8, 0.8, r.x + r.y)) * mix(1.0, 0.72, 1.0 - smoothstep(0.05, 0.12, abs(r.y)));
+        o = vec4(mix(o.rgb, c, k / max(k + o.a, 1e-3)), max(o.a, k));
+    }
+    return o;
+}
+// 오래 밟힌 포장: 껌 자국, 물이 흐르다 마른 자리, 기름때, 갈아 끼운 판. 바탕색에 곱한다
+fn trodden(p: vec2<f32>, fw: f32) -> f32 {
+    let near = 1.0 - smoothstep(0.012, 0.045, fw); let rough_ = vnoise(p * 1.7 + 5.0); var k = 1.0 - 0.17 * smoothstep(0.52, 0.74, vnoise(p * 0.42 + 80.0) * 0.68 + 0.32 * rough_) - 0.13 * smoothstep(0.58, 0.68, vnoise(p * vec2(0.9, 0.16) + 33.0) * 0.75 + 0.25 * rough_);
+    if near > 0.0 { let g = p / 0.40; let h = hash2(floor(g)); let r = length((fract(g) - 0.5 - (h - 0.5) * 0.8) * 0.40) / mix(0.009, 0.021, h.y); k *= 1.0 - 0.42 * near * (1.0 - smoothstep(0.7, 1.2, r)) * step(h.x * 1.0, 0.42) * smoothstep(0.35, 0.6, vnoise(p * 0.21)); }
+    return k;
 }
 // 스캔한 때: R 흘러내린 때(v 0이 위) G 가는 물줄기 B 긁힘과 얼룩
 fn stains(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec3<f32> { return textureSampleGrad(gcol, gsam, uv, 16, dx, dy).rgb; }
@@ -427,7 +452,7 @@ fn far_pool(p: vec2<f32>, w: World, dist: f32) -> f32 {
 // 동네마다 다른 가로등 빛깔: 오래된 골목은 주황, 큰길과 새 동네는 흰빛
 fn lamp_hue(p: vec2<f32>) -> vec3<f32> { return mix(vec3(1.0, 0.60, 0.28), vec3(1.0, 0.90, 0.76), smoothstep(0.42, 0.58, vnoise(p / 340.0))); }
 // 잔디 빛깔. 계절: 0 봄 1 여름 2 가을 3 겨울
-fn turf(season: f32) -> vec3<f32> { return mix(mix(vec3(0.102, 0.138, 0.052), vec3(0.080, 0.116, 0.042), clamp(season, 0.0, 1.0)), mix(vec3(0.142, 0.134, 0.062), vec3(0.232, 0.204, 0.146), clamp(season - 2.0, 0.0, 1.0)), clamp(season - 1.0, 0.0, 1.0)); }
+fn turf(season: f32) -> vec3<f32> { return mix(mix(vec3(0.118, 0.140, 0.062), vec3(0.100, 0.122, 0.054), clamp(season, 0.0, 1.0)), mix(vec3(0.142, 0.134, 0.062), vec3(0.232, 0.204, 0.146), clamp(season - 2.0, 0.0, 1.0)), clamp(season - 1.0, 0.0, 1.0)); }
 // 반포대교 달빛무지개분수: 봄부터 가을까지, 비가 오지 않는 낮 12시와 저녁에 돈다. 다리를 따라 s, 옆으로 b (tools/19_landmarks.py의 banpo와 같은 축)
 fn fountain(w: World) -> bool { return w.season < 2.5 && w.rain < 0.2 && ((w.sky > 12.0 && w.sky < 12.7) || (w.sky > 19.4 && w.sky < 22.0)); }
 fn on_banpo(p: vec2<f32>) -> vec2<f32> { let q = p - vec2(6356.9, 1189.6); return vec2(dot(q, vec2(0.3576, 0.9339)), dot(q, vec2(-0.9339, 0.3576))); }

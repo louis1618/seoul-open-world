@@ -10,6 +10,18 @@ fn arrow(p: vec2<f32>, turn: f32) -> f32 {
     let head = step(0.5, q) * step(q, 1.15) * step(abs(p.y - 3.1), 0.55 * (1.0 - (q - 0.5) / 0.65));
     return max(max(shaft, arm), head);
 }
+// 보도 포장: 도심은 화강석, 다른 동네는 몇 블록마다 섞은 작은 블록, 붉은 빛이 도는 오래된 블록, 한 자짜리 네모판으로 바뀐다
+fn walk_slab(p: vec2<f32>) -> Pave {
+    let k = vnoise(p / 310.0 + 17.0) + 0.02 * step(0.5, hash1(floor(p / 9.0))); let core_ = length(p - vec2(4700.0, -5000.0)) < 1700.0; if core_ || (k > 0.44 && k < 0.57) { return pave(p, vec2(0.6, 0.3)); }
+    if k <= 0.31 { var o = pave(p, vec2(0.30, 0.30)); o.c *= vec3(1.02, 0.98, 0.88); return o; }
+    let z = vec2(0.20, 0.10); var o = pave(p, z); let row = floor(p.y / z.y); let id = vec2(floor(p.x / z.x + 0.5 * abs(row - 2.0 * floor(row * 0.5))), row); let far = smoothstep(0.25, 0.9, max(fwidth(p.x) / z.x, fwidth(p.y) / z.y)); let h = hash1(id * 1.3 + 41.0);
+    let a = select(select(vec3(0.98, 0.975, 0.955), vec3(1.10, 1.03, 0.90), h > 0.50), vec3(0.62, 0.625, 0.64), h > 0.82); let b = select(select(vec3(1.04, 0.76, 0.64), vec3(0.94, 0.86, 0.78), h > 0.55), vec3(0.74, 0.58, 0.52), h > 0.85);
+    let old = k < 0.45; o.c *= mix(select(a, b, old), select(vec3(0.95, 0.93, 0.88), vec3(0.96, 0.77, 0.68), old), far); return o;
+}
+// 사람이 밟고 다닌 포장에 때와 떨어진 잎을 얹는다
+fn walked(p: vec2<f32>, c: vec3<f32>, season: f32, near: f32, thick: f32) -> vec3<f32> {
+    if near <= 0.0 { return c; } let fw = length(fwidth(p)); let l = litter(p, season, fw, thick); return mix(c * mix(1.0, trodden(p, fw), near), l.rgb, l.a * near);
+}
 @fragment
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world();
@@ -65,7 +77,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let j = band(y / 1.0, 0.0, 0.012, fy); let c = vec3(0.40, 0.392, 0.375) * mix(vec3(1.0), tex(9, vec2(x, y) * 1.3), 0.7 * near) * (0.80 + 0.30 * fbm(gp * 0.7)) * (1.0 - 0.55 * j); var s = surf(c, 0.70, N); s.glow = c * street_glow(w, 0.0) * 1.2;
             return shade(vin, front, weather(s, w, gp, N.y, 0.0, N));
         }
-        let f = pave(gp, vec2(0.6, 0.3)); var s = surf(f.c, f.rough, ground_normal(N, f.n, 1.0)); s.glow = f.c * street_glow(w, 0.0) * 1.2;
+        var f = walk_slab(gp); f.c = walked(gp, f.c, w.season, near, 0.5); var s = surf(f.c, f.rough, ground_normal(N, f.n, 1.0)); s.glow = f.c * street_glow(w, 0.0) * 1.2;
         return shade(vin, front, slush(s, weather(s, w, gp, N.y, 0.0, N), w, gp, 0.52));
     }
     // --- 아스팔트 ---
@@ -86,12 +98,13 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         var sg = surf(cg, rg, ground_normal(N, ng, 1.0)); sg.metal = mg; sg.glow = cg * street_glow(w, 0.0) * 1.2; return shade(vin, front, slush(sg, weather(sg, w, gp, N.y, 0.14 * smoothstep(-1.0, 1.0, x), N), w, gp, 0.5 * smoothstep(0.1, 0.8, half - abs(x))));
     }
     if m == 9 && (fl & 128u) != 0u { // 이미 포장된 공원 바닥 위의 산책로: 둘레의 포장과 한 장으로 이어진다
-        let f = park_slab(gp); let c9 = pale(f.c, 0.55); var s9 = surf(c9, f.rough, ground_normal(N, f.n, 1.0)); s9.refl = 0.35; s9.glow = c9 * street_glow(w, 0.0) * 0.75;
+        let f = park_slab(gp); let c9 = walked(gp, pale(f.c, 0.55), w.season, near, 0.42); var s9 = surf(c9, f.rough, ground_normal(N, f.n, 1.0)); s9.refl = 0.35; s9.glow = c9 * street_glow(w, 0.0) * 0.75;
         return shade(vin, front, slush(s9, weather(s9, w, gp, N.y, 0.05, N), w, gp, (0.10 + 0.52 * smoothstep(0.34, 0.62, fbm(gp * 0.045) * 0.65 + fbm(gp * 0.23 + 9.0) * 0.35)) * smoothstep(0.98, 0.995, N.y)));
     }
     if m == 9 || (fl & 64u) != 0u { // 걷는 길: 두 가지 색 블록을 띠로 깐다
         let e9 = half - abs(x); let f = pave(vec2(y, x), vec2(0.6, 0.3)); let edge = stripe(e9, 0.28, 0.58, fx) + band(y / 9.0, 0.0, 0.034, fy / 9.0) * step(0.58, e9); let curb = stripe(e9, -0.1, 0.16, fx);
-        let c9 = mix(f.c * mix(vec3(1.0), vec3(0.50, 0.50, 0.51), clamp(edge, 0.0, 1.0)), vec3(0.40, 0.392, 0.375) * (0.8 + 0.3 * fbm(gp * 0.7)), curb);
+        var c9 = mix(f.c * mix(vec3(1.0), vec3(0.50, 0.50, 0.51), clamp(edge, 0.0, 1.0)), vec3(0.40, 0.392, 0.375) * (0.8 + 0.3 * fbm(gp * 0.7)), curb);
+        c9 = walked(gp, c9, w.season, near, 0.55);
         var s9 = surf(c9, f.rough, ground_normal(N, f.n, 1.0)); s9.glow = c9 * street_glow(w, 0.0) * 1.3;
         return shade(vin, front, slush(s9, weather(s9, w, gp, N.y, 0.0, N), w, gp, 0.52 * smoothstep(0.1, 0.8, half - abs(x))));
     }
@@ -129,6 +142,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             gc = mix(gc, vec3(0.075) * (0.35 + 1.1 * band(y / 0.06, 0.0, 0.5, fy / 0.06)), grate); c = mix(c, gc, g * near); flat_n = 1.0 - 0.6 * g;
         }
     }
+    if w.season > 1.4 && near > 0.0 { let l = litter(gp, w.season, length(fwidth(gp)), 0.75 * (0.10 + 0.90 * smoothstep(select(2.2, 1.1, big), 0.15, half - abs(x)))); c = mix(c, l.rgb, l.a * near); }
     var s = surf(c, rough_, ground_normal(N, b.xy, 0.55 * near * flat_n)); s.refl = 0.42; s.metal = glint;
     var white = 0.0; var bike = 0.0; var guide = vec4(0.0); var yellow = 0.0; var blue = 0.0; var other = vec3(0.0); var ok = 0.0;
     let oneway = (fl & 1u) != 0u; let link = (fl & 2u) != 0u; let sigA = (fl & 4u) != 0u; let sigB = (fl & 8u) != 0u; let bus = (fl & 32u) != 0u;
@@ -227,7 +241,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             let d = vec2(x - side * (half - 1.4), y - 11.2 - k * 32.0); let r = dot(d, d) / 75.0; g += 1.0 / ((1.0 + r) * (1.0 + r));
         }
         // 가까이는 빛 지도(town_light)가 실제 등 자리대로 비추므로 멀리서만 그린다
-        s.glow += s.base * SODIUM * w.lamps * (1.0 + 14.0 * g * smoothstep(360.0, 500.0, dist)) * mix(1.0, select(5.5, 9.0, m <= 3), smoothstep(300.0, 800.0, dist));
+        s.glow += s.base * SODIUM * w.lamps * (1.0 + 10.0 * g * smoothstep(360.0, 500.0, dist)) * mix(1.0, select(3.6, 5.0, m <= 3), smoothstep(300.0, 800.0, dist));
     } else if m != 11 && m != 10 && m != 8 { s.glow += s.base * street_glow(w, 0.0) * select(0.7, 1.3, m == 15); }
     // 멀리 있는 큰길의 차들: 가까워지면 실제 교통으로 바뀐다
     if m <= 4 && lanes >= 1.0 && dist > 420.0 && w.snow < 2.0 {
@@ -244,7 +258,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
         let away = step(0.0, dot(vec2(dir, 0.0), vec2(dpdy(y) * -1.0, 0.0)));
         let dotl = stripe(off, -2.4 - gy, 2.4 + gy, fy) * stripe(abs(ax), 0.25 - grow, 0.85 + grow, fx);
         s.glow += mix(vec3(1.0, 0.90, 0.74) * 260.0, vec3(1.0, 0.05, 0.02) * 95.0, away) * dotl * on * w.lamps;
-        s.glow += s.base * vec3(1.0, 0.92, 0.8) * stripe(off, 2.0, 16.0, fy) * on * 26.0 * w.lamps * (1.0 - away);
+        s.glow += s.base * vec3(1.0, 0.92, 0.8) * stripe(off, 2.0, 16.0, fy) * on * 17.0 * w.lamps * (1.0 - away);
     }
     let rut = select(0.0, smoothstep(0.16, 0.0, abs(abs(fract(lx) - 0.5) - 0.25)), big);
     let out_ = weather(s, w, gp, N.y, rut * 0.6, N);
