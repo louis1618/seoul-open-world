@@ -192,12 +192,12 @@ fn slush(dry: Surf, snowy: Surf, w: World, p: vec2<f32>, bare: f32) -> Surf {
 // [하늘
 // 도시 불빛이 번진 밤하늘
 fn night_sky(w: World, y: f32) -> vec3<f32> {
-    return mix(mix(vec3(0.262, 0.268, 0.545), vec3(0.42, 0.37, 0.50), w.cloud), mix(vec3(1.46, 1.11, 1.15), vec3(1.80, 1.28, 1.34), w.cloud), exp(-max(y, 0.0) * 4.2)) * mix(vec3(1.0), vec3(1.10, 1.14, 1.24), w.cloud) * mix(1.0, 0.50, smoothstep(90.0, 320.0, view.world_position.y));
+    return mix(mix(vec3(0.135, 0.150, 0.270), vec3(0.30, 0.275, 0.33), w.cloud), mix(vec3(0.92, 0.735, 0.70), vec3(1.30, 0.98, 0.93), w.cloud), exp(-max(y, 0.0) * 4.2)) * mix(vec3(1.0), vec3(1.10, 1.14, 1.24), w.cloud) * mix(1.0, 0.50, smoothstep(90.0, 320.0, view.world_position.y));
 }
 // 해가 진 뒤의 하늘: 위는 푸르고 해가 진 쪽 지평선만 붉다. 노출을 곱한 뒤의 밝기로 준다
 fn dusk(w: World, d: vec3<f32>) -> vec3<f32> {
     let k = clamp(-w.high / 10.0, 0.0, 1.0); let y = max(d.y, 0.0); let side = dot(normalize(d.xz + vec2(1e-4, 0.0)), normalize(w.drift.zw + vec2(1e-4))) * 0.499 + 0.5;
-    let top = mix(vec3(0.115, 0.205, 0.42), vec3(0.020, 0.040, 0.105), smoothstep(0.0, 0.85, k)); let away = mix(vec3(0.40, 0.33, 0.42), vec3(0.085, 0.085, 0.135), smoothstep(0.0, 0.75, k));
+    let top = mix(vec3(0.115, 0.205, 0.42), vec3(0.020, 0.040, 0.105), smoothstep(0.0, 0.85, k)); let away = mix(vec3(0.33, 0.325, 0.46), vec3(0.070, 0.082, 0.150), smoothstep(0.0, 0.75, k));
     let sunk = mix(vec3(1.05, 0.50, 0.22), vec3(0.24, 0.115, 0.095), smoothstep(0.1, 0.95, k)); let low = mix(away, sunk, pow(side, 2.2));
     let mid = mix(top, away, 0.45 + 0.25 * side); return mix(mix(top, mid, exp(-y * 3.2)), low, exp(-y * mix(8.0, 13.0, k)));
 }

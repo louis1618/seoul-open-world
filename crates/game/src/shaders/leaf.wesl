@@ -12,7 +12,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let pine = kind == 3;
     let r = hash1(floor(vin.uv * 64.0) + floor(seed * 99.0));
     // 0 느티나무 1 벚나무 2 은행나무 3 소나무
-    var spring = vec3(0.122, 0.182, 0.056); var summer = mix(vec3(0.068, 0.114, 0.038), vec3(0.084, 0.118, 0.040), seed); var fall = mix(vec3(0.235, 0.122, 0.052), vec3(0.315, 0.215, 0.064), seed);
+    var spring = vec3(0.096, 0.152, 0.047); var summer = mix(vec3(0.068, 0.114, 0.038), vec3(0.084, 0.118, 0.040), seed); var fall = mix(vec3(0.235, 0.122, 0.052), vec3(0.315, 0.215, 0.064), seed);
     if kind == 1 { spring = mix(vec3(0.80, 0.56, 0.60), vec3(0.90, 0.74, 0.76), t.b); fall = mix(vec3(0.265, 0.078, 0.042), vec3(0.300, 0.165, 0.055), seed); }
     if kind == 2 { summer = vec3(0.090, 0.140, 0.044); let turn = fract(seed * 5.7 + 0.21); fall = mix(mix(vec3(0.340, 0.246, 0.064), vec3(0.285, 0.238, 0.074), seed), vec3(0.165, 0.182, 0.056), clamp(smoothstep(0.55, 0.95, t.b) * 0.45 + 0.75 * smoothstep(0.62, 1.0, turn) * (1.15 - up), 0.0, 1.0)) * (0.84 + 0.26 * fract(seed * 13.0)); }
     // 산의 참나무는 황토색과 갈색으로 물들고, 아직 푸른 나무도 섞여 있다
@@ -24,7 +24,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     // 사진 속 푸른 잎은 채도가 0.25~0.5로 옅고 밝다: 왁스 낀 잎이 하늘빛을 섞어 돌려보낸다
     if !bark { c = mix(vec3(dot(c, vec3(0.30, 0.59, 0.11))), c, select(0.80, 0.60, k < 1.6 && kind != 1)) * select(1.10, 1.42, k < 1.6 && kind != 1); }
     // 먼 숲은 판 두 장이라 제 그늘이 없다: 가까운 숲이 스스로 드리우는 그늘만큼 어둡게
-    if fract(vin.color.r * 4.0) > 0.60 { c *= mix(0.30, 0.66, up); }
+    if fract(vin.color.r * 4.0) > 0.60 { c *= mix(0.30, 0.66, up) * mix(1.0, 0.62, smoothstep(0.4, 1.0, w.cloud)); }
     if bark { c = select(vec3(0.17, 0.145, 0.120), vec3(0.165, 0.112, 0.084), pine) * (0.7 + 0.6 * t.r); }
     let N0 = normalize(vin.world_normal); let N = normalize(N0 * vec3(1.0, 0.8, 1.0) + vec3(0.0, 0.35, 0.0));
     var s = surf(c, 0.62, N); s.refl = 0.3; s.occ = mix(0.85, 1.0, up);

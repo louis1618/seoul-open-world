@@ -145,7 +145,9 @@ pub fn axes(l: &Landmark) -> Frame {
 
 pub fn build(l: &Landmark) -> Shape {
     if let Some(j) = &l.hall {
-        return crate::palace::jeon(j, true);
+        let mut s = crate::palace::jeon(j, true);
+        crate::palace::faded(&mut s.mono);
+        return s;
     }
     let mut s = Shape::default();
     let (f, hx, hz) = frame(l);
@@ -157,7 +159,10 @@ pub fn build(l: &Landmark) -> Shape {
         6 => nseoul(&mut s),
         7 => lotte(&mut s),
         8 => ddp(&mut s, &f),
-        9 => crate::palace::hall(&mut s, &south(f, l.id), hx, hz),
+        9 => {
+            crate::palace::hall(&mut s, &south(f, l.id), hx, hz);
+            crate::palace::faded(&mut s.mono);
+        }
         10..=12 => {
             crate::palace::gate(&mut s, &south(f, l.id), l.id);
         }

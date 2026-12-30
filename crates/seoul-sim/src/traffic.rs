@@ -974,6 +974,10 @@ impl Traffic {
             }
             self.seq += 1;
             let mut c = Vehicle { id: self.seq, kind, look: rng.below(1 << 24), edge: id, fwd, lane, s, next: None, to: lane, then: vec![], go: false, held: 0, arrow: false, span: 20.0, memo: (vec![], None), who: 0, turn: 0.0, sure: false, curve: None, lat: e.lane_x(lane), v: (e.limit() * 0.7).min((5.0 * (room - 1.0)).sqrt()) * if queue { 0.08 } else { 1.0 }, acc: 0.0, front: p, rear: p - f * kind.size().0 * 1.15, pos: p, yaw: 0.0, pitch: 0.0, roll: e.tilt(fwd, s, e.lane_x(lane)).1.atan(), brake: false, blink: 0, shove: Vec3::ZERO, shove_v: Vec3::ZERO, spin: 0.0, spin_v: 0.0, hurt: 0.0, wait: 0.0, why: 0, by: 0, factor: rng.range(0.82, 1.08), swap: rng.range(2.0, 12.0), side: 0.0, side_to: 0.0, horn: false, back: 0.0, ran: false, before: false };
+            // 강남대로 가운데 차로에는 경기도를 오가는 빨간 광역버스가 줄을 잇는다 (강남역 사진 두 장)
+            if kind == Kind::Bus && (1900.0..6200.0).contains(&p.z) && (p.x - 9208.0 - (p.z - 3286.0) * 0.387).abs() < 60.0 && c.look % 100 < 45 {
+                c.look = c.look / 1000 * 1000 + 920;
+            }
             c.choose(net, rng);
             c.pose();
             self.list.push(c);

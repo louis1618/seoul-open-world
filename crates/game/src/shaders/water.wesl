@@ -17,7 +17,7 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let warp = (vec2(vnoise(p * 0.021 + t * 0.02), vnoise(p * 0.021 + 40.0 - t * 0.015)) - 0.5) * 7.0 + (vec2(vnoise(p * 0.13), vnoise(p * 0.13 + 71.0)) - 0.5) * 2.2; let q = p + warp;
     var l = 6.2; for (var i = 0; i < 10; i++) {
         let fi = f32(i); let ang = 0.62 + (fract(fi * 0.618 + 0.35) - 0.5) * (2.3 + 0.35 * fi); let packet = smoothstep(0.25, 0.80, vnoise(p / (l * 2.4) + fi * 17.3 + vec2(t * 0.03, -t * 0.02))); let dir = vec2(cos(ang), sin(ang)); let keep = smoothstep(0.34, 0.09, (abs(dot(px, dir)) + abs(dot(py, dir))) / l);
-        if keep > 0.0 { n += wave(q, t + fi * 9.0, dir, l, l * 0.0025 * (0.30 + 0.52 * fi)) * keep * (0.15 + 1.25 * packet); } l *= 0.66; }
+        if keep > 0.0 { n += wave(q, t + fi * 9.0, dir, l, l * 0.0034 * (0.30 + 0.52 * fi)) * keep * (0.15 + 1.25 * packet); } l *= 0.66; }
     }
     let e = 0.09; let d1 = p * 1.9 + vec2(t * 0.55, t * 0.3); let d2 = p * 3.7 - vec2(t * 0.6, -t * 0.4);
     let micro = smoothstep(0.5, 0.12, fw);
@@ -30,8 +30,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     if w.rain > 0.0 && micro > 0.0 { let c = floor(p * 3.0); let f = fract(p * 3.0) - 0.5; let h = hash2(c); let tt = fract(w.time * 1.6 + h.x * 9.0); let d = length(f - (h - 0.5) * 0.5); n += f * sin((d - tt * 0.5) * 40.0) * smoothstep(0.12, 0.0, abs(d - tt * 0.5)) * (1.0 - tt) * 2.0 * w.rain * micro; }
     let gust = select(0.55 + 0.9 * fbm(p * 0.009 + t * 0.01), 1.0 / g, brook); var N = normalize(vec3(-n.x * g * gust, 1.0, -n.y * g * gust));
     // 멀리서는 이쪽으로 기운 물결면이 더 많이 보인다: 물가의 하늘이 아니라 조금 높은 하늘이 비친다
-    { let tilt = select(0.230, 0.110, brook) * g * gust * smoothstep(0.01, 0.35, fw) * (1.0 - smoothstep(0.10, 0.45, V.y / dist)); N = normalize(N + vec3(V.x, 0.0, V.z) / dist * tilt); }
-    let murk = fbm(p * 0.004); var c = mix(vec3(0.034, 0.053, 0.044), vec3(0.058, 0.074, 0.053), murk);
+    { let tilt = select(0.230, 0.110, brook) * g * gust * mix(select(0.55, 0.0, brook), 1.0, smoothstep(0.01, 0.35, fw)) * (1.0 - smoothstep(0.10, 0.45, V.y / dist)); N = normalize(N + vec3(V.x, 0.0, V.z) / dist * tilt); }
+    let murk = fbm(p * 0.004); var c = mix(vec3(0.026, 0.040, 0.036), vec3(0.044, 0.056, 0.042), murk);
     if brook { let bed = fbm(p * vec2(0.55, 1.1) + n * 0.5); c = mix(vec3(0.012, 0.016, 0.011), vec3(0.040, 0.040, 0.026), smoothstep(0.30, 0.70, bed)) * (0.7 + 0.6 * vnoise(p * 3.0 + n)); }
     // 보이지 않게 된 잔물결은 거칠기로 옮긴다
     var s = surf(c, mix(0.075, 0.24, smoothstep(0.1, 5.0, fw)) * mix(0.85, 1.25, gust - 0.55) + 0.10 * w.rain, N); s.refl = select(mix(0.36, 0.62, max(smoothstep(0.3, 4.0, fw), smoothstep(14.0, 3.0, w.high))), 0.50, brook); s.h = -7.0;

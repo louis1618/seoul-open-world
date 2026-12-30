@@ -68,7 +68,7 @@ fn canopy(p: vec2<f32>, w: World, fine: f32) -> vec4<f32> {
     let f1 = 1.0 - smoothstep(3.0, 10.0, fine); let f2 = 1.0 - smoothstep(8.0, 26.0, fine); let f3 = 1.0 - smoothstep(24.0, 80.0, fine);
     let h = 0.5 + (vnoise(p / 7.5) - 0.5) * 0.62 * f1 + (vnoise(p / 17.0 + 3.0) - 0.5) * 0.55 * f2 + (vnoise(p / 46.0 + 5.0) - 0.5) * 0.50 * f3; let t = clamp(0.5 + (vnoise(p / 11.0 + 8.0) - 0.5) * 1.3 * f1 + (vnoise(p / 33.0 + 2.0) - 0.5) * 1.1 * f2, 0.0, 1.0); let mixp = smoothstep(0.42, 0.60, fbm(p / 90.0) + (vnoise(p / 19.0 + 11.0) - 0.5) * 0.35 * f2);
     let k = w.season + (t - 0.5) * 0.5; let green = mix(vec3(0.092, 0.112, 0.056), vec3(0.054, 0.070, 0.038), clamp(k, 0.0, 1.0)); let red = mix(mix(vec3(0.185, 0.078, 0.032), vec3(0.190, 0.140, 0.044), smoothstep(0.25, 0.75, t)), vec3(0.120, 0.080, 0.042), smoothstep(0.55, 0.85, vnoise(p / 61.0 + 17.0)));
-    var c = mix(mix(green, red, smoothstep(1.35, 1.95, k) * (0.45 + 0.4 * h)), vec3(0.112, 0.098, 0.082), smoothstep(2.4, 2.8, k)); c = mix(c, vec3(0.040, 0.052, 0.034), mixp * 0.8);
+    var c = mix(mix(green, red, smoothstep(1.35, 1.95, k) * (0.45 + 0.4 * h)), vec3(0.142, 0.120, 0.098), smoothstep(2.4, 2.8, k)); c = mix(c, vec3(0.040, 0.052, 0.034), mixp * mix(0.8, 0.46, smoothstep(2.4, 2.8, k)));
     c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.76);
     return vec4(c * mix(0.46, 0.37, smoothstep(0.4, 1.0, w.cloud)) * (0.30 + 1.4 * smoothstep(0.05, 0.95, h)) * (0.8 + 0.4 * t), h);
 }
@@ -107,10 +107,10 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
             } }
             var a1 = 0; for (var k = 1; k < 4; k++) { if ws[k] > ws[a1] { a1 = k; } } var a2 = select(0, 1, a1 == 0); for (var k = 0; k < 4; k++) { if k != a1 && ws[k] > ws[a2] { a2 = k; } }
             let l1 = lay(ids[a1], w.season); let l2 = lay(select(ids[a2], ids[a1], ids[a2] == 99u), w.season); let gap = clamp((ws[a1] - ws[a2]) / max(ws[a1] + ws[a2], 1e-4) + select((vnoise(gp * 0.9) - 0.5) * 0.45, 0.0, l1.slab + l2.slab > 0.5), 0.0, 1.0);
-            let e = max(0.05, fwidth(q3.x) + fwidth(q3.y)); let m = 0.5 + 0.5 * clamp(gap / mix(e, max(e, 0.5), step(1.2, l1.green + l2.green)), 0.0, 1.0);
+            let e = max(0.05, fwidth(q3.x) + fwidth(q3.y)); let ge = clamp(fwidth(gap) * 1.2, 0.03, e); let m = 0.5 + 0.5 * clamp(gap / mix(ge, max(e, 0.5), step(1.2, l1.green + l2.green)), 0.0, 1.0);
             for (var k = 0; k < 4; k++) { ws[k] = select(0.0, select(1.0 - m, m, k == a1), k == a1 || k == a2); }
             // 잔디와 포장이 만나는 자리의 낮은 돌 경계석
-            edge = (1.0 - smoothstep(0.050, 0.050 + e, gap)) * step(0.5, abs(l1.green - l2.green)) * step(0.5, max(l1.slab, l2.slab)) * (1.0 - smoothstep(60.0, 160.0, dist));
+            edge = clamp((0.055 + ge * 0.5 - gap) / ge, 0.0, 1.0) * min(1.0, 0.13 / ge) * step(0.5, abs(l1.green - l2.green)) * step(0.5, max(l1.slab, l2.slab)) * (1.0 - smoothstep(60.0, 160.0, dist));
         } else {
             for (var k = 0; k < 4; k++) { let o = vec2(f32(k & 1), f32(k >> 1u)); let a = mix(1.0 - f, f, o); ids[k] = cls(vec2<i32>(i + o), size); ws[k] = a.x * a.y * select(1.0, 0.004, ids[k] == 20u); } // 건물 발치는 둘레의 바닥을 따른다
         }

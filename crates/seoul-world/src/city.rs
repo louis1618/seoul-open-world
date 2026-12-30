@@ -603,6 +603,30 @@ fn roof_props(w: &mut MeshBuf, b: &Building, c: V2, d: V2, hx: f32, hz: f32, y: 
         return;
     }
     match b.kind {
+        10 if b.height > 75.0 && b.seed % 4 != 3 => {
+            // 높은 주상복합의 머리 장식: 물러난 두 단, 모서리에서 올라온 기둥과 이를 잇는 테, 피뢰침
+            let fit = [0.86f32, 0.70, 0.52, 0.36].into_iter().find(|k| [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].iter().all(|q| ok(q.0 * k * hx, q.1 * k * hz)));
+            let Some(k) = fit else { return };
+            let (px, pz, tall) = (hx * k, hz * k, (b.height * 0.085).clamp(6.5, 13.0));
+            let roof = code(b.kind, ROOF, b.seed, 3.0, 0.0);
+            let lift = |a: f32, s: f32, h: f32| { let p = at(a, s); [p[0], p[1] + h, p[2]] };
+            w.block2(at(0.0, 0.0), d, px * 0.80, pz * 0.80, tall * 0.55, plant(px * 1.6), roof, false);
+            w.block2(lift(0.0, 0.0, tall * 0.55 - 0.02), d, px * 0.46, pz * 0.50, tall * 0.45, plant(px), roof, false);
+            if b.seed % 4 != 1 {
+                let t = 0.55;
+                for (i, j) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                    w.block2(at(i * (px - t), j * (pz - t)), d, t, t, tall, plant(20.0), plant(20.0), false);
+                }
+                for h in [tall * 0.52, tall - 0.8] {
+                    for j in [-1.0f32, 1.0] {
+                        w.block2(lift(0.0, j * (pz - t), h), d, px, t * 0.8, 0.8, plant(20.0), plant(20.0), true);
+                        w.block2(lift(j * (px - t), 0.0, h), d, t * 0.8, pz, 0.8, plant(20.0), plant(20.0), true);
+                    }
+                }
+            }
+            let p = at(0.0, 0.0);
+            w.tube([p[0], y + tall - 0.1, p[2]], [p[0], y + tall + 11.0, p[2]], 0.16, 0.04, 6, metal(0.1), false);
+        }
         3 | 10 => {
             // 계단실·승강기 옥탑
             let cores = if slab { ((hx * 2.0 / 26.0).round() as i32).max(1) } else { 1 };

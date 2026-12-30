@@ -63,6 +63,14 @@ struct Pen<'a> {
     sky: f32,
     flood: f32,
 }
+/// 궁궐 전각의 단청은 오래 바래 갈색이 돈다 (근정전 사진 평균 65,61,57). 다시 지은 숭례문과 광화문은 그대로 둔다
+pub fn faded(m: &mut MeshBuf) {
+    for (c, k) in m.col.iter_mut().zip(&m.uv1) {
+        if (20.0..40.0).contains(&k[0]) {
+            *c = [1.0, 0.93, 0.80, c[3]];
+        }
+    }
+}
 impl Pen<'_> {
     fn col(&self, k: &Skin) -> C4 {
         [k.1[0], k.1[1], k.1[2], self.flood]
