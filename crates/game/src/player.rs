@@ -263,7 +263,7 @@ fn setup(mut commands: Commands, models: Res<Models>, glow: Res<crate::gfx::Mats
         Camera3d::default(),
         Camera { order: -1, is_active: false, ..default() },
         bevy::camera::RenderTarget::Image(img.into()),
-        Projection::Perspective(PerspectiveProjection { fov: 0.50, near: 0.2, far: 5000.0, ..default() }),
+        Projection::Perspective(PerspectiveProjection { fov: 0.50, near: 0.2, far: 1600.0, ..default() }),
         Transform::default(),
         rear_view(),
     ));

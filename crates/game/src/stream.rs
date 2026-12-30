@@ -1,7 +1,7 @@
 //! 타일 스트리밍. 가까울수록 자세한 메시를 백그라운드에서 만들어 바꿔 끼우고, 로딩 화면은 없다.
-use crate::{gfx::*, models::Models, rays::Sort};
+use crate::{gfx::*, lod::*, models::Models, rays::Sort};
 use bevy::{
-    camera::visibility::VisibilityRange,
+    camera::visibility::RenderLayers,
     mesh::MeshTag,
     light::{NotShadowCaster, NotShadowReceiver},
     math::DVec3,
@@ -38,7 +38,7 @@ pub struct Eye {
 pub struct Col(pub Colliders);
 
 /// 거리 단계: 이 거리(m) 안이면 0,1,2,3
-pub const RINGS: [f32; 4] = [520.0, 2300.0, 6200.0, 12500.0];
+pub const RINGS: [f32; 4] = [450.0, 2300.0, 6200.0, 12500.0];
 #[derive(Resource)]
 pub struct Stream {
     pub slots: HashMap<(i32, i32), Slot>,
@@ -51,6 +51,12 @@ pub struct Slot {
     have: Option<u8>,
     pub entity: Option<Entity>,
     task: Option<(u8, Task<Built>)>,
+    /// 다 만들어 조금씩 세우고 있는 타일
+    rise: Option<Box<Rise>>,
+    /// 바닥 그림의 자리 (lod.rs의 Lots)
+    seat: Option<u16>,
+    /// 한 그루씩 세우는 나무
+    trees: Vec<props::Inst>,
     /// 이 타일의 간판과 가게가 뿌리는 빛
     shine: Option<Arc<Vec<u8>>>,
     /// 간접광을 구할 높이 지도
@@ -129,28 +135,21 @@ impl Shine {
         Some(d)
     }
 }
+#[derive(Default)]
 struct Built {
     /// 가게 앞의 유리 자리
     shops: Option<(MeshBuf, Vec<city::Bay>)>,
     items: Vec<seoul_world::clutter::Item>,
-    ground: Option<Mesh>,
-    walls: Option<Mesh>,
-    signs: Option<Mesh>,
-    letters: Option<Mesh>,
-    road: Option<Mesh>,
-    water: Option<Mesh>,
-    solid: Option<Mesh>,
-    mono: Option<Mesh>,
-    leaf: Option<Mesh>,
-    wire: Option<Mesh>,
-    glow: Option<Mesh>,
-    beacon: Option<Mesh>,
+    parts: Parts,
     /// 광선에 비칠 메시
     beams: Option<Mesh>,
     cover: Option<Vec<u8>>,
     inst: Vec<props::Inst>,
     cars: Vec<Parked>,
+    /// 세운 차의 수
+    parked: usize,
     wild: Vec<props::Inst>,
+    trees: Vec<props::Inst>,
     lamps: Vec<[f32; 3]>,
     shine: Option<Vec<u8>>,
     slab: Option<Arc<seoul_world::bounce::Slab>>,
@@ -158,27 +157,45 @@ struct Built {
     collider: Option<Arc<TileCollider>>,
     edges: Vec<(EdgeId, NetEdge)>,
 }
+/// 만들어 둔 타일을 화면에 올리는 일. 한꺼번에 올리면 그 프레임이 멈칫하므로 숨겨 둔 채 여러 프레임에 나눠 세운 뒤 한 번에 바꿔 끼운다.
+struct Rise {
+    lod: u8,
+    root: Entity,
+    seat: Option<u16>,
+    b: Built,
+}
+/// 한 프레임에 그래픽 메모리로 넘기는 양(바이트)과 새로 세우는 물체 수
+const LOAD: usize = 5 << 20;
+const BIRTHS: usize = 260;
 /// 되풀이해 세우는 나무와 거리 시설의 메시.
 #[derive(Resource)]
 pub struct Kit {
     /// 가까이서 보는 나무와 조금 떨어져 보는 나무
     trees: Vec<[Handle<Mesh>; 2]>,
-    /// 거리 시설: 몸체, 유리, 빛나는 면, 보이는 거리
-    things: Vec<([Option<Handle<Mesh>>; 3], f32)>,
+    /// 거리 시설
+    things: Vec<Thing>,
 }
-/// 이 거리(m)까지 잎이 촘촘한 나무를 쓴다.
-const NEAR_TREE: f32 = 70.0;
+struct Thing {
+    /// 몸체, 유리, 빛나는 면
+    mesh: [Option<Handle<Mesh>>; 3],
+    /// 세모가 많은 몸체를 멀리서 대신하는 메시와 바뀌는 거리
+    low: Option<(Handle<Mesh>, f32)>,
+    far: f32,
+}
+/// 이 거리(m)까지 잎이 촘촘한 나무를, 그다음까지 중간 나무를 쓴다. 더 먼 나무는 조각마다 한 메시로 모은 그림 나무다 (props::cards).
+const NEAR_TREE: f32 = 52.0;
+const MID_TREE: f32 = 215.0;
 fn kit(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     use seoul_world::trees::*;
     let trees = (0..KINDS).flat_map(|k| (0..VARIANTS as u32).map(move |v| (k, v))).map(|(k, v)| [0, 1].map(|l| meshes.add(to_mesh(grow(k, v, l)).unwrap()))).collect();
     commands.insert_resource(Kit { trees, things: things(&mut meshes) });
 }
 /// models/street.bin: 꼭짓점마다 색표 번호가 붙어 있다.
-fn things(meshes: &mut Assets<Mesh>) -> Vec<([Option<Handle<Mesh>>; 3], f32)> {
+fn things(meshes: &mut Assets<Mesh>) -> Vec<Thing> {
     let (h, b) = crate::models::pack("models/street.bin");
     // 색 넷과 재질 갈래 (prop.wesl)
     let colors: Vec<[f32; 5]> = h["colors"].as_array().unwrap().iter().map(|c| std::array::from_fn(|i| c[i].as_f64().unwrap() as f32)).collect();
-    let mut part = |name: String| {
+    let part = |name: String| {
         let q: Vec<usize> = h["parts"].get(&name)?.as_array()?.iter().map(|x| x.as_u64().unwrap() as usize).collect();
         let (o, nv, ni) = (q[0], q[1], q[2]);
         let v = crate::models::f32s(&b[o..o + nv * 24]);
@@ -198,28 +215,41 @@ fn things(meshes: &mut Assets<Mesh>) -> Vec<([Option<Handle<Mesh>>; 3], f32)> {
             let u = (p[2] - z0) / (z1 - z0);
             m.uv[*i] = [if n[0] > 0.0 { 1.0 - u } else { u }, (y1 - p[1]) / (y1 - y0)];
         }
-        Some(meshes.add(to_mesh(m)?))
+        Some(m)
     };
-    props::THINGS.iter().map(|(n, far)| (["", "_g", "_l"].map(|s| part(format!("{n}{s}"))), *far)).collect()
+    props::THINGS.iter().map(|(n, far)| {
+        let [a, g, l] = ["", "_g", "_l"].map(|s| part(format!("{n}{s}")));
+        // 바뀌는 거리에서 한 화소 반쯤 되는 칸으로 뭉친다
+        let low = a.as_ref().filter(|m| m.idx.len() > 3 * 1100).and_then(|m| {
+            let at = if *far > 200.0 { 90.0 } else { *far * 0.32 };
+            Some((meshes.add(to_mesh(m.melt(at * 0.0013))?), at))
+        });
+        Thing { mesh: [a, g, l].map(|m| m.and_then(to_mesh).map(|m| meshes.add(m))), low, far: *far }
+    }).collect()
 }
-fn plant(c: &mut ChildSpawnerCommands, list: &[props::Inst], kit: &Kit, mats: &Mats, near: f32, reach: f32) {
+fn plant(c: &mut ChildSpawnerCommands, list: &[props::Inst], kit: &Kit, mats: &Mats, k: f32) {
+    let shade = || RenderLayers::layer(SHADE);
     for i in list {
         let t = Transform::from_xyz(i.at[0], i.at[1], i.at[2]).with_rotation(Quat::from_rotation_y((-i.dir[1]).atan2(i.dir[0]))).with_scale(Vec3::splat(i.scale));
-        if let Some([a, b]) = kit.trees.get(i.id as usize) {
-            let range = |a: f32, b: f32| VisibilityRange { start_margin: a..a, end_margin: b..b, use_aabb: false };
-            c.spawn((Mesh3d(a.clone()), mats.leaf.clone(), t, MeshTag::new(i.tag), range(0.0, near)));
-            c.spawn((Mesh3d(b.clone()), mats.leaf.clone(), t, MeshTag::new(i.tag), range(near, 1e6)));
-        } else if let Some(([a, g, l], far)) = kit.things.get((i.id - props::TREES) as usize) {
-            let far = *far * reach;
-            let range = VisibilityRange { start_margin: 0.0..0.0, end_margin: far..far, use_aabb: false };
-            if let Some(m) = a {
-                c.spawn((Mesh3d(m.clone()), mats.prop.clone(), t, range.clone()));
+        if let Some([_, b]) = kit.trees.get(i.id as usize) {
+            // 가까운 나무는 grove가 따로 세운다
+            c.spawn((Mesh3d(b.clone()), mats.leaf.clone(), t, MeshTag::new(i.tag), range(NEAR_TREE * k, MID_TREE * k)));
+        } else if let Some(Thing { mesh: [a, g, l], low, far }) = kit.things.get((i.id - props::TREES) as usize) {
+            let far = *far * k.min(1.05);
+            match (a, low) {
+                (Some(a), Some((low, at))) => {
+                    c.spawn((Mesh3d(a.clone()), mats.prop.clone(), t, range(0.0, *at), NotShadowCaster));
+                    c.spawn((Mesh3d(low.clone()), mats.prop.clone(), t, range(*at, far), Reach(3)));
+                    c.spawn((Mesh3d(low.clone()), mats.shade.clone(), t, range(0.0, *at), Reach(3), shade()));
+                }
+                (Some(a), None) => { c.spawn((Mesh3d(a.clone()), mats.prop.clone(), t, range(0.0, far), Reach(3))); }
+                _ => {}
             }
             if let Some(m) = g {
-                c.spawn((Mesh3d(m.clone()), mats.glass.clone(), t, range.clone(), NotShadowCaster));
+                c.spawn((Mesh3d(m.clone()), mats.glass.clone(), t, range(0.0, far), NotShadowCaster));
             }
             if let Some(m) = l {
-                c.spawn((Mesh3d(m.clone()), mats.glow.clone(), t, range, NotShadowCaster));
+                c.spawn((Mesh3d(m.clone()), mats.glow.clone(), t, range(0.0, far), NotShadowCaster));
             }
         }
     }
@@ -231,13 +261,15 @@ fn still(v: &Parked) -> (Kind, Transform, MeshTag) {
     let t = Transform::from_xyz(v.at[0], v.at[1], v.at[2]).with_rotation(Quat::from_rotation_y((-v.dir[0]).atan2(-v.dir[1])) * Quat::from_rotation_x(v.pitch));
     (kind, t, MeshTag::new(crate::models::Look { paint: crate::town::coat(kind, v.look), blue: v.look & 1 == 1, id: (v.look >> 12) as u8, off: true, ..default() }.tag()))
 }
-/// 이보다 가까우면 바퀴까지 따로 있는 모형, 그다음까지는 중간 모형 (garage). 그보다 멀면 타일에 딸린 가벼운 모형.
-const GARAGE: [f32; 2] = [20.0, 58.0];
-fn park(c: &mut ChildSpawnerCommands, list: &[Parked], models: &Models) {
+/// 이보다 가까우면 바퀴까지 따로 있는 모형, 그다음까지는 중간 모형 (garage). 그보다 멀면 타일에 딸린 가벼운 모형, 더 멀면 윤곽만 남긴 모형.
+const GARAGE: [f32; 3] = [20.0, 48.0, 150.0];
+fn park(c: &mut ChildSpawnerCommands, list: &[Parked], models: &Models, k: f32) {
     for v in list {
         let (kind, t, tag) = still(v);
-        let range = VisibilityRange { start_margin: GARAGE[1]..GARAGE[1], end_margin: 1e6..1e6, use_aabb: false };
-        c.spawn((Mesh3d(models.get(&format!("{}_low", crate::town::model(kind)))), models.body.clone(), t, tag, range));
+        let n = crate::town::model(kind);
+        for (m, a, b) in [("low", GARAGE[1], GARAGE[2] * k), ("dot", GARAGE[2] * k, 1e6)] {
+            c.spawn((Mesh3d(models.get(&format!("{n}_{m}"))), models.body.clone(), t, tag.clone(), range(a, b)));
+        }
     }
 }
 /// 곁의 차만 자세한 모형으로 세운다.
@@ -248,7 +280,7 @@ fn garage(mut commands: Commands, eye: Res<Eye>, st: Res<Stream>, models: Res<Mo
     }
     *last = (eye.pos, n);
     let mut want = HashMap::<Trunk, (DVec3, Parked)>::default();
-    let r = GARAGE.map(|r| r as f64 + 3.0);
+    let r = [GARAGE[0], GARAGE[1]].map(|r| r as f64 + 3.0);
     for (k, s) in &st.slots {
         let o = DVec3::new(k.0 as f64 * TILE as f64, 0.0, k.1 as f64 * TILE as f64);
         let e = eye.pos - o;
@@ -278,10 +310,10 @@ fn garage(mut commands: Commands, eye: Res<Eye>, st: Res<Stream>, models: Res<Mo
             let (kind, t, tag) = still(&v);
             let n = crate::town::model(kind);
             if k.2 & 1 == 1 {
-                let range = VisibilityRange { start_margin: GARAGE[0]..GARAGE[0], end_margin: GARAGE[1]..GARAGE[1], use_aabb: false };
+                let range = range(GARAGE[0], GARAGE[1]);
                 return commands.spawn((Mesh3d(models.get(&format!("{n}_far"))), models.body.clone(), t, tag, range.clone(), WorldPos(p))).with_child((models.under(kind.size(), 0.0), range)).id();
             }
-            let range = VisibilityRange { start_margin: 0.0..0.0, end_margin: GARAGE[0]..GARAGE[0], use_aabb: false };
+            let range = range(0.0, GARAGE[0]);
             let wheel = models.get(&n.replace("t_", "w_"));
             commands.spawn((Mesh3d(models.get(n)), models.body.clone(), t, tag.clone(), range.clone(), WorldPos(p))).with_children(|c| {
                 c.spawn((models.under(kind.size(), 0.0), range.clone()));
@@ -329,23 +361,28 @@ impl Plugin for StreamPlugin {
 /// 이 거리(m) 안의 숲 속 나무는 가지와 잎이 있는 나무로 바꿔 세운다. 겹친 그림은 leaf_cut.wesl이 지운다.
 const GROVE: f64 = 38.0;
 type Trunk = (i32, i32, u32);
+/// 가까운 나무를 한 그루씩 세운다: 숲 속 나무와, 거리의 나무 가운데 잎이 촘촘하게 보일 것.
 fn grove(mut commands: Commands, eye: Res<Eye>, st: Res<Stream>, kit: Res<Kit>, mats: Res<Mats>, mut up: Local<HashMap<Trunk, [Entity; 2]>>, mut last: Local<(DVec3, usize)>) {
-    let n: usize = st.slots.values().map(|s| s.wild.len()).sum();
+    let n: usize = st.slots.values().map(|s| s.wild.len() + s.trees.len()).sum();
     if last.0.distance_squared(eye.pos) < 4.0 && last.1 == n {
         return;
     }
     *last = (eye.pos, n);
+    let near = NEAR_TREE * scale(st.quality);
+    const STREET: u32 = 1 << 31;
     let mut want = HashMap::<Trunk, (DVec3, props::Inst)>::default();
     for (k, s) in &st.slots {
         let o = DVec3::new(k.0 as f64 * TILE as f64, 0.0, k.1 as f64 * TILE as f64);
-        let (e, r) = (eye.pos - o, GROVE + 4.0);
-        if s.wild.is_empty() || e.x < -r || e.z < -r || e.x > TILE as f64 + r || e.z > TILE as f64 + r {
-            continue;
-        }
-        for (i, w) in s.wild.iter().enumerate() {
-            let p = DVec3::new(w.at[0] as f64, w.at[1] as f64, w.at[2] as f64);
-            if p.distance_squared(e) < r * r {
-                want.insert((k.0, k.1, i as u32), (o + p, *w));
+        let e = eye.pos - o;
+        for (list, bit, r) in [(&s.wild, 0, GROVE + 4.0), (&s.trees, STREET, near as f64 + 4.0)] {
+            if list.is_empty() || e.x < -r || e.z < -r || e.x > TILE as f64 + r || e.z > TILE as f64 + r {
+                continue;
+            }
+            for (i, w) in list.iter().enumerate() {
+                let p = DVec3::new(w.at[0] as f64, w.at[1] as f64, w.at[2] as f64);
+                if p.distance_squared(e) < r * r {
+                    want.insert((k.0, k.1, i as u32 | bit), (o + p, *w));
+                }
             }
         }
     }
@@ -359,8 +396,16 @@ fn grove(mut commands: Commands, eye: Res<Eye>, st: Res<Stream>, kit: Res<Kit>, 
     for (k, (p, i)) in want {
         up.entry(k).or_insert_with(|| {
             let t = Transform::from_rotation(Quat::from_rotation_y((-i.dir[1]).atan2(i.dir[0]))).with_scale(Vec3::splat(i.scale));
-            let range = |a: f32, b: f32| VisibilityRange { start_margin: a..a, end_margin: b..b, use_aabb: false };
-            [(0, range(0.0, 20.0)), (1, range(20.0, 1e6))].map(|(l, r)| commands.spawn((Mesh3d(kit.trees[i.id as usize][l].clone()), mats.leaf.clone(), t, MeshTag::new(i.tag), r, WorldPos(p))).id())
+            let mesh = |l: usize| Mesh3d(kit.trees[i.id as usize][l].clone());
+            let tag = MeshTag::new(i.tag);
+            let cut = if k.2 & STREET != 0 { near } else { 20.0 };
+            // 그림자는 늘 중간 나무가 드리운다
+            let a = commands.spawn((mesh(0), mats.leaf.clone(), t, tag.clone(), range(0.0, cut), WorldPos(p), NotShadowCaster)).id();
+            let b = commands.spawn((mesh(1), mats.leaf.clone(), t, tag, range(if k.2 & STREET != 0 { 0.0 } else { cut }, if k.2 & STREET != 0 { cut } else { 1e6 }), WorldPos(p))).id();
+            if k.2 & STREET != 0 {
+                commands.entity(b).insert(RenderLayers::layer(SHADE));
+            }
+            [a, b]
         });
     }
 }
@@ -382,7 +427,7 @@ fn place(o: Res<Origin>, mut q: Query<(&WorldPos, &mut Transform)>) {
     }
 }
 
-/// 타일 지형. n칸으로 나누고 가장자리에 치마를 둘러 단계가 다른 이웃과의 틈을 막는다.
+/// 타일 지형을 n칸으로 나눈다. 가장자리에는 나중에 치마를 둘러(hem) 단계가 다른 이웃과의 틈을 막는다.
 fn ground_mesh(w: &World, t: &seoul_world::data::TileData, tx: i32, tz: i32, n: usize) -> MeshBuf {
     let mut m = MeshBuf::default();
     let (ox, oz) = (tx as f32 * TILE, tz as f32 * TILE);
@@ -409,23 +454,10 @@ fn ground_mesh(w: &World, t: &seoul_world::data::TileData, tx: i32, tz: i32, n: 
     }
     // 지하차도의 트인 자리는 땅을 도려내고 옹벽을 세운다 (roads.rs의 pit)
     if n >= 32 { for q in w.pits(t, if n > 32 { 9 } else { 3 }) { m.cut4(q) } }
-    let skirt = 3.0 + s * 0.35;
-    let mut edge = |ids: Vec<u32>| {
-        let b = m.pos.len() as u32;
-        for i in &ids {
-            let (p, nr, uv) = (m.pos[*i as usize], m.nor[*i as usize], m.uv[*i as usize]);
-            m.v([p[0], p[1] - skirt, p[2]], nr, uv, c);
-        }
-        for q in 0..ids.len() as u32 - 1 {
-            let (t0, t1) = (ids[q as usize], ids[q as usize + 1]);
-            m.idx.extend([t0, t1, b + q + 1, t0, b + q + 1, b + q]);
-        }
-    };
-    edge((0..k).collect());
-    edge((0..k).rev().map(|i| (k - 1) * k + i).collect());
-    edge((0..k).rev().map(|j| j * k).collect());
-    edge((0..k).map(|j| j * k + k - 1).collect());
     m
+}
+fn skirt(n: usize) -> f32 {
+    3.0 + TILE / n as f32 * 0.35
 }
 
 /// 나무를 한 그루씩 세우지 않는 먼 타일의 숲: 나무 갓이 겹친 울퉁불퉁한 윗면을 땅 위에 덮는다. 산등성이가 매끈한 언덕으로 보이지 않는다.
@@ -483,74 +515,124 @@ fn thicket(w: &World, t: &seoul_world::data::TileData, m: &mut MeshBuf) {
     }
 }
 
-fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
-    let t = w.tile(tx, tz).unwrap();
-    let mut ground = ground_mesh(w, &t, tx, tz, [128, 64, 32, 16][lod as usize]);
-    if lod == 2 {
-        thicket(w, &t, &mut ground);
-    }
+const GRID: [usize; 4] = [128, 64, 32, 16];
+/// 단계마다의 땅: 지하차도, 출입구, 골짜기와 개천 자리를 도려낸 것
+fn earth(w: &World, t: &seoul_world::data::TileData, lod: u8, shops: &[city::Bay]) -> MeshBuf {
+    let mut m = ground_mesh(w, t, t.tx, t.tz, GRID[lod as usize]);
     if lod == 0 {
         for e in t.exits.iter().filter(|e| e.hole) {
-            ground.cut(e.p, e.d, seoul_world::street::HOLE[0], seoul_world::street::HOLE[1]);
+            m.cut(e.p, e.d, seoul_world::street::HOLE[0], seoul_world::street::HOLE[1]);
         }
-        seoul_world::mall::carve(w, t.origin(), &mut ground);
+        seoul_world::mall::carve(w, t.origin(), &mut m);
+        for q in city::dug(w, t.origin(), shops) { m.cut4(q) }
     }
     for v in w.monuments.iter().filter_map(|m| m.valley.as_ref()) {
-        v.carve(t.origin(), &mut ground);
+        v.carve(t.origin(), &mut m);
     }
-    if lod < 3 && seoul_world::brook::near(&t) && let Some(b) = &w.brook {
-        b.carve(t.origin(), &mut ground);
-        seoul_world::brook::soil(w, &t, &mut ground);
+    if lod < 3 && seoul_world::brook::near(t) && let Some(b) = &w.brook {
+        b.carve(t.origin(), &mut m);
+        seoul_world::brook::soil(w, t, &mut m);
     }
-    let mut c = if lod < 3 { city::build(w, &t, lod == 0) } else { default() };
-    if lod == 0 { for q in city::dug(w, t.origin(), &c.shops) { ground.cut4(q) } }
-    let ground = to_mesh(ground);
-    let mut b = Built { shops: None, items: vec![], cars: vec![], ground, walls: None, signs: None, letters: None, road: None, water: None, solid: None, mono: None, leaf: None, wire: None, glow: None, beacon: None, beams: None, cover: None, inst: vec![], wild: vec![], lamps: vec![], shine: None, slab: None, tile: None, collider: None, edges: vec![] };
-    if lod == 3 {
-        b.walls = to_mesh(city::build_far(&t, 24.0));
-        let r = roads::build(w, &t, 2);
-        b.water = to_mesh(r.water);
-        b.beacon = to_mesh(crate::beacon::tile(w, &t, lod, &[]));
-        return b;
+    m
+}
+/// 가까운 타일: 조각마다 거리에 맞는 메시를 함께 만든다. 뒤의 수는 그 거리에서 한 화소가 못 되는 너비(m)다.
+fn near(w: &World, t: &seoul_world::data::TileData, b: &mut Built) {
+    use {Skin::*, Span::*};
+    let o = t.origin();
+    let pegs = Pegs::new(w, o);
+    let mut c = city::build(w, t, true);
+    let r = roads::build(w, t, 0);
+    let p = props::build(w, t, true);
+    b.collider = Some(Arc::new(TileCollider::new(w, t).plant(&p)));
+    c.signs.append(&p.signs);
+    c.letters.append(&p.letters);
+    b.beams = crate::rays::proxy(&[(&c.walls, Sort::Wall), (&c.bays, Sort::Wall), (&r.road, Sort::Road), (&c.signs, Sort::Sign), (&p.solid, Sort::Solid)]);
+    let (c1, r1, p1) = (city::build(w, t, false), roads::build(w, t, 1), props::build(w, t, false));
+    let v = &mut b.parts;
+    for (lod, span, m) in [(0, UptoMid, earth(w, t, 0, &c.shops)), (1, Far, earth(w, t, 1, &[]))] {
+        let mut list = split(&m);
+        for (k, m) in list.iter_mut().enumerate() {
+            let q = [(k % CELLS) as f32 * SIDE, (k / CELLS) as f32 * SIDE];
+            m.hem(q, [q[0] + SIDE, q[1] + SIDE], skirt(GRID[lod]));
+        }
+        v.cells(&pegs, list, Ground, span, false);
     }
-    let r = roads::build(w, &t, lod);
-    let p = if lod < 2 { props::build(w, &t, lod == 0) } else { default() };
-    if lod == 0 {
-        b.collider = Some(Arc::new(TileCollider::new(w, &t).plant(&p)));
-        let mut signs = c.signs.clone();
-        signs.append(&p.signs);
-        b.beams = crate::rays::proxy(&[(&c.walls, Sort::Wall), (&c.bays, Sort::Wall), (&r.road, Sort::Road), (&signs, Sort::Sign), (&p.solid, Sort::Solid)]);
-    }
+    v.cells(&pegs, split(&c.walls), Walls, Near, false);
+    v.cells(&pegs, split(&c.walls.sieve(0.08)), Walls, Mid, true);
+    v.cells(&pegs, split(&c1.walls), Walls, Far, true);
+    v.cells(&pegs, split(&r.road), Road, Near, false);
+    v.cells(&pegs, split(&r.road.sieve(0.08)), Road, Mid, false);
+    v.cells(&pegs, split(&r1.road), Road, Far, false);
+    v.cells(&pegs, split(&roads::tall(w, o, &r.road)), Shade, UptoMid, true);
+    v.cells(&pegs, split(&roads::tall(w, o, &r1.road)), Shade, Far, true);
+    v.cells(&pegs, split(&c.signs), Sign, Near, false);
+    v.cells(&pegs, split(&c.signs.sieve(0.11)), Sign, Mid, false);
+    v.cells(&pegs, split(&c.signs.sieve(0.32)), Sign, Far, false);
+    v.cells(&pegs, split(&c.letters), Letters, UptoMid, false);
+    v.cells(&pegs, split(&p.solid), Solid, Near, false);
+    v.cells(&pegs, split(&p.solid.sieve(0.11)), Solid, Mid, true);
+    v.cells(&pegs, split(&p1.solid), Solid, Far, true);
+    v.cells(&pegs, split(&p.leaf), Leaf, UptoMid, true);
+    v.cells(&pegs, split(&props::cards(&p.inst)), Cards, UptoMid, true);
+    v.cells(&pegs, split(&p1.leaf), Leaf, Far, true);
+    v.cells(&pegs, split(&p.wire), Wire, UptoMid, false);
+    v.whole(r.water, Water, false);
+    v.whole(p.mono, Mono, true);
+    v.whole(p.glow, Glow, false);
     b.items = c.items;
     b.shops = (!c.shops.is_empty()).then_some((c.bays, c.shops));
-    b.walls = to_mesh(c.walls);
-    b.road = road_mesh(r.road);
-    b.water = to_mesh(r.water);
+    (b.lamps, b.inst, b.cars, b.wild) = (p.lamps, p.inst, p.cars, p.wild);
+    b.trees = b.inst.iter().filter(|i| i.id < props::TREES).copied().collect();
+    let lamp = |p: &[f32; 3]| seoul_world::shine::Light { p: [p[0], p[2]], y: 8.0, n: [0.0; 2], rgb: [125.0, 102.0, 76.0] };
+    c.lit.extend(b.lamps.iter().map(lamp));
+    b.shine = Some(seoul_world::shine::raster(&c.lit));
+    b.edges = tile_edges(w, t);
+}
+fn build(w: &World, (tx, tz): (i32, i32), lod: u8) -> Built {
+    use Skin::*;
+    let t = w.tile(tx, tz).unwrap();
+    let mut b = Built::default();
+    if lod == 0 {
+        near(w, &t, &mut b);
+    } else {
+        let mut ground = earth(w, &t, lod, &[]);
+        ground.hem([0.0; 2], [TILE; 2], skirt(GRID[lod as usize]));
+        if lod == 2 {
+            thicket(w, &t, &mut ground);
+        }
+        b.parts.whole(ground, Ground, false);
+        if lod == 3 {
+            b.parts.whole(city::build_far(&t, 24.0), Walls, false);
+            b.parts.whole(roads::build(w, &t, 2).water, Water, false);
+        } else {
+            let (c, r) = (city::build(w, &t, false), roads::build(w, &t, lod));
+            b.parts.whole(c.walls, Walls, lod == 1);
+            b.parts.whole(r.road, Road, false);
+            b.parts.whole(r.water, Water, false);
+            let (mut signs, mut letters) = (c.signs, c.letters);
+            if lod == 1 {
+                let p = props::build(w, &t, false);
+                signs.append(&p.signs);
+                letters.append(&p.letters);
+                b.parts.whole(p.solid, Solid, true);
+                b.parts.whole(p.mono, Mono, true);
+                b.parts.whole(p.leaf, Leaf, true);
+                b.parts.whole(p.wire, Wire, false);
+                b.parts.whole(p.glow, Glow, false);
+                (b.lamps, b.inst) = (p.lamps, p.inst);
+            }
+            b.parts.whole(signs, Sign, false);
+            b.parts.whole(letters, Letters, false);
+        }
+    }
     if lod < 2 {
-        b.solid = to_mesh(p.solid);
-        b.mono = to_mesh(p.mono);
-        b.leaf = to_mesh(p.leaf);
-        b.wire = to_mesh(p.wire);
-        c.signs.append(&p.signs);
-        c.letters.append(&p.letters);
-        b.glow = to_mesh(p.glow);
-        b.lamps = p.lamps;
-        b.inst = p.inst;
-        b.cars = p.cars;
-        b.wild = p.wild;
         b.cover = Some(footing(&rimmed(w, &t)));
         b.slab = Some(Arc::new(seoul_world::bounce::slab(w, &t)));
     }
+    b.parts.whole(crate::beacon::tile(w, &t, lod, if lod == 3 { &[] } else { &b.lamps }), Beacon, false);
+    // 뒤에서부터 꺼내 세운다
+    b.parts.0.reverse();
     if lod == 0 {
-        let lamp = |p: &[f32; 3]| seoul_world::shine::Light { p: [p[0], p[2]], y: 8.0, n: [0.0; 2], rgb: [125.0, 102.0, 76.0] };
-        c.lit.extend(b.lamps.iter().map(lamp));
-        b.shine = Some(seoul_world::shine::raster(&c.lit));
-    }
-    b.signs = to_mesh(c.signs);
-    b.letters = to_mesh(c.letters);
-    b.beacon = to_mesh(crate::beacon::tile(w, &t, lod, &b.lamps));
-    if lod == 0 {
-        b.edges = tile_edges(w, &t);
         b.tile = Some(Arc::new(t));
     }
     b
@@ -574,8 +656,8 @@ fn stream(
     (shared, kit, models): (Res<Shared>, Res<Kit>, Res<Models>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
-    mut grounds: ResMut<Assets<Mat<Ground>>>,
-    mut last: Local<Option<(IVec2, i32)>>,
+    mut lots: ResMut<Lots>,
+    mut last: Local<Option<(IVec2, i32, f32)>>,
     mut want: Local<Vec<(f32, (i32, i32), u8)>>,
     mut shine: ResMut<Shine>,
 ) {
@@ -591,8 +673,18 @@ fn stream(
         let dz = (k.1 as f32 * TILE - e.z).max(e.z - (k.1 + 1) as f32 * TILE).max(0.0);
         (dx * dx + dz * dz + agl * agl * 0.8).sqrt()
     };
-    let cell = (IVec2::new((e.x / 64.0) as i32, (e.z / 64.0) as i32), (agl / 40.0) as i32);
+    let cell = (IVec2::new((e.x / 64.0) as i32, (e.z / 64.0) as i32), (agl / 40.0) as i32, q);
     if *last != Some(cell) {
+        // 화질을 바꾸면 거리마다의 메시가 바뀌는 자리도 달라진다: 가까운 타일을 다시 세운다 (새것이 설 때까지 옛것이 남는다)
+        if last.is_some_and(|l| l.2 != q) {
+            for s in st.slots.values_mut().filter(|s| s.have == Some(0) || s.rise.as_ref().is_some_and(|r| r.lod == 0)) {
+                s.have = None;
+                if let Some(r) = s.rise.take() {
+                    commands.entity(r.root).despawn();
+                    lots.give(r.seat);
+                }
+            }
+        }
         *last = Some(cell);
         want.clear();
         let far = RINGS[3] * q * 1.12 + 600.0;
@@ -610,8 +702,12 @@ fn stream(
         let keep: HashMap<(i32, i32), u8> = want.iter().map(|v| (v.1, v.2)).collect();
         st.slots.retain(|k, s| {
             let ok = keep.contains_key(k);
-            if !ok && let Some(e) = s.entity {
-                commands.entity(e).despawn();
+            if !ok {
+                for e in s.entity.into_iter().chain(s.rise.as_ref().map(|r| r.root)) {
+                    commands.entity(e).despawn();
+                }
+                lots.give(s.seat.take());
+                lots.give(s.rise.as_mut().and_then(|r| r.seat.take()));
             }
             ok
         });
@@ -622,103 +718,75 @@ fn stream(
             }
         }
     }
-    // 끝난 작업을 화면에 올린다 (한 프레임에 몇 개씩만)
-    let mut done = 0;
+    // 끝난 작업을 화면에 올린다. 놀이 중에는 한 프레임에 넘기는 양을 묶어 둔다
+    let k = scale(q);
+    let (mut load, mut births) = if st.ready { (LOAD, BIRTHS) } else { (usize::MAX, usize::MAX) };
     let mut running = 0;
     let mut changed = false;
-    let limit = if st.ready { 3 } else { 256 };
-    for (_, k, _) in want.iter() {
-        let Some(s) = st.slots.get_mut(k) else { continue };
-        let Some((lod, task)) = &mut s.task else { continue };
-        running += 1;
-        if done >= limit {
+    for (_, key, _) in want.iter() {
+        let Some(s) = st.slots.get_mut(key) else { continue };
+        let pos = DVec3::new(key.0 as f64 * TILE as f64, 0.0, key.1 as f64 * TILE as f64);
+        if let Some((lod, task)) = &mut s.task {
+            running += 1;
+            if s.rise.is_some() || load == 0 {
+                continue;
+            }
+            let lod = *lod;
+            let Some(mut b) = block_on(future::poll_once(task)) else { continue };
+            s.task = None;
+            running -= 1;
+            let root = commands.spawn((WorldPos(pos), Transform::from_translation(origin.local(pos)), Visibility::Hidden)).id();
+            s.rise = Some(Box::new(Rise { lod, root, seat: b.cover.take().and_then(|c| lots.take(c)), b }));
+        }
+        let Some(r) = &mut s.rise else { continue };
+        if load == 0 || births == 0 {
+            running += 1;
             continue;
         }
-        let lod = *lod;
-        let Some(b) = block_on(future::poll_once(task)) else { continue };
-        s.task = None;
-        running -= 1;
-        done += 1;
-        changed = true;
-        let pos = DVec3::new(k.0 as f64 * TILE as f64, 0.0, k.1 as f64 * TILE as f64);
-        let root = commands.spawn((TileRoot { key: *k, lod, lamps: b.lamps }, WorldPos(pos), Transform::from_translation(origin.local(pos)), Visibility::Visible)).id();
-        let ground = match b.cover {
-            Some(c) => MeshMaterial3d(grounds.add(Mat {
-                base: StandardMaterial { perceptual_roughness: 0.9, ..default() },
-                extension: Ground { cover: images.add(cover_image(c, 256 + 2 * RIM as u32, 256 + 2 * RIM as u32)), ..Ground::new(&shared, Vec4::new(pos.x as f32 - 2.0 * RIM as f32, pos.z as f32 - 2.0 * RIM as f32, 2.0, 0.0)) },
-            })),
-            None => mats.ground.clone(),
-        };
-        commands.entity(root).with_children(|c| {
-            if let Some(m) = b.ground {
-                c.spawn((Mesh3d(meshes.add(m)), ground, NotShadowCaster));
+        let tag = r.seat.map(|i| lot_tag(i, *key));
+        commands.entity(r.root).with_children(|c| {
+            while load > 0 && births > 0 && let Some(p) = r.b.parts.0.pop() {
+                (load, births) = (load.saturating_sub(p.bytes), births - 1);
+                stand(c, p, tag, r.lod, k, &mats, &mut meshes);
             }
-            if let Some(m) = b.walls {
-                let mut e = c.spawn((Mesh3d(meshes.add(m)), mats.facade.clone()));
-                if lod > 1 {
-                    e.insert(NotShadowCaster);
-                }
-            }
-            if let Some(m) = b.road {
-                let mut e = c.spawn((Mesh3d(meshes.add(m)), mats.road.clone()));
-                if lod > 0 {
-                    e.insert(NotShadowCaster);
-                }
-            }
-            if let Some(m) = b.water {
-                c.spawn((Mesh3d(meshes.add(m)), mats.water.clone(), NotShadowCaster));
-            }
-            if let Some(m) = b.signs {
-                c.spawn((Mesh3d(meshes.add(m)), mats.sign.clone(), NotShadowCaster));
-            }
-            if let Some(m) = b.letters {
-                c.spawn((Mesh3d(meshes.add(m)), mats.letters.clone(), NotShadowCaster));
-            }
-            if let Some(m) = b.solid {
-                c.spawn((Mesh3d(meshes.add(m)), mats.prop.clone()));
-            }
-            if let Some(m) = b.mono {
-                c.spawn((Mesh3d(meshes.add(m)), mats.mono.clone()));
-            }
-            if let Some(m) = b.leaf {
-                let mut e = c.spawn((Mesh3d(meshes.add(m)), mats.leaf.clone()));
-                if lod > 0 {
-                    e.insert(NotShadowReceiver);
-                }
-            }
-            if let Some(m) = b.wire {
-                c.spawn((Mesh3d(meshes.add(m)), mats.wire.clone(), NotShadowCaster));
-            }
-            if let Some(m) = b.glow {
-                c.spawn((Mesh3d(meshes.add(m)), mats.glow.clone(), NotShadowCaster));
-            }
-            if let (Some(m), Some(p)) = (b.beams, &plain) {
-                c.spawn((crate::rays::Shape(meshes.add(m), p.0.clone()), Transform::default()));
-            }
-            if let Some(m) = b.beacon {
-                c.spawn((Mesh3d(meshes.add(m)), mats.beacon.clone(), NotShadowCaster));
-            }
-            plant(c, &b.inst, &kit, &mats, NEAR_TREE * (0.4 + 0.6 * q), 0.5 + 0.5 * q);
-            if lod == 0 {
-                park(c, &b.cars, &models);
+            if r.b.parts.0.is_empty() {
+                let n = births.min(r.b.inst.len());
+                plant(c, &r.b.inst.split_off(r.b.inst.len() - n), &kit, &mats, k);
+                births -= n;
+                let n = births.min(r.b.cars.len() - r.b.parked);
+                park(c, &r.b.cars[r.b.parked..][..n], &models, k);
+                (births, r.b.parked) = (births - n, r.b.parked + n);
             }
         });
-        s.shops = b.shops.map(|(m, b)| crate::shops::Row::new(&mut commands, &mut meshes, &mats, root, m, b));
+        if !(r.b.parts.0.is_empty() && r.b.inst.is_empty() && r.b.parked == r.b.cars.len()) {
+            running += 1;
+            continue;
+        }
+        // 다 섰다: 옛 타일과 바꿔 끼운다
+        let Rise { lod, root, seat, b } = *s.rise.take().unwrap();
+        changed = true;
+        commands.entity(root).insert((TileRoot { key: *key, lod, lamps: b.lamps }, Visibility::Visible));
+        if let (Some(m), Some(p)) = (b.beams, &plain) {
+            commands.spawn((crate::rays::Shape(meshes.add(m), p.0.clone()), Transform::default(), ChildOf(root)));
+        }
+        s.shops = b.shops.map(|(m, b)| crate::shops::Row::new(&mut commands, &mut meshes, &mats, w, (*key, k), root, m, b));
         if let Some(old) = s.entity.replace(root) {
             commands.entity(old).despawn();
         }
+        lots.give(std::mem::replace(&mut s.seat, seat));
         s.items = b.items;
         s.have = Some(lod);
         s.shine = b.shine.map(Arc::new);
         s.slab = b.slab;
         s.wild = b.wild;
-        s.cars = if lod == 0 { b.cars } else { vec![] };
+        s.trees = b.trees;
+        s.cars = b.cars;
         if let Some(t) = b.tile {
-            tiles.0.insert(*k, t);
-            roads.0.insert(*k, b.edges);
+            tiles.0.insert(*key, t);
+            roads.0.insert(*key, b.edges);
         }
         if let Some(c) = b.collider {
-            col.0.insert(*k, c);
+            col.0.insert(*key, c);
         }
     }
     // 둘레의 빛 지도를 맞춘다
@@ -732,11 +800,11 @@ fn stream(
     let mut missing = 0;
     for (_, k, l) in want.iter() {
         let s = st.slots.entry(*k).or_default();
-        if s.have == Some(*l) || s.task.as_ref().is_some_and(|t| t.0 == *l) {
+        if s.have == Some(*l) && s.rise.is_none() || s.task.as_ref().is_some_and(|t| t.0 == *l) || s.rise.as_ref().is_some_and(|r| r.lod == *l) {
             continue;
         }
         missing += 1;
-        if running >= max || s.task.is_some() {
+        if running >= max || s.task.is_some() || s.rise.is_some() {
             continue;
         }
         let (w, k, l) = (w.clone(), *k, *l);
@@ -749,7 +817,7 @@ fn stream(
         let (nx, nz) = (w.meta.tx1 - w.meta.tx0, w.meta.tz1 - w.meta.tz0);
         let mut d = vec![0u8; (nx * nz) as usize];
         for (k, s) in &st.slots {
-            if s.have.is_some() {
+            if s.entity.is_some() {
                 d[((k.1 - w.meta.tz0) * nx + k.0 - w.meta.tx0) as usize] = 1;
             }
         }
@@ -757,27 +825,87 @@ fn stream(
     }
 }
 
+/// 메시 한 조각을 제 재질로 세운다.
+fn stand(c: &mut ChildSpawnerCommands, p: Part, lot: Option<u32>, lod: u8, k: f32, mats: &Mats, meshes: &mut Assets<Mesh>) {
+    let h = meshes.add(p.mesh);
+    // 가까운 조각의 그림자는 한 단계 간단한 메시가 드리운다
+    if lod == 0 && p.span == Span::Mid && p.cast && matches!(p.skin, Skin::Walls | Skin::Solid) {
+        c.spawn((Mesh3d(h.clone()), mats.shade.clone(), Transform::from_translation(p.at), Span::Near.range(k).unwrap(), RenderLayers::layer(SHADE)));
+    }
+    let mut e = c.spawn((Mesh3d(h), Transform::from_translation(p.at)));
+    if let Some(r) = p.span.range(k) {
+        e.insert(r);
+    }
+    if !p.cast {
+        e.insert(NotShadowCaster);
+    }
+    match p.skin {
+        Skin::Ground => match lot {
+            Some(tag) => { e.insert((mats.lot.clone(), MeshTag::new(tag))); }
+            None => { e.insert(mats.ground.clone()); }
+        },
+        Skin::Walls => { e.insert(mats.facade.clone()); }
+        Skin::Road => { e.insert(mats.road.clone()); }
+        Skin::Water => { e.insert(mats.water.clone()); }
+        Skin::Sign => { e.insert(mats.sign.clone()); }
+        Skin::Letters => { e.insert(mats.letters.clone()); }
+        Skin::Solid => { e.insert(mats.prop.clone()); }
+        Skin::Mono => { e.insert(mats.mono.clone()); }
+        Skin::Leaf => {
+            e.insert(mats.leaf.clone());
+            if lod > 0 || p.span == Span::Far {
+                e.insert(NotShadowReceiver);
+            }
+        }
+        // 한 그루씩 선 나무가 끝나는 거리에서 시작한다 (leaf_cut.wesl의 hide)
+        Skin::Cards => { e.insert((mats.leaf.clone(), MeshTag::new(512 | ((MID_TREE * k) as u32) << 16), range((MID_TREE - 80.0) * k, MID * k))); }
+        Skin::Wire => { e.insert(mats.wire.clone()); }
+        Skin::Glow => { e.insert(mats.glow.clone()); }
+        Skin::Beacon => { e.insert(mats.beacon.clone()); }
+        Skin::Shade => { e.insert((mats.shade.clone(), RenderLayers::layer(SHADE))); }
+    }
+}
+
+/// 가운데에서 가장 먼 꼭짓점까지의 수평 거리
+fn girth(m: &MeshBuf) -> f32 {
+    m.pos.iter().map(|p| p[0].hypot(p[2])).fold(0.0, f32::max)
+}
+/// 큰 구조물 하나를 거리 셋으로 나눈다. 바뀌는 거리에서 한 화소가 못 되는 만큼만 뭉친다. flat: 평평한 벽은 뭉치지 않고 가는 조각만 뺀다 (외벽 무늬의 좌표가 어긋나지 않게).
+fn tiers(m: MeshBuf, flat: bool) -> Vec<(MeshBuf, bevy::camera::visibility::VisibilityRange)> {
+    if m.idx.len() < 3 * 900 {
+        return vec![(m, range(0.0, 1e6))];
+    }
+    let r = girth(&m);
+    let less = |g: f32| if flat { m.sieve(g) } else { m.trim(g) };
+    let (a, b) = (less(0.45), less(1.5));
+    vec![(a, range(700.0 + r, 2400.0 + r)), (b, range(2400.0 + r, 1e6)), (m, range(0.0, 700.0 + r))]
+}
+
 /// 랜드마크와 큰 다리. 수가 적어서 언제나 세워 둔다.
 fn monuments(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, plain: Option<Res<crate::rays::Plain>>, mut meshes: ResMut<Assets<Mesh>>) {
     use seoul_world::landmarks;
-    let put = |commands: &mut Commands, meshes: &mut Assets<Mesh>, p: DVec3, mut solid: MeshBuf, prop: MeshBuf, mono: MeshBuf| {
-        solid.uv1.resize(solid.pos.len(), [0.0; 2]);
+    // 거리마다의 메시를 줄이는 셈은 여러 코어가 나눠 한다
+    type Tiers = Vec<(Mesh, bevy::camera::visibility::VisibilityRange)>;
+    let ready = |m: MeshBuf, flat: bool| -> Tiers { tiers(m, flat).into_iter().filter_map(|(m, r)| Some((to_mesh(m)?, r))).collect() };
+    let pool = bevy::tasks::ComputeTaskPool::get();
+    let put = |commands: &mut Commands, meshes: &mut Assets<Mesh>, p: DVec3, [solid, prop, mono]: [Tiers; 3]| {
         commands.spawn((WorldPos(p), Transform::default(), Visibility::Visible)).with_children(|c| {
-            if let Some(m) = to_mesh(solid) {
-                c.spawn((Mesh3d(meshes.add(m)), mats.facade.clone()));
-            }
-            if let Some(m) = to_mesh(prop) {
-                c.spawn((Mesh3d(meshes.add(m)), mats.prop.clone()));
-            }
-            if let Some(m) = to_mesh(mono) {
-                c.spawn((Mesh3d(meshes.add(m)), mats.mono.clone()));
+            for (i, m) in [solid, prop, mono].into_iter().enumerate() {
+                for (m, r) in m {
+                    let mut e = c.spawn((Mesh3d(meshes.add(m)), r));
+                    match i {
+                        0 => e.insert(mats.facade.clone()),
+                        1 => e.insert(mats.prop.clone()),
+                        _ => e.insert(mats.mono.clone()),
+                    };
+                }
             }
         });
     };
     // 사진과 치수로 만든 모형. '_d'가 붙은 잔부품은 가까이에서만 그린다
     let (h, b) = crate::models::pack("models/monuments.bin");
     let pal: Vec<[f32; 5]> = h["colors"].as_array().unwrap().iter().map(|c| std::array::from_fn(|i| c[i].as_f64().unwrap() as f32)).collect();
-    let mut part = |name: &str| {
+    let part = |name: &str| {
         let q: Vec<usize> = h["parts"].get(name)?.as_array()?.iter().map(|x| x.as_u64().unwrap() as usize).collect();
         let (o, nv, ni) = (q[0], q[1], q[2]);
         let v = crate::models::f32s(&b[o..o + nv * 32]);
@@ -795,21 +923,32 @@ fn monuments(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, plain: Opti
             (g.uv, g.uv1) = (vec![[0.0; 2]; g.pos.len()], vec![]);
             crate::rays::proxy(&[(&g, Sort::Solid)])
         });
-        Some((meshes.add(to_mesh(m)?), ghost.flatten().map(|g| meshes.add(g))))
+        Some((m, ghost.flatten()))
     };
+    let part = &part;
+    let mut bodies = pool.scope(|s| {
+        for m in &map.0.monuments {
+            s.spawn(async move { part(&m.part).map(|(m, ghost)| (ready(m, false), ghost)) });
+        }
+    }).into_iter();
     for m in &map.0.monuments {
+        let (jet, body, bits) = (part(&format!("{}_j", m.part)), bodies.next().flatten(), part(&format!("{}_d", m.part)));
         commands.spawn((WorldPos(DVec3::new(m.x as f64, m.y.unwrap_or(0.0) as f64, m.z as f64)), Transform::default(), Visibility::Visible)).with_children(|c| {
-            if let Some((mesh, _)) = part(&format!("{}_j", m.part)) {
-                c.spawn((Mesh3d(mesh), mats.jet.clone(), NotShadowCaster));
+            if let Some(m) = jet.and_then(|j| to_mesh(j.0)) {
+                c.spawn((Mesh3d(meshes.add(m)), mats.jet.clone(), NotShadowCaster, range(0.0, 4000.0)));
             }
-            for (suffix, far) in [("", f32::MAX), ("_d", 900.0)] {
-                let Some((mesh, ghost)) = part(&format!("{}{suffix}", m.part)) else { continue };
+            if let Some((mesh, ghost)) = body {
                 if let (Some(g), Some(p)) = (ghost, &plain) {
-                    c.spawn((crate::rays::Shape(g, p.0.clone()), Transform::default()));
+                    c.spawn((crate::rays::Shape(meshes.add(g), p.0.clone()), Transform::default()));
                 }
-                let mut e = c.spawn((Mesh3d(mesh), mats.mono.clone()));
-                if far < 1e6 {
-                    e.insert(VisibilityRange { start_margin: 0.0..0.0, end_margin: far..far, use_aabb: true });
+                for (m, r) in mesh {
+                    c.spawn((Mesh3d(meshes.add(m)), mats.mono.clone(), r));
+                }
+            }
+            if let Some((mesh, _)) = bits {
+                let far = 700.0 + girth(&mesh);
+                if let Some(m) = to_mesh(mesh) {
+                    c.spawn((Mesh3d(meshes.add(m)), mats.mono.clone(), range(0.0, far)));
                 }
             }
         });
@@ -828,11 +967,18 @@ fn monuments(mut commands: Commands, map: Res<Map>, mats: Res<Mats>, plain: Opti
         });
     }
     for l in map.0.meta.landmarks.iter().filter(|l| l.hall.is_none() && !map.0.monuments.iter().any(|m| m.id == l.id as u32)) {
-        let s = landmarks::build(l);
-        put(&mut commands, &mut meshes, DVec3::new(l.x as f64, l.y as f64, l.z as f64), s.solid, s.prop, s.mono);
+        let mut s = landmarks::build(l);
+        s.solid.uv1.resize(s.solid.pos.len(), [0.0; 2]);
+        put(&mut commands, &mut meshes, DVec3::new(l.x as f64, l.y as f64, l.z as f64), [ready(s.solid, true), ready(s.prop, false), ready(s.mono, false)]);
     }
-    for b in &map.0.bridges {
-        put(&mut commands, &mut meshes, DVec3::new(b.pts[0][0] as f64, 0.0, b.pts[0][2] as f64), default(), landmarks::bridge(b), default());
+    let ready = &ready;
+    let spans = pool.scope(|s| {
+        for b in &map.0.bridges {
+            s.spawn(async move { ready(landmarks::bridge(b), false) });
+        }
+    });
+    for (b, m) in map.0.bridges.iter().zip(spans) {
+        put(&mut commands, &mut meshes, DVec3::new(b.pts[0][0] as f64, 0.0, b.pts[0][2] as f64), [vec![], m, vec![]]);
     }
 }
 

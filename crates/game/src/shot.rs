@@ -103,7 +103,7 @@ pub fn setup(mut time: ResMut<TimeUpdateStrategy>) {
 
 /// 장면을 준비하고, 돌리고, 찍는다.
 #[allow(clippy::too_many_arguments)]
-pub fn run(mut commands: Commands, mut rail: ResMut<crate::metro::Rail>, mut s: ResMut<Shots>, map: Res<Map>, mut c: ResMut<Climate>, mut st: ResMut<Stream>, mut script: ResMut<Script>, mut p: ResMut<Player>, mut ui: ResMut<Ui>, mut nav: ResMut<Nav>, mut save: ResMut<Save>, mut layer: Query<(&mut RenderLayers, &mut Camera), With<Cam>>, mut exit: MessageWriter<AppExit>, mut cs: ResMut<CamState>) {
+pub fn run(mut commands: Commands, (mut rail, scale): (ResMut<crate::metro::Rail>, Res<crate::upscale::Scale>), mut s: ResMut<Shots>, map: Res<Map>, mut c: ResMut<Climate>, mut st: ResMut<Stream>, mut script: ResMut<Script>, mut p: ResMut<Player>, mut ui: ResMut<Ui>, mut nav: ResMut<Nav>, mut save: ResMut<Save>, mut layer: Query<(&mut RenderLayers, &mut Camera), With<Cam>>, mut exit: MessageWriter<AppExit>, mut cs: ResMut<CamState>, #[cfg(feature = "gauge")] (mut gauge, all): (Option<ResMut<crate::gauge::Gauge>>, Query<Entity>)) {
     if s.i >= s.list.len() {
         s.f += 1;
         if s.f > 4 {
@@ -203,8 +203,28 @@ pub fn run(mut commands: Commands, mut rail: ResMut<crate::metro::Rail>, mut s: 
             s.f += 1;
             ctl.enter = q.screen == "metro" && s.f == 3;
             (ctl.stick, ctl.throttle, ctl.run) = (Vec2::from(q.stick), q.throttle, q.run);
+            #[cfg(feature = "gauge")]
+            if let Some(g) = &mut gauge {
+                if s.f == 6 {
+                    g.start();
+                } else if s.f == q.frames {
+                    g.stop(&q.name, format!("엔티티 {}, 타일 {}", all.iter().count(), st.slots.len()));
+                    s.i += 1;
+                    (s.stage, s.f) = (0, 0);
+                }
+            }
+            #[cfg(feature = "gauge")]
+            if gauge.is_some() {
+                p.veil = 0.0;
+                script.0 = Some(ctl);
+                for (mut l, mut cam) in &mut layer {
+                    cam.is_active = true;
+                    *l = RenderLayers::layer(0);
+                }
+                return;
+            }
             if s.f == q.frames {
-                println!("{}: 프레임당 {:.2}초 {:?} {:.0} km/h", q.name, s.clock.elapsed().as_secs_f32() / q.frames as f32, p.pos().round(), p.vel().length() * 3.6);
+                println!("{}: 프레임당 {:.2}초 (해상도 {:.2}, 그래픽 {:.0} ms) {:?} {:.0} km/h", q.name, s.clock.elapsed().as_secs_f32() / q.frames as f32, scale.now, scale.gpu, p.pos().round(), p.vel().length() * 3.6);
                 commands.spawn(Screenshot::primary_window()).observe(save_to_disk(format!("{}/{}.png", s.dir, q.name)));
             }
             // 파일이 실제로 써질 때까지 기다린다

@@ -468,6 +468,23 @@ pub fn tree(c: &Ctx, m: &mut PropMesh, p: V2, h: f32, kind: u8, rng: &mut Rng, d
     }
 }
 
+/// 따로 세운 나무들을 멀리서 볼 때: 그림 석 장짜리 간이 나무를 한 메시로 모은다.
+pub fn cards(list: &[Inst]) -> MeshBuf {
+    let mut m = MeshBuf::default();
+    WILD.with(|w| {
+        for i in list.iter().filter(|i| i.id < TREES) {
+            let (t, b) = (&w[i.id as usize], m.pos.len() as u32);
+            let ([cs, sn], s, seed) = (i.dir, i.scale, ((i.tag & 255) as f32 - 1.0) / 254.0);
+            for k in 0..t.pos.len() {
+                let (q, n, c) = (t.pos[k], t.nor[k], t.col[k]);
+                m.v([i.at[0] + (q[0] * cs - q[2] * sn) * s, i.at[1] + q[1] * s, i.at[2] + (q[0] * sn + q[2] * cs) * s], [n[0] * cs - n[2] * sn, n[1], n[0] * sn + n[2] * cs], t.uv[k], [c[0], c[1], c[2], seed]);
+            }
+            m.idx.extend(t.idx.iter().map(|i| i + b));
+        }
+    });
+    m
+}
+
 fn streets(c: &Ctx, m: &mut PropMesh, rng: &mut Rng, detail: bool) {
     let mut lit: Vec<V2> = vec![];
     for e in c.t.edges.iter().filter(|e| !e.low()) {

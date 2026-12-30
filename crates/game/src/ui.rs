@@ -1,7 +1,7 @@
 //! 화면: 제목, 계기, 차림표, 사진. 불투명한 판을 두지 않고 도시가 늘 보이게 한다.
 use crate::{gfx::*, input::*, mapview::Nav, player::*, save::*, sky::*, stream::*};
 use bevy::{
-    core_pipeline::{fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin}, tonemapping::tonemapping, Core3dSystems},
+    core_pipeline::{fullscreen_material::{FullscreenMaterial, FullscreenMaterialPlugin}, tonemapping::tonemapping, Core2dSystems},
     ecs::{schedule::ScheduleConfigs, system::BoxedSystem},
     math::DVec3,
     prelude::*,
@@ -192,8 +192,11 @@ impl FullscreenMaterial for Sight {
     fn fragment_shader() -> bevy::shader::ShaderRef {
         H_SIGHT.into()
     }
+    fn schedule() -> impl bevy::ecs::schedule::ScheduleLabel + Clone {
+        bevy::core_pipeline::Core2d
+    }
     fn schedule_configs(system: ScheduleConfigs<BoxedSystem>) -> ScheduleConfigs<BoxedSystem> {
-        system.in_set(Core3dSystems::PostProcess).after(tonemapping)
+        system.in_set(Core2dSystems::PostProcess).after(tonemapping)
     }
 }
 
@@ -366,6 +369,7 @@ pub enum Id {
     Season,
     Weather,
     Quality,
+    Scale,
     Rays,
     Blur,
     Full,
@@ -425,6 +429,7 @@ fn rows(s: Screen, save: &Save, p: &Player, c: &Climate) -> Vec<Row> {
         Screen::Settings => vec![
             val(Id::Assist, "조작 도움", match p.assist { Assist::Easy => "쉬움", Assist::Standard => "표준", Assist::Real => "리얼" }),
             val(Id::Quality, "그래픽", ["낮음", "보통", "높음"][o.quality.min(2) as usize]),
+            val(Id::Scale, "화면 해상도", if o.scale == 0 { "자동".into() } else { format!("{}%", o.scale) }),
             val(Id::Rays, "레이 트레이싱 반사", match (crate::rays::can(), o.rays, crate::rays::on()) {
                 (false, ..) => "지원하지 않는 그래픽카드",
                 (_, true, true) => "켬",
@@ -715,6 +720,10 @@ fn adjust(id: Id, d: i32, save: &mut Save, p: &mut Player, c: &mut Climate) {
             c.settle();
         }
         Id::Quality => o.quality = pick(o.quality as usize, 3) as u8,
+        Id::Scale => {
+            const LIST: [u8; 7] = [0, 50, 60, 70, 80, 90, 100];
+            o.scale = LIST[pick(LIST.iter().position(|v| *v == o.scale).unwrap_or(0), LIST.len())];
+        }
         Id::Rays => o.rays = !o.rays && crate::rays::can(),
         Id::Full => o.full = !o.full,
         Id::Volume => o.volume = near(&[0.0, 0.2, 0.4, 0.6, 0.8, 1.0], o.volume),

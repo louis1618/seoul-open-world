@@ -343,9 +343,9 @@ fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
     });
     for c in &traffic.list {
         let d = (c.pos - eye).length() * zoom;
-        let have = cars.get(&c.id).map_or(3, |v| v.lod);
+        let have = cars.get(&c.id).map_or(4, |v| v.lod);
         let k = |r: f32, l: u8| r * if have <= l { 1.15 } else { 1.0 };
-        let lod = if d < k(26.0, 0) { 0 } else if d < k(95.0, 1) || c.kind == Kind::Bike { 1 } else { 2 };
+        let lod = if d < k(24.0, 0) { 0 } else if d < k(54.0, 1) { 1 } else if d < k(150.0, 2) { 2 } else { 3 };
         let r = (c.look >> 8 & 63) as f32 / 63.0;
         let on = if last.1 > r * 2.5 { lit } else { !lit };
         let hazard = c.blink == 2;
@@ -381,7 +381,8 @@ fn show_cars(mut commands: Commands, time: Res<Time>, o: Res<Origin>, cam: Res<C
                 commands.entity(w).despawn();
             }
             let n = model(c.kind);
-            let m = models.get(&if c.kind == Kind::Bike { if lod == 0 { n.into() } else { format!("{n}_far") } } else { format!("{n}{}", ["", "_far", "_low"][lod as usize]) });
+            let part = if c.kind == Kind::Bike { ["", "_far", "_dot", "_dot"] } else { ["", "_far", "_low", "_dot"] };
+            let m = models.get(&format!("{n}{}", part[lod as usize]));
             commands.entity(v.e).insert(Mesh3d(m));
             if lod == 0 && c.kind != Kind::Bike {
                 let w = models.get(&n.replace("t_", "w_"));

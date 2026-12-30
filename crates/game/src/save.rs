@@ -19,6 +19,8 @@ pub struct Opts {
     pub pad: f32,
     pub invert: bool,
     pub quality: u8,
+    /// 그리는 해상도(%). 0이면 그래픽 카드에 맞춰 스스로 고른다
+    pub scale: u8,
     /// 레이 트레이싱 반사 (다음 실행부터)
     pub rays: bool,
     pub full: bool,
@@ -26,7 +28,7 @@ pub struct Opts {
 }
 impl Default for Opts {
     fn default() -> Self {
-        Opts { text: 1.0, sight: 0, shake: true, blur: true, volume: 0.8, mouse: 1.0, pad: 1.0, invert: false, quality: 1, rays: false, full: true, hud: true }
+        Opts { text: 1.0, sight: 0, shake: true, blur: true, volume: 0.8, mouse: 1.0, pad: 1.0, invert: false, quality: 1, scale: 0, rays: false, full: true, hud: true }
     }
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -102,7 +104,7 @@ fn restore(save: Res<Save>, mut p: ResMut<Player>, mut c: ResMut<Climate>) {
 }
 /// 설정을 게임에 적용한다.
 #[allow(clippy::too_many_arguments)]
-fn apply(save: Res<Save>, mut sense: ResMut<Sense>, mut cam: ResMut<CamState>, mut st: ResMut<Stream>, mut vol: ResMut<bevy::audio::GlobalVolume>, mut win: Query<&mut Window, With<PrimaryWindow>>, mut shadow: ResMut<bevy::light::DirectionalLightShadowMap>, mut commands: Commands, cams: Query<Entity, With<Cam>>) {
+fn apply(save: Res<Save>, mut sense: ResMut<Sense>, mut cam: ResMut<CamState>, mut st: ResMut<Stream>, mut vol: ResMut<bevy::audio::GlobalVolume>, mut win: Query<&mut Window, With<PrimaryWindow>>, mut shadow: ResMut<bevy::light::DirectionalLightShadowMap>, mut commands: Commands, cams: Query<Entity, With<Cam>>, lens: Query<Entity, With<crate::upscale::Lens>>, mut scale: ResMut<crate::upscale::Scale>) {
     let o = &save.opts;
     (sense.mouse, sense.pad, sense.invert) = (o.mouse, o.pad, o.invert);
     cam.noshake = !o.shake;
@@ -115,9 +117,22 @@ fn apply(save: Res<Save>, mut sense: ResMut<Sense>, mut cam: ResMut<CamState>, m
     if shadow.size != size && !save.off {
         shadow.size = size;
     }
+    // 광선 반사는 그린 그림을 그대로 읽으므로 해상도를 너무 낮추지 않는다
+    let least = if crate::rays::on() { 0.67 } else { 0.0 };
+    let r = match o.scale {
+        0 => [[0.5, 0.77], [0.5, 1.0], [0.67, 1.0]][o.quality.min(2) as usize].map(|v: f32| v.max(least)),
+        v => [(v as f32 / 100.0).clamp(0.4, 1.0); 2],
+    };
+    if scale.range != r && !scale.held && !save.off {
+        scale.range = r;
+        // 처음에는 조금 낮게 잡고 여유가 있으면 올린다
+        scale.now = if o.scale == 0 { r[0].max(0.75).min(r[1]) } else { r[0] };
+    }
+    for e in &lens {
+        commands.entity(e).insert(crate::ui::Sight::new(o.sight));
+    }
     for e in &cams {
         let mut c = commands.entity(e);
-        c.insert(crate::ui::Sight::new(o.sight));
         if o.quality == 0 {
             c.remove::<(bevy::pbr::ScreenSpaceAmbientOcclusion, bevy::pbr::ContactShadows, bevy::light::VolumetricFog)>();
         } else {

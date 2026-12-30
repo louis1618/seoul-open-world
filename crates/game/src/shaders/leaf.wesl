@@ -5,8 +5,8 @@ fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOu
     let w = world(); let gp = vin.world_position.xz + w.origin;
     let merged = fract(vin.color.r * 4.0) > 0.40;
     let t = textureSample(base_color_texture, base_color_sampler, leaf_uv(vin.uv, gp, w.time, w.wind));
-    let kind = i32(vin.color.r * 4.0); let tag = get_tag(vin.instance_index); let seed = select(vin.color.a, f32(tag & 255u) / 255.0, tag != 0u); let up = vin.color.b;
-    if leaf_gone(t.a, vin.uv, vin.world_position.xyz, view.world_position, vin.position.xy, merged) { discard; }
+    let kind = i32(vin.color.r * 4.0); let tag = get_tag(vin.instance_index); let cards = (tag & 512u) != 0u; let seed = select(vin.color.a, f32(tag & 255u) / 255.0, tag != 0u && !cards); let up = vin.color.b;
+    if leaf_gone(t.a, vin.uv, vin.world_position.xyz, view.world_position, vin.position.xy, merged, f32(tag >> 16u)) { discard; }
     let wild = merged || (tag & 256u) != 0u;
     let bark = t.g > 0.45; let limb = vin.uv.x < 0.004 && vin.uv.y < 0.008;
     let pine = kind == 3;

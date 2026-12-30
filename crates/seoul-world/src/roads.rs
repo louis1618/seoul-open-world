@@ -1609,3 +1609,9 @@ fn runway(w: &World, o: V2, r: &Runway, m: &mut MeshBuf, extra: f32) {
         }
     }
 }
+
+/// 길에서 그림자를 드리우는 부분만: 고가의 상판과 교각, 옹벽, 방음벽. 땅에 붙은 노면과 연석은 뺀다.
+pub fn tall(w: &World, o: V2, m: &MeshBuf) -> MeshBuf {
+    let up: Vec<bool> = m.pos.iter().map(|p| (p[1] - w.height(o[0] + p[0], o[1] + p[2])).abs() > 0.5).collect();
+    m.pick(|t| t.iter().any(|i| up[*i as usize]))
+}

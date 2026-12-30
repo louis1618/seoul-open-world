@@ -206,6 +206,116 @@ impl MeshBuf {
         }
         self.idx = out;
     }
+    /// 고른 세모만 남긴 메시. 안 쓰는 꼭짓점은 버린다.
+    pub fn pick(&self, on: impl Fn(&[u32]) -> bool) -> MeshBuf {
+        self.sort(1, |t| on(t).then_some(0)).pop().unwrap()
+    }
+    /// 세모를 n개 묶음으로 나눈다.
+    pub fn sort(&self, n: usize, to: impl Fn(&[u32]) -> Option<usize>) -> Vec<MeshBuf> {
+        let mut out: Vec<MeshBuf> = (0..n).map(|_| MeshBuf { exact: self.exact, ..Default::default() }).collect();
+        // 꼭짓점마다 (마지막으로 쓴 묶음, 그 안의 번호). 묶음 경계의 꼭짓점은 두 번 실릴 수 있다
+        let mut at = vec![(u32::MAX, 0u32); self.pos.len()];
+        for t in self.idx.chunks_exact(3) {
+            let Some(k) = to(t) else { continue };
+            let m = &mut out[k];
+            for &i in t {
+                let (i, s) = (i as usize, &mut at[i as usize]);
+                if s.0 != k as u32 {
+                    *s = (k as u32, m.pos.len() as u32);
+                    m.pos.push(self.pos[i]);
+                    m.nor.push(self.nor[i]);
+                    m.uv.push(self.uv[i]);
+                    if !self.uv1.is_empty() {
+                        m.uv1.push(self.uv1[i]);
+                    }
+                    m.col.push(self.col[i]);
+                }
+                m.idx.push(s.1);
+            }
+        }
+        out
+    }
+    /// 멀리서 볼 메시: 너비가 w(m)보다 좁은 세모를 뺀다. 그 거리에서는 한 화소도 되지 않는다.
+    pub fn sieve(&self, w: f32) -> MeshBuf {
+        self.pick(|t| {
+            let p = [0, 1, 2].map(|i| self.pos[t[i] as usize]);
+            let (a, b, c) = (sub3(p[1], p[0]), sub3(p[2], p[0]), sub3(p[2], p[1]));
+            let l = |v: V3| v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+            // 가장 긴 변에서 맞은편 꼭짓점까지의 높이
+            l(cross3(a, b)) > w * w * l(a).max(l(b)).max(l(c))
+        })
+    }
+    /// 멀리서 볼 메시: g(m) 칸 안의 꼭짓점을 한 점으로 모은다. 둥글고 잘게 나뉜 모양도 구멍 없이 줄어든다.
+    pub fn melt(&self, g: f32) -> MeshBuf {
+        use std::collections::HashMap;
+        let cell = |p: V3| p.map(|v| (v / g).round() as i32);
+        let mut mid: HashMap<[i32; 3], (V3, f32)> = HashMap::new();
+        for p in &self.pos {
+            let q = mid.entry(cell(*p)).or_insert(([0.0; 3], 0.0));
+            (q.0, q.1) = (add3(q.0, *p), q.1 + 1.0);
+        }
+        // 모인 점의 한가운데로 옮기되, 면의 방향과 색이 다르면 꼭짓점을 따로 둔다
+        let mut id: HashMap<([i32; 3], [i8; 3], [u8; 4]), u32> = HashMap::new();
+        let mut m = MeshBuf { exact: self.exact, ..Default::default() };
+        let to: Vec<u32> = (0..self.pos.len()).map(|i| {
+            let k = cell(self.pos[i]);
+            *id.entry((k, self.nor[i].map(|v| (v * 1.6).round() as i8), self.col[i].map(|v| (v * 255.0) as u8))).or_insert_with(|| {
+                let (p, n) = mid[&k];
+                if !self.uv1.is_empty() {
+                    m.uv1.push(self.uv1[i]);
+                }
+                m.v(p.map(|v| v / n), self.nor[i], self.uv[i], self.col[i])
+            })
+        }).collect();
+        let mut seen = std::collections::HashSet::new();
+        for t in self.idx.chunks_exact(3) {
+            let c = [0, 1, 2].map(|i| cell(self.pos[t[i] as usize]));
+            if c[0] == c[1] || c[1] == c[2] || c[0] == c[2] {
+                continue;
+            }
+            let v = [0, 1, 2].map(|i| to[t[i] as usize]);
+            let r = (0..3).min_by_key(|i| v[*i]).unwrap();
+            if seen.insert([v[r], v[(r + 1) % 3], v[(r + 2) % 3]]) {
+                m.idx.extend(v);
+            }
+        }
+        m
+    }
+    pub fn area(&self) -> f32 {
+        let l = |v: V3| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        self.idx.chunks_exact(3).map(|t| { let p = [0, 1, 2].map(|i| self.pos[t[i] as usize]); l(cross3(sub3(p[1], p[0]), sub3(p[2], p[0]))) * 0.5 }).sum()
+    }
+    /// 색마다 따로 뭉친다. 트러스나 난간처럼 가늘어서 뭉치면 사라지는 색은 덜 뭉쳐, 멀리서도 제 빛깔이 남는다.
+    pub fn trim(&self, g: f32) -> MeshBuf {
+        let hue = |i: u32| { let c = self.col[i as usize]; [0, 1, 2].map(|k| (c[k] * 24.0) as u8) };
+        let mut hues: Vec<[u8; 3]> = self.idx.iter().step_by(3).map(|i| hue(*i)).collect();
+        hues.sort_unstable();
+        hues.dedup();
+        let mut out = MeshBuf { exact: self.exact, ..Default::default() };
+        for part in self.sort(hues.len(), |t| hues.binary_search(&hue(t[0])).ok()) {
+            let least = part.area() * 0.72;
+            let less = [1.0, 0.5, 0.25].into_iter().map(|k| part.melt(g * k)).find(|m| m.area() > least);
+            out.append(&less.unwrap_or(part));
+        }
+        out
+    }
+    /// 네모난 조각의 가장자리에서 아래로 치마를 내려, 정밀도가 다른 이웃과의 틈을 막는다.
+    pub fn hem(&mut self, lo: V2, hi: V2, deep: f32) {
+        let n = self.idx.len();
+        for t in 0..n / 3 {
+            for e in 0..3 {
+                let (i, j) = (self.idx[t * 3 + e] as usize, self.idx[t * 3 + (e + 1) % 3] as usize);
+                let (a, b) = (self.pos[i], self.pos[j]);
+                let on = |k: usize, v: f32| (a[k] - v).abs() < 1e-3 && (b[k] - v).abs() < 1e-3;
+                if !(on(0, lo[0]) || on(0, hi[0]) || on(2, lo[1]) || on(2, hi[1])) {
+                    continue;
+                }
+                let v = [(i, 0.0), (j, 0.0), (j, deep), (i, deep)].map(|(k, d)| self.v([self.pos[k][0], self.pos[k][1] - d, self.pos[k][2]], self.nor[k], self.uv[k], self.col[k]));
+                // 위에서 볼 때 시계 반대 방향인 세모의 변이므로 바깥은 늘 오른쪽이다
+                self.idx.extend([v[0], v[2], v[1], v[0], v[3], v[2]]);
+            }
+        }
+    }
     pub fn append(&mut self, o: &MeshBuf) {
         let b = self.pos.len() as u32;
         self.pos.extend_from_slice(&o.pos);

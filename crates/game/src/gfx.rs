@@ -84,6 +84,7 @@ macro_rules! ext {
         }
     };
 }
+pub const H_GROW: Handle<Shader> = uuid_handle!("5b1f4c02-6d0a-4a3e-9a51-0000000000a1");
 pub const H_SIGHT: Handle<Shader> = uuid_handle!("5b1f4c02-6d0a-4a3e-9a51-00000000000e");
 ext!(Facade, H_FACADE, "5b1f4c02-6d0a-4a3e-9a51-000000000001", "facade.wesl", true);
 ext!(Road, H_ROAD, "5b1f4c02-6d0a-4a3e-9a51-000000000002", "road.wesl", true);
@@ -163,6 +164,10 @@ pub struct Mats {
     pub glass: MeshMaterial3d<StandardMaterial>,
     /// 16 m 자료를 쓰는 중간 거리 지형
     pub ground: M3<Ground>,
+    /// 2 m 칸의 바닥 그림이 있는 가까운 타일 (lod.rs의 Lots)
+    pub lot: M3<Ground>,
+    /// 그림자만 드리우는 물체
+    pub shade: MeshMaterial3d<StandardMaterial>,
     pub far: M3<FarGround>,
 }
 
@@ -238,6 +243,7 @@ impl Plugin for GfxPlugin {
             .add_systems(PostUpdate, (upload, shed));
         let mut sh = app.world_mut().resource_mut::<Assets<Shader>>();
         sh.insert(&H_SIGHT, Shader::from_wesl(include_str!("shaders/sight.wesl"), "seoul/sight.wesl")).unwrap();
+        sh.insert(&H_GROW, Shader::from_wesl(include_str!("shaders/grow.wesl"), "seoul/grow.wesl")).unwrap();
         Facade::load(&mut sh);
         Road::load(&mut sh);
         Ground::load(&mut sh);
@@ -301,6 +307,7 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
         cover: images.add(cover_image(w.cover16.clone(), nx, nz)),
         loaded: images.add(cover_image(vec![0; ((w.meta.tx1 - w.meta.tx0) * (w.meta.tz1 - w.meta.tz0)) as usize], (w.meta.tx1 - w.meta.tx0) as u32, (w.meta.tz1 - w.meta.tz0) as u32)),
     };
+    let lots = crate::lod::Lots::new(&mut images);
     let glyphs = sh.glyphs.clone();
     let posters = images.add(picture(&dir.join("posters.jpg"), true));
     let ads = images.add(picture(&dir.join("ads.jpg"), true));
@@ -334,9 +341,12 @@ pub fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, world: R
         jet: MeshMaterial3d(jet.add(Mat { base: StandardMaterial { alpha_mode: AlphaMode::Blend, double_sided: true, cull_mode: None, ..base() }, extension: Jet::new(&sh, Vec4::ZERO) })),
         mono: MeshMaterial3d(mono.add(Mat { base: base(), extension: Mono::new(&sh, Vec4::ZERO) })),
         ground: MeshMaterial3d(ground.add(Mat { base: base(), extension: Ground::new(&sh, Vec4::new(o.x, o.y, 16.0, 1.0)) })),
+        lot: MeshMaterial3d(ground.add(Mat { base: base(), extension: Ground { cover: lots.image.clone(), ..Ground::new(&sh, Vec4::new(0.0, 0.0, 2.0, 0.0)) } })),
+        shade: MeshMaterial3d(plain.add(StandardMaterial::default())),
         far: MeshMaterial3d(far.add(Mat { base: base(), extension: FarGround { par: sh.par.clone(), gcol: sh.gcol.clone(), gnor: sh.gnor.clone(), cover: sh.loaded.clone(), lit: sh.lit.clone(), beam: sh.rays.clone(), warm: sh.glow.clone(), ext: Vec4::new(o.x, o.y, 512.0, 2.0) } })),
     });
     commands.insert_resource(sh);
+    commands.insert_resource(lots);
 }
 
 /// 겨울이 되면 넓은잎나무를 가지만 남은 그림으로 바꾼다. 그림자와 깊이 단계도 같은 그림을 쓴다.

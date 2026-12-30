@@ -4,10 +4,7 @@ use bevy::{
     light::NotShadowCaster,
     math::DVec3,
     mesh::MeshTag,
-    post_process::{
-        effect_stack::{ChromaticAberration, Vignette},
-        motion_blur::MotionBlur,
-    },
+    post_process::effect_stack::{ChromaticAberration, Vignette},
     prelude::*,
 };
 use seoul_world::mesh::MeshBuf;
@@ -22,21 +19,15 @@ impl Plugin for LensPlugin {
 /// 셔터가 열려 있는 시간(초). 1/110초쯤이면 옆으로 스치는 거리만 가볍게 번진다
 const OPEN: f32 = 1.0 / 110.0;
 #[allow(clippy::type_complexity)]
-fn shutter(mut commands: Commands, time: Res<Time>, save: Res<crate::save::Save>, eye: Res<Eye>, cs: Res<CamState>, cam: Query<(Entity, Option<&MotionBlur>, Has<Vignette>), With<Cam>>, mut last: Local<(DVec3, Quat)>) {
-    let Ok((e, now, lens)) = cam.single() else { return };
+fn shutter(mut commands: Commands, time: Res<Time>, save: Res<crate::save::Save>, eye: Res<Eye>, cs: Res<CamState>, mut cam: Query<(Entity, &mut crate::upscale::Lens, Has<Vignette>)>, mut last: Local<(DVec3, Quat)>) {
+    let Ok((e, mut l, lens)) = cam.single_mut() else { return };
     let dt = time.delta_secs().max(1e-3);
     // 장면이 바뀌거나 자리를 옮긴 순간에는 번지지 않는다
     let cut = (cs.pos - last.0).length() as f32 > 3.0 + eye.vel.length() * dt * 3.0 || cs.rot.angle_between(last.1) > 0.35;
     *last = (cs.pos, cs.rot);
     let fine = save.opts.quality > 0;
-    if save.opts.blur && fx() >> 10 & 1 == 1 {
-        let m = MotionBlur { shutter_angle: if cut { 0.0 } else { (OPEN / dt).min(0.5) }, samples: if fine { 4 } else { 2 } };
-        if now.is_none_or(|n| n.shutter_angle != m.shutter_angle || n.samples != m.samples) {
-            commands.entity(e).insert(m);
-        }
-    } else if now.is_some() {
-        commands.entity(e).remove::<MotionBlur>();
-    }
+    let on = save.opts.blur && fx() >> 10 & 1 == 1 && !cut;
+    *l = crate::upscale::Lens { cut, open: if on { (OPEN / dt).min(0.5) } else { 0.0 }, n: if fine { 4.0 } else { 2.0 } };
     if !lens && fx() >> 11 & 1 == 1 {
         commands.entity(e).insert((Vignette { intensity: 0.16, radius: 0.95, smoothness: 3.0, ..default() }, ChromaticAberration { intensity: 0.0016, ..default() }));
     }

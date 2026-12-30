@@ -1,7 +1,6 @@
 //! 해와 달, 대기, 날씨, 계절, 노출.
 use crate::{clouds::{Cloud, Seats}, gfx::*};
 use bevy::{
-    anti_alias::taa::TemporalAntiAliasing,
     camera::{Exposure, Hdr},
     core_pipeline::tonemapping::Tonemapping,
     light::{Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfigBuilder, DirectionalLightShadowMap, FogVolume, ShadowFilteringMethod, SunDisk, VolumetricLight, atmosphere::*},
@@ -209,6 +208,8 @@ fn setup(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>) {
         DirectionalLight { shadow_maps_enabled: true, contact_shadows_enabled: true, illuminance: light_consts::lux::RAW_SUNLIGHT, shadow_depth_bias: 0.04, shadow_normal_bias: 1.6, ..default() },
         SunDisk::EARTH,
         VolumetricLight,
+        // 화면에는 나오지 않고 그림자만 드리우는 물체도 비춘다 (lod.rs)
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, crate::lod::SHADE]),
         CascadeShadowConfigBuilder { num_cascades: 4, minimum_distance: 0.3, maximum_distance: 900.0, first_cascade_far_bound: 16.0, overlap_proportion: 0.15 }.build(),
         Transform::default(),
     ));
@@ -236,25 +237,35 @@ fn mist(c: Res<Climate>, cam: Query<&Transform, (With<Camera3d>, With<Atmosphere
 const BLOOM: [f32; 2] = [0.06, 0.17];
 /// 카메라에 붙일 화면 효과 묶음.
 pub fn view() -> impl Bundle {
-    let f = |n: &str, d: f32| std::env::var(n).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
-    let tm = match std::env::var("SEOUL_TM").as_deref() { Ok("agx") => Tonemapping::AgX, Ok("tony") => Tonemapping::TonyMcMapface, Ok("neutral") => Tonemapping::KhronosPbrNeutral, Ok("filmic") => Tonemapping::BlenderFilmic, Ok("aces") => Tonemapping::AcesFitted, _ if fx() >> 9 & 1 == 0 => Tonemapping::None, _ => Tonemapping::TonyMcMapface };
     let soft = if fx() >> 4 & 1 == 0 { ShadowFilteringMethod::Hardware2x2 } else { ShadowFilteringMethod::Gaussian };
     (
         Hdr,
         Msaa::Off,
         Exposure { ev100: 13.0 },
-        tm,
+        Tonemapping::None,
+        bevy::core_pipeline::tonemapping::DebandDither::Disabled,
         soft,
-        Bloom { intensity: BLOOM[0], ..Bloom::NATURAL },
-        // 그늘의 푸른 기를 눌러 눈으로 보는 느낌에 가깝게
-        ColorGrading { global: ColorGradingGlobal { post_saturation: f("SEOUL_SAT", 1.17), exposure: f("SEOUL_EV", 0.0), ..default() }, shadows: ColorGradingSection { saturation: 0.92, contrast: f("SEOUL_CON", 1.05), ..default() }, highlights: ColorGradingSection { contrast: f("SEOUL_CON", 1.05), ..default() }, midtones: ColorGradingSection { saturation: 0.97, contrast: f("SEOUL_CON", 1.05), ..default() }, ..default() },
-        TemporalAntiAliasing::default(),
+        crate::upscale::low(),
         ScreenSpaceAmbientOcclusion::default(),
         // 강물이 화면의 풍경을 비추려고 읽는 그림 (water.wesl)
         bevy::pbr::ScreenSpaceTransmission { steps: 1, quality: bevy::pbr::ScreenSpaceTransmissionQuality::Low },
         AtmosphereSettings { aerial_view_lut_max_distance: 48_000.0, ..default() },
         AtmosphereEnvironmentMapLight::default(),
         AmbientLight { color: Color::srgb(1.0, 0.86, 0.68), brightness: 0.0, ..default() },
+    )
+}
+
+/// 되살린 그림에 얹을 빛 번짐과 색 (upscale.rs의 둘째 카메라)
+pub fn finish() -> impl Bundle {
+    let f = |n: &str, d: f32| std::env::var(n).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+    let tm = match std::env::var("SEOUL_TM").as_deref() { Ok("agx") => Tonemapping::AgX, Ok("tony") => Tonemapping::TonyMcMapface, Ok("neutral") => Tonemapping::KhronosPbrNeutral, Ok("filmic") => Tonemapping::BlenderFilmic, Ok("aces") => Tonemapping::AcesFitted, _ if fx() >> 9 & 1 == 0 => Tonemapping::None, _ => Tonemapping::TonyMcMapface };
+    (
+        crate::upscale::lens(),
+        tm,
+        bevy::core_pipeline::tonemapping::DebandDither::Enabled,
+        Bloom { intensity: BLOOM[0], ..Bloom::NATURAL },
+        // 그늘의 푸른 기를 눌러 눈으로 보는 느낌에 가깝게
+        ColorGrading { global: ColorGradingGlobal { post_saturation: f("SEOUL_SAT", 1.17), exposure: f("SEOUL_EV", 0.0), ..default() }, shadows: ColorGradingSection { saturation: 0.92, contrast: f("SEOUL_CON", 1.05), ..default() }, highlights: ColorGradingSection { contrast: f("SEOUL_CON", 1.05), ..default() }, midtones: ColorGradingSection { saturation: 0.97, contrast: f("SEOUL_CON", 1.05), ..default() }, ..default() },
     )
 }
 
@@ -365,7 +376,7 @@ fn adapt(time: Res<Time>, c: Res<Climate>, map: Res<crate::stream::Map>, col: Re
 }
 
 #[allow(clippy::type_complexity)]
-fn light(rail: Res<crate::metro::Rail>, c: Res<Climate>, pupil: Res<Pupil>, at: Res<crate::player::CamState>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut media: ResMut<Assets<ScatteringMedium>>, mut sun: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Sun>>, mut cam: Query<(&mut Exposure, &mut AmbientLight, Option<&mut Bloom>, Option<&mut ColorGrading>)>, mut haze: Query<(&Atmosphere, &mut GlobalTransform)>) {
+fn light(rail: Res<crate::metro::Rail>, c: Res<Climate>, pupil: Res<Pupil>, at: Res<crate::player::CamState>, mut st: ResMut<WorldState>, mut air: ResMut<Air>, mut media: ResMut<Assets<ScatteringMedium>>, mut sun: Query<(&mut DirectionalLight, &mut Transform, &mut SunDisk), With<Sun>>, mut cam: Query<(&mut Exposure, &mut AmbientLight)>, mut lens: Query<(&mut Bloom, &mut ColorGrading)>, mut haze: Query<(&Atmosphere, &mut GlobalTransform)>) {
     let d = c.sun_dir();
     // 구름층 위로 올라가면 흐린 날에도 해와 푸른 하늘이 나온다
     st.deck = crate::clouds::deck(c.now);
@@ -437,9 +448,8 @@ fn light(rail: Res<crate::metro::Rail>, c: Res<Climate>, pupil: Res<Pupil>, at: 
     let h = Vec2::new(d.x, d.z).normalize_or_zero() * (0.45 + 0.55 * (1.0 - el));
     let go = (c.clock % 200_000.0) as f32 * 9.0;
     st.drift = Vec4::new(-0.86 * go, -0.51 * go, h.x, h.y);
-    for (mut e, mut a, b, g) in &mut cam {
-        e.ev100 = ev;
-        if let Some(mut g) = g {
+    for (mut b, mut g) in &mut lens {
+        {
             // 그늘에서는 사진기처럼 흰색을 따뜻한 쪽으로 맞춘다
             // (햇빛 색이 변하는 곡선을 따라 두 축을 함께 옮겨야 자줏빛이 돌지 않는다)
             let k = 0.012 * pupil.now * (1.0 - night) * (1.0 - cloud);
@@ -457,9 +467,10 @@ fn light(rail: Res<crate::metro::Rail>, c: Res<Climate>, pupil: Res<Pupil>, at: 
                 }
             }
         }
-        if let Some(mut b) = b {
-            b.intensity = if fx() >> 8 & 1 == 0 { 0.0 } else { BLOOM[0] + (BLOOM[1] - BLOOM[0]) * night };
-        }
+        b.intensity = if fx() >> 8 & 1 == 0 { 0.0 } else { BLOOM[0] + (BLOOM[1] - BLOOM[0]) * night };
+    }
+    for (mut e, mut a) in &mut cam {
+        e.ev100 = ev;
         // 하늘빛만으로는 그늘이 새파래서, 햇빛이 땅과 벽에 되비친 빛을 더한다
         let clear = (d.y.max(0.0) + 0.05 * smooth(-0.07, 0.04, d.y)) * 7400.0;
         a.brightness = night * 2.6 + (1.0 - night) * (clear + (ev.exp2() * 1.65 * open - clear) * cloud);
@@ -536,7 +547,7 @@ fn curtains(mut commands: Commands, shared: Res<Shared>, seats: Res<Seats>, mut 
     commands.insert_resource(Falling([hs[0].clone(), hs[1].clone()], film));
 }
 
-fn follow(c: Res<Climate>, play: Res<crate::player::Player>, eye: Res<crate::stream::Eye>, shelter: Res<Sheltered>, falling: Res<Falling>, st: Res<WorldState>, mut falls: ResMut<Assets<Mat<Fall>>>, mut films: ResMut<Assets<Mat<Film>>>, cam: Query<&Transform, (With<Camera3d>, Without<Around>)>, mut q: Query<(&Around, &mut Transform, &mut Visibility)>) {
+fn follow(c: Res<Climate>, play: Res<crate::player::Player>, eye: Res<crate::stream::Eye>, shelter: Res<Sheltered>, falling: Res<Falling>, st: Res<WorldState>, mut falls: ResMut<Assets<Mat<Fall>>>, mut films: ResMut<Assets<Mat<Film>>>, cam: Query<&Transform, (With<crate::player::Cam>, Without<Around>)>, mut q: Query<(&Around, &mut Transform, &mut Visibility)>) {
     let Some(at) = cam.iter().next() else { return };
     let deck = crate::clouds::deck(c.now);
     for (a, mut t, mut v) in &mut q {

@@ -660,8 +660,12 @@ fn part(c: &mut ChildSpawnerCommands, m: Option<Mesh>, meshes: &mut Assets<Mesh>
 }
 /// 역과 선로를 가까워지면 세우고 멀어지면 치운다.
 #[allow(clippy::too_many_arguments)]
-fn raise(mut commands: Commands, map: Res<Map>, eye: Res<Eye>, rail: Res<Rail>, kit: Option<Res<Kit>>, shots: Option<Res<crate::shot::Shots>>, mut built: ResMut<Built>, mut meshes: ResMut<Assets<Mesh>>) {
+fn raise(mut commands: Commands, map: Res<Map>, eye: Res<Eye>, rail: Res<Rail>, kit: Option<Res<Kit>>, shots: Option<Res<crate::shot::Shots>>, mut built: ResMut<Built>, mut meshes: ResMut<Assets<Mesh>>, mut last: Local<(DVec3, bool, bool, bool)>) {
     let Some(kit) = kit else { return };
+    // 조금 움직였을 뿐이고 짓던 것도 없으면 다시 고르지 않는다
+    if last.3 && last.0.distance_squared(eye.pos) < 36.0 && (last.1, last.2) == (rail.deep, rail.ride.is_some()) {
+        return;
+    }
     let net = &rail.sub.net;
     let e = [eye.pos.x as f32, eye.pos.z as f32];
     let mut want: HashMap<Key, f32> = default();
@@ -739,6 +743,7 @@ fn raise(mut commands: Commands, map: Res<Map>, eye: Res<Eye>, rail: Res<Rail>, 
     let busy = built.0.values().filter(|s| matches!(s, Slot::Busy(_))).count();
     let mut todo: Vec<(Key, f32)> = want.into_iter().filter(|(k, _)| !built.0.contains_key(k)).collect();
     todo.sort_by(|a, b| a.1.total_cmp(&b.1));
+    *last = (eye.pos, rail.deep, ride, busy == 0 && todo.is_empty());
     for (k, _) in todo.into_iter().take(if shots.is_some() { 4000 } else { 4usize.saturating_sub(busy) }) {
         let w = map.0.clone();
         let task = AsyncComputeTaskPool::get().spawn(async move {

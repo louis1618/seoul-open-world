@@ -128,7 +128,24 @@ pub fn load(mut commands: Commands, shared: Res<Shared>, screens: Res<crate::das
         if !print.is_empty() {
             mesh(format!("{k}_print"), print);
         }
+        // 150 m 밖의 차: 꼭짓점을 뭉쳐 윤곽만 남긴다
+        let dot = (k.ends_with("_low") || k == "t_bike_far").then(|| {
+            let mut d = seoul_world::mesh::MeshBuf { idx: solid.iter().flatten().copied().collect(), ..default() };
+            for i in 0..p.len() {
+                d.v(p[i], n[i], uv[i], [m[i] as f32 / 255.0, ao[i] as f32 / 255.0, inside, 1.0]);
+            }
+            d.melt(if k == "t_bike_far" { 0.075 } else { 0.24 })
+        });
         mesh(k.clone(), solid);
+        if let Some(d) = dot {
+            let d = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, d.pos)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, d.nor)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, d.uv)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, d.col)
+                .with_inserted_indices(Indices::U32(d.idx));
+            parts.insert(k.replace("_low", "_dot").replace("_far", "_dot"), meshes.add(small(d)));
+        }
         // 광선에는 멀리 있는 차의 간단한 모형이 비친다
         if crate::rays::on() && k.starts_with("t_") && (k.ends_with("_low") || k.ends_with("bike") || k.ends_with("bike_far")) {
             let tan = m.iter().map(|v| [0.0, 0.0, *v as f32, 255.0 + 256.0 * crate::rays::Sort::Car as u32 as f32]).collect();

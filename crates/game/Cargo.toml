@@ -9,6 +9,8 @@ path = "src/main.rs"
 
 [dependencies]
 half = "2.7"
+# 엔진이 쓰는 그대로. 그래픽 카드 시계(upscale.rs)를 읽을 때만 쓴다
+wgpu = { version = "30", default-features = false }
 seoul-world = { path = "../seoul-world" }
 seoul-sim = { path = "../seoul-sim" }
 seoul-sound = { path = "../seoul-sound" }
@@ -22,3 +24,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 tiny-skia = "0.11"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[features]
+# 성능 재기 (gauge.rs)
+gauge = ["bevy/trace", "bevy/debug"]

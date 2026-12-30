@@ -225,7 +225,7 @@ fn building(world: &World, t: &TileData, b: &Building, lanes: &Lanes, detail: bo
     let pitched = (b.kind == 2 && fill > 0.8 && hx < 9.0 && b.seed % 5 < 2) || (b.kind == 11 && fill > 0.7);
     let eave = if pitched { (hz * 0.5).clamp(0.8, 5.0) } else { 0.0 };
     let wall_top = if pitched { (top - eave * 0.5).max(b.base + 2.2) } else { top };
-    let parapet = if detail && !pitched && !canopy && b.lift < 0.1 && b.height > 3.5 { if b.kind == 3 || b.kind == 10 { 1.2 } else { 0.9 } } else { 0.0 };
+    let parapet = if !pitched && !canopy && b.lift < 0.1 && b.height > 3.5 { if b.kind == 3 || b.kind == 10 { 1.2 } else { 0.9 } } else { 0.0 };
     let slab = (b.kind == 3 || b.kind == 10) && hx > hz * 1.55;
     if canopy && b.floors == 2 {
         return crate::hanok::arbor(w, b, detail);
@@ -297,7 +297,7 @@ fn building(world: &World, t: &TileData, b: &Building, lanes: &Lanes, detail: bo
             }
         }
         w.uv1.resize(w.pos.len(), [pack(style, q.len), wall_top - b.base]);
-        if parapet > 0.0 {
+        if parapet > 0.0 && detail {
             // 난간 안쪽 면
             let i = mul(q.out, -0.02);
             let (l, r) = (add(q.l, i), add(q.r, i));
@@ -381,7 +381,8 @@ fn building(world: &World, t: &TileData, b: &Building, lanes: &Lanes, detail: bo
     if pitched {
         roof_pitched(w, b, c, d, hx, hz, wall_top, eave);
     } else {
-        w.polygon(std::slice::from_ref(&b.pts), |_| top, code(b.kind, ROOF, b.seed, b.height, 0.0));
+        // 멀리서는 난간 안쪽이 보이지 않는다: 지붕을 난간 높이까지 올려 윤곽만 맞춘다
+        w.polygon(std::slice::from_ref(&b.pts), |_| if detail { top } else { top + parapet }, code(b.kind, ROOF, b.seed, b.height, 0.0));
         if detail && b.lift < 0.1 {
             roof_props(w, b, c, d, hx, hz, top, slab, fill, &mut rng);
         }

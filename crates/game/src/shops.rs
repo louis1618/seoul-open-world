@@ -10,32 +10,34 @@ const OPEN: f32 = 34.0;
 const MOST: usize = 44;
 /// 지어 둔 방의 폭 (tools/21_shops.py)
 const WIDTHS: [f32; 3] = [3.6, 4.6, 5.8];
-/// 유리 자리를 묶어 그리는 칸 (m)
-const CELL: f32 = 48.0;
 
 /// 타일 하나의 가게들.
 pub struct Row {
     glass: MeshBuf,
     pub bays: Vec<Bay>,
-    /// 묶음: 개체와 그 안의 가게 번호
-    lots: Vec<(Entity, Vec<u32>)>,
+    /// 묶음(lod.rs의 조각): 개체, 놓은 자리, 그 안의 가게 번호
+    lots: Vec<(Entity, [f32; 3], Vec<u32>)>,
     lot: Vec<u32>,
     root: Entity,
 }
 impl Row {
-    pub fn new(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats, root: Entity, glass: MeshBuf, bays: Vec<Bay>) -> Self {
-        let mut cells: HashMap<(i32, i32), Vec<u32>> = default();
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats, w: &seoul_world::World, (key, k): ((i32, i32), f32), root: Entity, glass: MeshBuf, bays: Vec<Bay>) -> Self {
+        let pegs = crate::lod::Pegs::new(w, [key.0 as f32 * TILE, key.1 as f32 * TILE]);
+        let mut cells: HashMap<usize, Vec<u32>> = default();
         for (i, b) in bays.iter().enumerate() {
-            cells.entry(((b.at[0] / CELL) as i32, (b.at[2] / CELL) as i32)).or_default().push(i as u32);
+            cells.entry(crate::lod::cell(b.at[0], b.at[2])).or_default().push(i as u32);
         }
         let mut lot = vec![0; bays.len()];
         let lots = cells
-            .into_values()
+            .into_iter()
             .enumerate()
-            .map(|(k, ids)| {
-                ids.iter().for_each(|i| lot[*i as usize] = k as u32);
-                let m = to_mesh(pick(&glass, ids.iter().copied(), [0.0; 3])).unwrap();
-                (commands.spawn((Mesh3d(meshes.add(m)), mats.facade.clone(), Transform::default(), ChildOf(root))).id(), ids)
+            .map(|(n, (cell, ids))| {
+                ids.iter().for_each(|i| lot[*i as usize] = n as u32);
+                let at = pegs.at(cell);
+                let m = to_mesh(pick(&glass, ids.iter().copied(), at.into())).unwrap();
+                // 먼 벽에는 유리 자리가 뚫려 있지 않다: 벽과 함께 바뀐다
+                (commands.spawn((Mesh3d(meshes.add(m)), mats.facade.clone(), Transform::from_translation(at), crate::lod::Span::UptoMid.range(k).unwrap(), ChildOf(root))).id(), at.into(), ids)
             })
             .collect();
         Row { glass, bays, lots, lot, root }
@@ -168,8 +170,8 @@ pub fn open(
     }
     for (root, lot) in stale {
         let Some(r) = row(root) else { continue };
-        let (e, ids) = &r.lots[lot as usize];
-        let left = to_mesh(pick(&r.glass, ids.iter().copied().filter(|i| !up.contains_key(&(root, *i))), [0.0; 3]));
+        let (e, at, ids) = &r.lots[lot as usize];
+        let left = to_mesh(pick(&r.glass, ids.iter().copied().filter(|i| !up.contains_key(&(root, *i))), *at));
         match left {
             Some(m) => commands.entity(*e).insert((Mesh3d(meshes.add(m)), Visibility::Inherited)),
             None => commands.entity(*e).insert(Visibility::Hidden),

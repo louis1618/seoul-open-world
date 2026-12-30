@@ -1,3 +1,4 @@
+import bevy_pbr::render::mesh_functions::get_tag;
 struct Lay { c: vec3<f32>, layer: i32, scale: f32, rough: f32, green: f32, slab: f32 };
 fn lay(k: u32, season: f32) -> Lay {
     var l: Lay; l.layer = 5; l.scale = 0.12; l.rough = 0.92; l.green = 0.0; l.slab = 0.0; l.c = vec3(0.33, 0.32, 0.30);
@@ -26,8 +27,9 @@ fn lay(k: u32, season: f32) -> Lay {
     }
     return l;
 }
+var<private> seat: vec2<i32>;
 fn cls(p: vec2<i32>, size: vec2<i32>) -> u32 {
-    let v = textureLoad(cover, clamp(p, vec2(0), size - 1), 0).r;
+    let v = textureLoad(cover, seat + clamp(p, vec2(0), size - 1), 0).r;
     if (v & 128u) != 0u { return 20u; } if (v & 32u) != 0u && (v & 31u) != 16u { return 8u; }
     return v & 31u;
 }
@@ -77,22 +79,25 @@ fn spline(t: f32) -> vec4<f32> { let u = 1.0 - t; return vec4(u * u * u, 3.0 * t
 fn fragment(vin: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let w = world(); let N = normalize(vin.world_normal); let wp = vin.world_position.xyz; let gp = wp.xz + w.origin;
     let dist = length(wp - view.world_position); let near = 1.0 - smoothstep(80.0, 500.0, dist);
-    // ext.xy: 이 조각이 쓰는 지표 자료의 시작 좌표(월드), z: 칸 크기, w: 0=가까운 타일 1=전체 자료 2=자료 밖(산지)
+    // ext.xy: 지표 자료의 시작 좌표(월드), z: 칸 크기, w: 0=가까운 타일 1=전체 자료 2=자료 밖(산지)
+    // 가까운 타일의 그림은 한 장에 모여 있다: 꼬리표에서 제자리와 타일 번호를 읽는다 (lod.rs)
+    var org = ext.xy; var room = vec2<i32>(textureDimensions(cover));
+    if ext.w < 0.5 { let tag = get_tag(vin.instance_index); room = vec2(264); seat = vec2<i32>(vec2(tag & 15u, (tag >> 4u) & 15u)) * 264; org = vec2<f32>(vec2<i32>(vec2((tag >> 8u) & 255u, (tag >> 16u) & 255u)) - 128) * 512.0 - 8.0; }
     var c = vec3(0.0); var rough = 0.0; var green = 0.0; var layer = 3; var scale = 0.2; var wood = 0.0; var slab = 0.0; var edge = 0.0; var yard = 0.0; var pitch = 0.0;
     if ext.w > 1.5 {
         let slope = 1.0 - N.y; let l = lay(select(5u, 2u, slope > 0.004 || wp.y > 60.0), w.season);
         c = l.c; rough = l.rough; green = 1.0; layer = l.layer; scale = l.scale; wood = smoothstep(0.003, 0.012, slope);
         if wp.y < 1.2 { c = vec3(0.045, 0.062, 0.062); rough = 0.25; wood = 0.0; }
     } else {
-        let size = vec2<i32>(textureDimensions(cover)); let jit = (vec2(vnoise(gp * 0.55), vnoise(gp * 0.55 + 31.0)) - 0.5) * mix(1.1, 0.30, w.town) * select(0.0, 1.0, ext.w < 0.5);
-        let q = (gp - ext.xy) / ext.z - 0.5 + jit; let i = floor(q); let f = smoothstep(vec2(0.0), vec2(1.0), fract(q));
+        let size = room; let jit = (vec2(vnoise(gp * 0.55), vnoise(gp * 0.55 + 31.0)) - 0.5) * mix(1.1, 0.30, w.town) * select(0.0, 1.0, ext.w < 0.5);
+        let q = (gp - org) / ext.z - 0.5 + jit; let i = floor(q); let f = smoothstep(vec2(0.0), vec2(1.0), fract(q));
         // 바위산: 화강암이 드러난 곳 사이사이를 숲이 메운다
         let tors = 1.0 - smoothstep(0.54, 0.60, fbm(gp / 21.0) * 0.62 + 0.38 * vnoise(gp * vec2(0.13, 0.05)));
         // 둘레 16칸을 매끄럽게 섞은 뒤 가장 짙은 두 종류만 남겨 또렷하게 가른다: 비스듬한 잔디밭 가장자리가 계단처럼 보이지 않는다
         var ids = array<u32, 4>(99u, 99u, 99u, 99u); var ws = array<f32, 4>(0.0, 0.0, 0.0, 0.0);
         if ext.w < 0.5 && dist < 420.0 {
             // (사람이 낸 길과 잔디밭의 경계는 반듯하므로 여기서는 자리를 거의 흔들지 않는다)
-            let q3 = (gp - ext.xy) / ext.z - 0.5 + jit * 0.10; let i3 = floor(q3); let bx = spline(q3.x - i3.x); let by = spline(q3.y - i3.y);
+            let q3 = (gp - org) / ext.z - 0.5 + jit * 0.10; let i3 = floor(q3); let bx = spline(q3.x - i3.x); let by = spline(q3.y - i3.y);
             var wide = false; @if(SCREEN_SPACE_AMBIENT_OCCLUSION) { wide = dist < 180.0; }
             if wide { // 가까이는 둘레 36칸을 넓게 섞어, 비스듬한 산책로 가장자리가 물결치지 않게 한다 (그래픽 '낮음'에서는 16칸)
                 let fr = q3 - i3; var gx: array<f32, 6>; var gy: array<f32, 6>;
