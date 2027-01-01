@@ -6,7 +6,7 @@ import shapely, zlib, struct, json, re, looks
 from collections import defaultdict, Counter
 from scipy.spatial import cKDTree
 A = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../assets/world/"); M = json.load(open(A+"world.json")); X0, X1, Z0, Z1 = M["tx0"], M["tx1"], M["tz0"], M["tz1"]; NX, NZ = X1-X0, Z1-Z0
-IDX = np.fromfile(A+"tiles.idx", "<u4").reshape(-1, 2); BLOB = open(A+"tiles.bin", "rb").read(); N = 256
+IDX = np.fromfile(A+"tiles.idx", "<u4").reshape(-1, 2); BLOB = load_tiles(A+"tiles.bin"); N = 256
 B = []
 for j in range(NZ):
     for i in range(NX):

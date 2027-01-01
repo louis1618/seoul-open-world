@@ -13,6 +13,14 @@ DST = "/home/user/seoul-open-world/assets/world/"
 _t = pyproj.Transformer.from_crs("EPSG:4326", PROJ, always_xy=True)
 _i = pyproj.Transformer.from_crs(PROJ, "EPSG:4326", always_xy=True)
 
+def load_tiles(path):
+    """tiles.bin 한 덩어리. 깃헙의 파일당 100 MB 제한 때문에 tiles.bin과 tiles.bin.2로 나누어 둔다."""
+    import os
+    b = open(path, "rb").read(); return b + open(path+".2", "rb").read() if os.path.exists(path+".2") else b
+
+def save_tiles(path, b, cut=64 << 20):
+    open(path, "wb").write(b[:cut]); open(path+".2", "wb").write(b[cut:])
+
 def ll(lon, lat):
     e, n = _t.transform(lon, lat); return e, -np.asarray(n)
 

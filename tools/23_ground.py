@@ -5,7 +5,8 @@ import numpy as np
 from multiprocessing import get_context
 from scipy import ndimage as nd
 A = os.path.join(os.path.dirname(__file__), "../assets/world/"); M = json.load(open(A+"world.json")); X0, X1, Z0, Z1 = M["tx0"], M["tx1"], M["tz0"], M["tz1"]; NX, NZ = X1-X0, Z1-Z0
-IDX = np.fromfile(A+"tiles.idx", "<u4").reshape(-1, 2); BLOB = open(A+"tiles.bin", "rb").read(); C16 = np.frombuffer(zlib.decompress(open(A+"cover16.bin", "rb").read()), np.uint8).reshape(NZ*32, NX*32)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from common import load_tiles, save_tiles
+IDX = np.fromfile(A+"tiles.idx", "<u4").reshape(-1, 2); BLOB = load_tiles(A+"tiles.bin"); C16 = np.frombuffer(zlib.decompress(open(A+"cover16.bin", "rb").read()), np.uint8).reshape(NZ*32, NX*32)
 N = 256; H = 48   # 둘레로 더 읽는 칸 (96 m)
 def raw(i, j): o, l = IDX[j*NX+i]; return zlib.decompress(BLOB[o:o+l])
 def cov(i, j): return np.frombuffer(raw(i, j), np.uint8, N*N).reshape(N, N)
@@ -73,5 +74,5 @@ if __name__ == "__main__":
     for j in range(NZ):
         for i in range(NX):
             c = res[j][0][i]; o, l = IDX[j*NX+i]; c = BLOB[o:o+l] if c is None else c; idx.append((off, len(c))); blob.append(c); off += len(c)
-    open(dst+"/tiles.bin", "wb").write(b"".join(blob)); open(dst+"/tiles.idx", "wb").write(np.array(idx, "<u4").tobytes()); open(dst+"/cover16.bin", "wb").write(zlib.compress(np.vstack([res[j][1] for j in range(NZ)]).tobytes(), 9))
+    save_tiles(dst+"/tiles.bin", b"".join(blob)); open(dst+"/tiles.idx", "wb").write(np.array(idx, "<u4").tobytes()); open(dst+"/cover16.bin", "wb").write(zlib.compress(np.vstack([res[j][1] for j in range(NZ)]).tobytes(), 9))
     print("채운 넓이(km²): 물가 %.1f, 산자락 %.1f, 빈터 %.1f, 화단 %.1f" % tuple(got*4/1e6), "크기", off)

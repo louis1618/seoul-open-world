@@ -649,7 +649,7 @@ if __name__ == "__main__":
     blob = []; idx = []; off = 0
     for tz in range(TZ0, TZ1):
         for c in res[tz][0]: idx.append((off, len(c))); blob.append(c); off += len(c)
-    open(DST+"tiles.bin", "wb").write(b"".join(blob)); open(DST+"tiles.idx", "wb").write(np.array(idx, "<u4").tobytes())
+    save_tiles(DST+"tiles.bin", b"".join(blob)); open(DST+"tiles.idx", "wb").write(np.array(idx, "<u4").tobytes())
     low = np.vstack([res[tz][1] for tz in range(TZ0, TZ1)]); open(DST+"cover16.bin", "wb").write(zlib.compress(low.astype(np.uint8).tobytes(), 9))
     hq = np.round(H*32).astype("<i2"); dq = hq.copy(); dq[:, 1:] = hq[:, 1:]-hq[:, :-1]; open(DST+"terrain.bin", "wb").write(zlib.compress(dq.tobytes(), 9))
     far = np.round(np.load(OUT+"far.npy")*8).astype("<i2"); dq = far.copy(); dq[:, 1:] = far[:, 1:]-far[:, :-1]; open(DST+"far.bin", "wb").write(zlib.compress(dq.tobytes(), 9))

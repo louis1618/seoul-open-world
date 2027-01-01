@@ -5,7 +5,7 @@ import numpy as np, shapely
 from multiprocessing import get_context
 sys.path.insert(0, os.path.dirname(__file__)); from common import load
 A = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../assets/world/"); M = json.load(open(A+"world.json")); X0, X1, Z0, Z1 = M["tx0"], M["tx1"], M["tz0"], M["tz1"]; NX, NZ = X1-X0, Z1-Z0
-IDX = np.fromfile(A+"tiles.idx", "<u4").reshape(-1, 2); BLOB = open(A+"tiles.bin", "rb").read(); N = 256
+IDX = np.fromfile(A+"tiles.idx", "<u4").reshape(-1, 2); BLOB = load_tiles(A+"tiles.bin"); N = 256
 WORK = ("industrial", "works", "railway", "depot", "landfill", "port", "brownfield", "farmland", "farmyard", "greenhouse_horticulture", "military", "base", "airport", "aerodrome")
 def job(a):
     lo, hi, polys = a; t = shapely.STRtree(shapely.from_wkb(polys)); out = {}; n = [0, 0]
@@ -28,4 +28,4 @@ if __name__ == "__main__":
         for o, n in p.imap_unordered(job, [(cut[i], cut[i+1], w+rn) for i in range(24)]): new.update(o); tot += n
     blob = bytearray(); idx = np.zeros((T, 2), "<u4")
     for k in range(T): o, l = IDX[k]; z = new.get(k) or BLOB[o:o+l]; idx[k] = len(blob), len(z); blob += z
-    open(A+"tiles.bin", "wb").write(blob); idx.tofile(A+"tiles.idx"); print("창고 건물", tot[0], "→ 도심 건물로", tot[1], "바뀐 타일", len(new))
+    save_tiles(A+"tiles.bin", blob); idx.tofile(A+"tiles.idx"); print("창고 건물", tot[0], "→ 도심 건물로", tot[1], "바뀐 타일", len(new))

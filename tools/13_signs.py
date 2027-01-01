@@ -82,7 +82,7 @@ if __name__ == "__main__":
     print("상호", sum(map(len, T.values())), brand.most_common(12))
     H = defaultdict(list)
     for x, z, st, h, sg in looks.HERO: H[(int(x//TILE), int(z//TILE))].append((x, z, st, h, sg))
-    idx = np.fromfile(A+"world/tiles.idx", "<u4").reshape(-1, 2); blob = open(A+"world/tiles.bin", "rb").read(); jobs = []
+    idx = np.fromfile(A+"world/tiles.idx", "<u4").reshape(-1, 2); blob = load_tiles(A+"world/tiles.bin"); jobs = []
     for k in set(T) | set(H):
         i = (k[1]-TZ0)*NT+k[0]-TX0
         if TX0 <= k[0] < TX1 and TZ0 <= k[1] < TZ1: o, l = idx[i]; jobs.append((blob[o:o+l], *k, T.get(k, []), H.get(k, [])))
